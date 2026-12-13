@@ -147,6 +147,13 @@ class NotepadModule(QWidget):
                 callback=lambda: self.workspace_view.reopen_closed_tab(),
                 category=cat,
             ),
+            CommandAction(
+                action_id="notepad.toggle_view",
+                title=t("notepad.cmd_toggle_view"),
+                shortcut="Ctrl+\\",
+                callback=lambda: self.workspace_view.cycle_active_view_mode(),
+                category=cat,
+            ),
         ]
 
     def badge_state(self) -> ModuleBadge | None:

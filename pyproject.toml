@@ -8,6 +8,7 @@ dependencies = [
     "PySide6-Essentials>=6.7.0",
     "argon2-cffi>=23.1.0",
     "cryptography>=43.0.0",
+    "markdown-it-py>=4.3.0",
     "msoffcrypto-tool>=5.4.2",
     "openpyxl>=3.1.5",
     "zxcvbn>=4.4.28",

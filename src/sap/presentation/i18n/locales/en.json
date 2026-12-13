@@ -317,6 +317,21 @@
     "cmd_save": "Notepad: Save Document (Ctrl+S)",
     "cmd_find": "Notepad: Find & Replace (Ctrl+F)",
     "cmd_reopen_tab": "Notepad: Reopen Closed Tab (Ctrl+Shift+T)",
-    "dirty_badge": "{count} edit"
+    "cmd_toggle_view": "Notepad: Cycle Edit / Split / Preview (Ctrl+\\)",
+    "dirty_badge": "{count} edit",
+    "view_edit": "Edit",
+    "view_split": "Split",
+    "view_preview": "Preview",
+    "md_bold": "Bold (Ctrl+B)",
+    "md_italic": "Italic (Ctrl+I)",
+    "md_strike": "Strikethrough",
+    "md_code": "Inline Code (Ctrl+`)",
+    "md_code_block": "Fenced Code Block",
+    "md_quote": "Blockquote",
+    "md_bullet": "Bullet List",
+    "md_numbered": "Numbered List",
+    "md_task": "Task Checklist (Ctrl+Enter)",
+    "md_link": "Insert Link (Ctrl+K)",
+    "md_table": "Insert Markdown Table"
   }
 }

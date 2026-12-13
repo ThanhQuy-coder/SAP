@@ -1,12 +1,14 @@
-"""Composition Root and application bootstrap for SAP."""
+"""Composition Root, CLI entrypoint, and Single-Instance IPC bootstrap for SAP."""
 
 from __future__ import annotations
 
+import argparse
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication
 
 from sap import __version__
@@ -17,6 +19,8 @@ from sap.application import (
     EntryService,
     SettingsService,
 )
+from sap.apps.notepad.core import EncodingKind, LineEnding
+from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
 from sap.apps.notepad.presentation import NotepadModule
 from sap.core.interfaces import ClipboardPort
 from sap.core.models import EntryCategory
@@ -35,9 +39,52 @@ from sap.infrastructure.security import (
     Win32SessionMonitor,
     configure_logging,
 )
-from sap.platform import MainShellWindow
+from sap.platform import MainShellWindow, SingleInstanceBridge
 from sap.platform.vault_module import VaultModule
 from sap.presentation.i18n import Translator
+
+
+class _IpcDispatcher(QObject):
+    """Bridges background SingleInstanceBridge notifications onto the Qt GUI thread."""
+
+    request_received = Signal(object, object)
+
+
+def parse_cli_args(args: Sequence[str]) -> tuple[bool, bool, str | None, list[Path]]:
+    """Parse SAP CLI arguments while tolerating unknown Qt flags."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--app", dest="app_id", default=None)
+    parser.add_argument("files", nargs="*")
+    parsed, _unknown = parser.parse_known_args(list(args))
+
+    file_paths = [Path(raw) for raw in parsed.files if str(raw).strip()]
+    app_id = str(parsed.app_id).strip().lower() if parsed.app_id else None
+    return bool(parsed.check), bool(parsed.smoke), app_id, file_paths
+
+
+def apply_external_open_request(
+    shell: MainShellWindow,
+    app_id: str | None,
+    file_paths: Sequence[Path],
+) -> None:
+    """Open forwarded files in Notepad or switch module cleanly without disturbing Vault."""
+    if file_paths:
+        shell.activate_module("notepad")
+        notepad = shell.registry.get("notepad")
+        if isinstance(notepad, NotepadModule):
+            existing = [Path(p) for p in file_paths if Path(p).is_file()]
+            if existing:
+                notepad.open_files(existing)
+    elif app_id:
+        shell.activate_module(app_id)
+
+    if shell.isMinimized():
+        shell.showNormal()
+    shell.show()
+    shell.raise_()
+    shell.activateWindow()
 
 
 def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
@@ -93,19 +140,25 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
 
 
 def _run_frozen_smoke_suite() -> int:
-    """Verify bundled resources, crypto, SQLite, Excel, and GUI initialization."""
+    """Verify bundled resources, crypto, SQLite, Excel, Markdown, and GUI initialization."""
     for rel in (
         "presentation/i18n/locales/vi.json",
         "presentation/i18n/locales/en.json",
         "presentation/themes/dark.qss",
         "presentation/themes/light.qss",
         "assets/icons/sap_shield.svg",
+        "assets/icons/file_text.svg",
+        "assets/icons/command.svg",
         "assets/wordlists/diceware_en.txt",
     ):
         if not resource_path(rel).is_file():
             raise FileNotFoundError(f"Missing bundled resource: {rel}")
 
     parse_wordlist(resource_path("assets/wordlists/diceware_en.txt").read_text("utf-8"))
+    rendered = MarkdownItRenderer().render_html("# Smoke\n\n- [x] Ready", theme_name="dark")
+    if "<h1>Smoke</h1>" not in rendered:
+        raise RuntimeError("Frozen smoke Markdown renderer check failed")
+
     with tempfile.TemporaryDirectory(prefix="sap_smoke_") as tmp:
         root = Path(tmp)
         repo = SqliteVaultRepository()
@@ -137,6 +190,14 @@ def _run_frozen_smoke_suite() -> int:
         )
         auth.lock(res.session)
 
+        # Verify atomic Notepad local storage round-trip in isolated temp dir
+        fs = LocalFileStorageAdapter()
+        md_file = root / "smoke_note.md"
+        fs.write_text_file(md_file, "# Smoke\nOK", EncodingKind.UTF8, LineEnding.LF)
+        text_back, _, _, _ = fs.read_text_file(md_file)
+        if text_back != "# Smoke\nOK":
+            raise RuntimeError("Frozen smoke Notepad atomic storage check failed")
+
     app = QApplication([])
     window = build_main_window(headless_clipboard=True)
     window.close()
@@ -145,15 +206,25 @@ def _run_frozen_smoke_suite() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Launch SAP PySide6 desktop application (supports ``--check`` and ``--smoke``)."""
+    """Launch SAP PySide6 desktop application (supports CLI files, --app, --check, --smoke)."""
     args = list(sys.argv[1:] if argv is None else argv)
     logger = configure_logging()
     logger.info("Starting SAP v%s", __version__)
 
-    if "--check" in args:
+    is_check, is_smoke, app_id, file_paths = parse_cli_args(args)
+    if is_check:
         return 0
-    if "--smoke" in args:
+    if is_smoke:
         return _run_frozen_smoke_suite()
+
+    settings = SettingsService().load()
+    ipc = SingleInstanceBridge()
+    if settings.platform.single_instance and ipc.try_send_to_existing(
+        app_id=app_id,
+        file_paths=file_paths,
+    ):
+        logger.info("Forwarded CLI open request to running SAP instance.")
+        return 0
 
     app = QApplication(args)
     app.setStyle("Fusion")
@@ -161,8 +232,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
 
     window = build_main_window()
-    window.show()
-    return int(app.exec())
+    if file_paths or app_id:
+        apply_external_open_request(window, app_id, file_paths)
+
+    dispatcher = _IpcDispatcher(window)
+    dispatcher.request_received.connect(
+        lambda req_app, req_files: apply_external_open_request(window, req_app, req_files),
+        Qt.ConnectionType.QueuedConnection,
+    )
+    if settings.platform.single_instance:
+        ipc.start_server(
+            lambda req_app, req_files: dispatcher.request_received.emit(req_app, req_files)
+        )
+
+    try:
+        window.show()
+        return int(app.exec())
+    finally:
+        ipc.stop()
 
 
 if __name__ == "__main__":

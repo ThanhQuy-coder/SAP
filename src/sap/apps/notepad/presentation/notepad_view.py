@@ -1,4 +1,4 @@
-"""Multi-tab workspace view for SAP Notepad supporting .txt/.md, Find/Replace, and drafts."""
+"""Multi-tab workspace view for SAP Notepad with Smart Markdown and Split Live Preview."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QMenu,
     QMessageBox,
@@ -29,10 +30,13 @@ from sap.apps.notepad.core import (
     InvalidSearchRegexError,
     LineEnding,
     NotepadDocument,
+    ViewMode,
     compute_document_stats,
 )
+from sap.apps.notepad.infrastructure import MarkdownItRenderer
 from sap.apps.notepad.presentation.editor_widget import PlainCodeEditor
 from sap.apps.notepad.presentation.find_replace_bar import FindReplaceBar
+from sap.apps.notepad.presentation.markdown_tab_pane import MarkdownTabPane
 from sap.apps.notepad.presentation.status_bar import NotepadStatusBar
 from sap.presentation.components import FlowLayout
 from sap.presentation.i18n import Translator
@@ -61,6 +65,8 @@ class NotepadWorkspaceView(QWidget):
         self._doc_svc = document_service
         self._session_svc = session_service
         self._search_svc = search_service
+        self._md_renderer = MarkdownItRenderer()
+        self._panes: dict[str, MarkdownTabPane] = {}
         self._editors: dict[str, PlainCodeEditor] = {}
         self._matches: list[FindMatch] = []
         self._match_idx: int = -1
@@ -72,7 +78,7 @@ class NotepadWorkspaceView(QWidget):
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(6)
 
-        # Compact responsive action toolbar
+        # Row 1: Primary File & Search Toolbar
         toolbar_host = QWidget(self)
         toolbar_host.setObjectName("TransparentRow")
         toolbar_flow = FlowLayout(toolbar_host, margin=0, h_spacing=6, v_spacing=6)
@@ -100,6 +106,58 @@ class NotepadWorkspaceView(QWidget):
             toolbar_flow.addWidget(btn)
 
         root.addWidget(toolbar_host)
+
+        # Row 2: Compact Smart Markdown Format + View Mode Toolbar
+        self.md_toolbar_host = QWidget(self)
+        self.md_toolbar_host.setObjectName("TransparentRow")
+        md_flow = FlowLayout(self.md_toolbar_host, margin=0, h_spacing=4, v_spacing=4)
+
+        self.md_h1_btn = QPushButton("H1", self.md_toolbar_host)
+        self.md_h2_btn = QPushButton("H2", self.md_toolbar_host)
+        self.md_h3_btn = QPushButton("H3", self.md_toolbar_host)
+        self.md_bold_btn = QPushButton("B", self.md_toolbar_host)
+        self.md_italic_btn = QPushButton("I", self.md_toolbar_host)
+        self.md_strike_btn = QPushButton("S", self.md_toolbar_host)
+        self.md_code_btn = QPushButton("`code`", self.md_toolbar_host)
+        self.md_code_block_btn = QPushButton("```", self.md_toolbar_host)
+        self.md_quote_btn = QPushButton(">", self.md_toolbar_host)
+        self.md_bullet_btn = QPushButton("• List", self.md_toolbar_host)
+        self.md_num_btn = QPushButton("1. List", self.md_toolbar_host)
+        self.md_task_btn = QPushButton("☑ Task", self.md_toolbar_host)
+        self.md_link_btn = QPushButton("Link", self.md_toolbar_host)
+        self.md_table_btn = QPushButton("Table", self.md_toolbar_host)
+
+        for btn in (
+            self.md_h1_btn,
+            self.md_h2_btn,
+            self.md_h3_btn,
+            self.md_bold_btn,
+            self.md_italic_btn,
+            self.md_strike_btn,
+            self.md_code_btn,
+            self.md_code_block_btn,
+            self.md_quote_btn,
+            self.md_bullet_btn,
+            self.md_num_btn,
+            self.md_task_btn,
+            self.md_link_btn,
+            self.md_table_btn,
+        ):
+            btn.setObjectName("ToggleChipButton")
+            md_flow.addWidget(btn)
+
+        self.view_mode_group = QButtonGroup(self.md_toolbar_host)
+        self.view_mode_group.setExclusive(True)
+        self.view_edit_btn = QPushButton(self.md_toolbar_host)
+        self.view_split_btn = QPushButton(self.md_toolbar_host)
+        self.view_preview_btn = QPushButton(self.md_toolbar_host)
+        for btn in (self.view_edit_btn, self.view_split_btn, self.view_preview_btn):
+            btn.setObjectName("ToggleChipButton")
+            btn.setCheckable(True)
+            self.view_mode_group.addButton(btn)
+            md_flow.addWidget(btn)
+
+        root.addWidget(self.md_toolbar_host)
 
         self.find_bar = FindReplaceBar(
             translator,
@@ -134,6 +192,43 @@ class NotepadWorkspaceView(QWidget):
         self.tabs.tabBar().tabMoved.connect(self._on_tab_moved)
         self.tabs.tabBarDoubleClicked.connect(self._on_tab_bar_double_clicked)
 
+        # Markdown formatting toolbar wiring
+        self.md_h1_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(1)))
+        self.md_h2_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(2)))
+        self.md_h3_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(3)))
+        self.md_bold_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.wrap_selection("**", placeholder="bold"))
+        )
+        self.md_italic_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.wrap_selection("*", placeholder="italic"))
+        )
+        self.md_strike_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.wrap_selection("~~", placeholder="text"))
+        )
+        self.md_code_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.wrap_selection("`", placeholder="code"))
+        )
+        self.md_code_block_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.insert_code_block())
+        )
+        self.md_quote_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.toggle_line_prefix("> "))
+        )
+        self.md_bullet_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.toggle_line_prefix("- "))
+        )
+        self.md_num_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.toggle_line_prefix("1. "))
+        )
+        self.md_task_btn.clicked.connect(
+            lambda: self._with_editor(lambda e: e.toggle_task_at_cursor())
+        )
+        self.md_link_btn.clicked.connect(lambda: self._with_editor(lambda e: e.insert_link()))
+        self.md_table_btn.clicked.connect(lambda: self._with_editor(lambda e: e.insert_table()))
+        self.view_edit_btn.clicked.connect(lambda: self.set_active_view_mode(ViewMode.EDIT))
+        self.view_split_btn.clicked.connect(lambda: self.set_active_view_mode(ViewMode.SPLIT))
+        self.view_preview_btn.clicked.connect(lambda: self.set_active_view_mode(ViewMode.PREVIEW))
+
         self.find_bar.query_changed.connect(self._on_find_query_changed)
         self.find_bar.find_next_requested.connect(self.find_next)
         self.find_bar.find_prev_requested.connect(self.find_prev)
@@ -155,6 +250,30 @@ class NotepadWorkspaceView(QWidget):
             self._bind_shortcut("Ctrl+Shift+T", self.reopen_closed_tab),
             self._bind_shortcut("Ctrl+F", lambda: self.open_find(show_replace=False)),
             self._bind_shortcut("Ctrl+H", lambda: self.open_find(show_replace=True)),
+            self._bind_shortcut("Ctrl+\\", self.cycle_active_view_mode),
+            self._bind_shortcut(
+                "Ctrl+B",
+                lambda: self._with_editor(lambda e: e.wrap_selection("**", placeholder="bold")),
+            ),
+            self._bind_shortcut(
+                "Ctrl+I",
+                lambda: self._with_editor(lambda e: e.wrap_selection("*", placeholder="italic")),
+            ),
+            self._bind_shortcut(
+                "Ctrl+`",
+                lambda: self._with_editor(lambda e: e.wrap_selection("`", placeholder="code")),
+            ),
+            self._bind_shortcut("Ctrl+K", lambda: self._with_editor(lambda e: e.insert_link())),
+            self._bind_shortcut(
+                "Ctrl+Return",
+                lambda: self._with_editor(lambda e: e.toggle_task_at_cursor()),
+            ),
+            self._bind_shortcut("Alt+Up", lambda: self._with_editor(lambda e: e.move_lines(-1))),
+            self._bind_shortcut("Alt+Down", lambda: self._with_editor(lambda e: e.move_lines(1))),
+            self._bind_shortcut(
+                "Ctrl+Shift+D",
+                lambda: self._with_editor(lambda e: e.duplicate_line()),
+            ),
             self._bind_shortcut("Ctrl+=", lambda: self._adjust_zoom(1)),
             self._bind_shortcut("Ctrl+-", lambda: self._adjust_zoom(-1)),
             self._bind_shortcut("Ctrl+0", self._reset_zoom),
@@ -177,6 +296,7 @@ class NotepadWorkspaceView(QWidget):
                 if active_id is not None:
                     self._focus_doc(active_id)
                 if self.tabs.count() > 0:
+                    self._sync_markdown_toolbar()
                     self._refresh_status_bar()
                     self._emit_dirty_count()
                     return
@@ -184,20 +304,42 @@ class NotepadWorkspaceView(QWidget):
 
     def current_document(self) -> NotepadDocument | None:
         """Return currently active NotepadDocument, if any."""
-        editor = self.current_editor()
-        if editor is None:
+        pane = self.current_pane()
+        if pane is None:
             return None
-        doc_id = str(editor.property("doc_id") or "")
+        doc_id = str(pane.property("doc_id") or "")
         return self._doc_svc.get_document(doc_id)
+
+    def current_pane(self) -> MarkdownTabPane | None:
+        """Return currently active MarkdownTabPane widget, if any."""
+        widget = self.tabs.currentWidget()
+        return widget if isinstance(widget, MarkdownTabPane) else None
 
     def current_editor(self) -> PlainCodeEditor | None:
         """Return currently active PlainCodeEditor widget, if any."""
-        widget = self.tabs.currentWidget()
-        return widget if isinstance(widget, PlainCodeEditor) else None
+        pane = self.current_pane()
+        return pane.editor if pane is not None else None
 
     def dirty_count(self) -> int:
         """Return total number of tabs with unsaved changes."""
         return sum(1 for doc in self._doc_svc.list_documents() if doc.dirty)
+
+    def set_active_view_mode(self, mode: ViewMode) -> None:
+        """Set Edit/Split/Preview layout on the active tab."""
+        pane = self.current_pane()
+        if pane is None:
+            return
+        pane.set_view_mode(mode)
+        self._sync_markdown_toolbar()
+
+    def cycle_active_view_mode(self) -> ViewMode | None:
+        """Cycle Edit -> Split -> Preview on the active tab."""
+        pane = self.current_pane()
+        if pane is None:
+            return None
+        mode = pane.cycle_view_mode()
+        self._sync_markdown_toolbar()
+        return mode
 
     def new_tab(self) -> NotepadDocument:
         """Create and focus a new untitled Markdown tab."""
@@ -205,10 +347,11 @@ class NotepadWorkspaceView(QWidget):
             title_prefix=self._translator.t("notepad.untitled"),
             is_markdown=True,
         )
-        editor = self._attach_editor_tab(doc)
-        self.tabs.setCurrentWidget(editor)
-        editor.setFocus()
+        pane = self._attach_editor_tab(doc)
+        self.tabs.setCurrentWidget(pane)
+        pane.editor.setFocus()
         self._schedule_session_save()
+        self._sync_markdown_toolbar()
         self._refresh_status_bar()
         self._emit_dirty_count()
         return doc
@@ -255,11 +398,10 @@ class NotepadWorkspaceView(QWidget):
                 continue
 
             if is_new:
-                # Replace solitary pristine Untitled tab cleanly on first file open
                 if pristine_doc_id is not None:
                     self._remove_tab_by_id(pristine_doc_id, record_for_reopen=False)
-                editor = self._attach_editor_tab(doc)
-                self.tabs.setCurrentWidget(editor)
+                pane = self._attach_editor_tab(doc)
+                self.tabs.setCurrentWidget(pane)
             else:
                 self._focus_doc(doc.doc_id)
 
@@ -271,6 +413,7 @@ class NotepadWorkspaceView(QWidget):
 
         if opened:
             self._schedule_session_save()
+            self._sync_markdown_toolbar()
             self._refresh_status_bar()
             self._emit_dirty_count()
         return opened
@@ -323,10 +466,18 @@ class NotepadWorkspaceView(QWidget):
             )
             return False
 
+        pane = self._panes.get(doc.doc_id)
+        if pane is not None:
+            pane.editor.set_markdown_mode(doc.is_markdown)
+            pane.set_base_dir(target.parent)
+            if not doc.is_markdown:
+                pane.set_view_mode(ViewMode.EDIT)
+
         self._settings.notepad.add_recent_file(target)
         self._settings_svc.save(self._settings)
         self._rebuild_recent_menu()
         self._update_tab_title(doc)
+        self._sync_markdown_toolbar()
         self._refresh_status_bar()
         self._schedule_session_save()
         self._emit_dirty_count()
@@ -342,7 +493,7 @@ class NotepadWorkspaceView(QWidget):
     def close_tab(self, index: int, *, force: bool = False) -> bool:
         """Close tab at ``index``, prompting on unsaved modifications unless forced."""
         widget = self.tabs.widget(index)
-        if not isinstance(widget, PlainCodeEditor):
+        if not isinstance(widget, MarkdownTabPane):
             return True
         doc_id = str(widget.property("doc_id") or "")
         doc = self._doc_svc.get_document(doc_id)
@@ -376,6 +527,7 @@ class NotepadWorkspaceView(QWidget):
             self.new_tab()
         else:
             self._schedule_session_save()
+            self._sync_markdown_toolbar()
             self._refresh_status_bar()
             self._emit_dirty_count()
         return True
@@ -392,9 +544,10 @@ class NotepadWorkspaceView(QWidget):
             return None
         if pristine_doc_id is not None:
             self._remove_tab_by_id(pristine_doc_id, record_for_reopen=False)
-        editor = self._attach_editor_tab(doc)
-        self.tabs.setCurrentWidget(editor)
+        pane = self._attach_editor_tab(doc)
+        self.tabs.setCurrentWidget(pane)
         self._schedule_session_save()
+        self._sync_markdown_toolbar()
         self._refresh_status_bar()
         self._emit_dirty_count()
         return doc
@@ -460,29 +613,31 @@ class NotepadWorkspaceView(QWidget):
         self._run_find(query)
 
     def set_theme(self, theme_name: str) -> None:
-        """Update toolbar icons, Find bar, and every open editor theme."""
+        """Update toolbar icons, Find bar, editors, and Markdown previews."""
         self._settings.theme = theme_name
         self._apply_icons()
         self.find_bar.set_theme(theme_name)
-        for editor in self._editors.values():
-            editor.set_theme(theme_name)
+        for pane in self._panes.values():
+            pane.set_theme(theme_name)
 
     def apply_settings(self, settings: AppSettings) -> None:
-        """Propagate updated NotepadSettings across all open editors."""
+        """Propagate updated NotepadSettings across all open editors and preview panes."""
         self._settings = settings
         np_cfg: NotepadSettings = settings.notepad
-        for editor in self._editors.values():
-            editor.apply_editor_preferences(
+        for pane in self._panes.values():
+            pane.editor.apply_editor_preferences(
                 font_family=np_cfg.font_family,
                 font_size=np_cfg.font_size,
                 tab_size=np_cfg.tab_size,
                 word_wrap=np_cfg.word_wrap,
                 show_line_numbers=np_cfg.show_line_numbers,
+                auto_pair=np_cfg.auto_pair,
             )
+            pane.set_large_file_limit(np_cfg.large_file_preview_limit_bytes)
         self.set_theme(settings.theme)
 
     def retranslate_ui(self) -> None:
-        """Update toolbar, status bar, and menus for active locale."""
+        """Update toolbar, Markdown tooltips, status bar, and menus for active locale."""
         t = self._translator.t
         self.new_btn.setText(t("notepad.new_btn"))
         self.new_btn.setToolTip(t("notepad.new_tooltip"))
@@ -495,6 +650,22 @@ class NotepadWorkspaceView(QWidget):
         self.recent_btn.setText(t("notepad.recent_btn"))
         self.find_btn.setText(t("notepad.find_btn"))
         self.find_btn.setToolTip(t("notepad.find_tooltip"))
+
+        self.md_bold_btn.setToolTip(t("notepad.md_bold"))
+        self.md_italic_btn.setToolTip(t("notepad.md_italic"))
+        self.md_strike_btn.setToolTip(t("notepad.md_strike"))
+        self.md_code_btn.setToolTip(t("notepad.md_code"))
+        self.md_code_block_btn.setToolTip(t("notepad.md_code_block"))
+        self.md_quote_btn.setToolTip(t("notepad.md_quote"))
+        self.md_bullet_btn.setToolTip(t("notepad.md_bullet"))
+        self.md_num_btn.setToolTip(t("notepad.md_numbered"))
+        self.md_task_btn.setToolTip(t("notepad.md_task"))
+        self.md_link_btn.setToolTip(t("notepad.md_link"))
+        self.md_table_btn.setToolTip(t("notepad.md_table"))
+        self.view_edit_btn.setText(t("notepad.view_edit"))
+        self.view_split_btn.setText(t("notepad.view_split"))
+        self.view_preview_btn.setText(t("notepad.view_preview"))
+
         self._rebuild_recent_menu()
         self._refresh_status_bar()
 
@@ -527,6 +698,11 @@ class NotepadWorkspaceView(QWidget):
                 return
         super().dropEvent(event)
 
+    def _with_editor(self, fn: Callable[[PlainCodeEditor], object]) -> None:
+        editor = self.current_editor()
+        if editor is not None:
+            fn(editor)
+
     def _bind_shortcut(self, seq: str, cb: Callable[[], object]) -> QShortcut:
         sc = QShortcut(QKeySequence(seq), self, cb)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -541,7 +717,7 @@ class NotepadWorkspaceView(QWidget):
         self.recent_btn.setIcon(themed_icon("history", theme, size=16))
         self.find_btn.setIcon(themed_icon("search", theme, size=16))
 
-    def _attach_editor_tab(self, doc: NotepadDocument) -> PlainCodeEditor:
+    def _attach_editor_tab(self, doc: NotepadDocument) -> MarkdownTabPane:
         cfg = self._settings.notepad
         editor = PlainCodeEditor(
             theme_name=self._settings.theme,
@@ -550,9 +726,9 @@ class NotepadWorkspaceView(QWidget):
             tab_size=cfg.tab_size,
             word_wrap=cfg.word_wrap,
             show_line_numbers=cfg.show_line_numbers,
-            parent=self.tabs,
+            markdown_mode=doc.is_markdown,
+            auto_pair=cfg.auto_pair,
         )
-        editor.setProperty("doc_id", doc.doc_id)
         editor.blockSignals(True)
         editor.setPlainText(doc.content)
         cursor = editor.textCursor()
@@ -563,29 +739,54 @@ class NotepadWorkspaceView(QWidget):
             editor.setTextCursor(cursor)
         editor.blockSignals(False)
 
+        try:
+            default_mode = ViewMode(cfg.default_view_mode)
+        except ValueError:
+            default_mode = ViewMode.SPLIT
+        initial_mode = default_mode if doc.is_markdown else ViewMode.EDIT
+        base_dir = doc.file_path.parent if doc.file_path is not None else None
+
+        pane = MarkdownTabPane(
+            editor,
+            self._md_renderer,
+            theme_name=self._settings.theme,
+            view_mode=initial_mode,
+            large_file_limit_bytes=cfg.large_file_preview_limit_bytes,
+            base_dir=base_dir,
+            parent=self.tabs,
+        )
+        pane.setProperty("doc_id", doc.doc_id)
+
+        self._panes[doc.doc_id] = pane
         self._editors[doc.doc_id] = editor
-        idx = self.tabs.addTab(editor, self._format_tab_label(doc))
+        idx = self.tabs.addTab(pane, self._format_tab_label(doc))
         if doc.file_path is not None:
             self.tabs.setTabToolTip(idx, str(doc.file_path))
 
         editor.textChanged.connect(partial(self._on_editor_text_changed, doc.doc_id))
         editor.cursor_coords_changed.connect(partial(self._on_editor_cursor_changed, doc.doc_id))
-        return editor
+        pane.local_file_link_clicked.connect(self._on_preview_local_link)
+        return pane
+
+    def _on_preview_local_link(self, target: object) -> None:
+        if isinstance(target, Path):
+            self.open_files([target])
 
     def _remove_tab_by_id(self, doc_id: str, *, record_for_reopen: bool) -> None:
-        editor = self._editors.pop(doc_id, None)
-        if editor is not None:
-            idx = self.tabs.indexOf(editor)
+        self._editors.pop(doc_id, None)
+        pane = self._panes.pop(doc_id, None)
+        if pane is not None:
+            idx = self.tabs.indexOf(pane)
             if idx >= 0:
                 self.tabs.removeTab(idx)
-            editor.deleteLater()
+            pane.deleteLater()
         self._doc_svc.close_document(doc_id, record_for_reopen=record_for_reopen)
 
     def _focus_doc(self, doc_id: str) -> None:
-        editor = self._editors.get(doc_id)
-        if editor is not None:
-            self.tabs.setCurrentWidget(editor)
-            editor.setFocus()
+        pane = self._panes.get(doc_id)
+        if pane is not None:
+            self.tabs.setCurrentWidget(pane)
+            pane.editor.setFocus()
 
     def _can_replace_sole_pristine_untitled(self) -> bool:
         docs = self._doc_svc.list_documents()
@@ -600,14 +801,25 @@ class NotepadWorkspaceView(QWidget):
         return f"• {doc.title}" if doc.dirty else doc.title
 
     def _update_tab_title(self, doc: NotepadDocument) -> None:
-        editor = self._editors.get(doc.doc_id)
-        if editor is None:
+        pane = self._panes.get(doc.doc_id)
+        if pane is None:
             return
-        idx = self.tabs.indexOf(editor)
+        idx = self.tabs.indexOf(pane)
         if idx >= 0:
             self.tabs.setTabText(idx, self._format_tab_label(doc))
             if doc.file_path is not None:
                 self.tabs.setTabToolTip(idx, str(doc.file_path))
+
+    def _sync_markdown_toolbar(self) -> None:
+        doc = self.current_document()
+        pane = self.current_pane()
+        is_md = doc.is_markdown if doc is not None else False
+        self.md_toolbar_host.setVisible(is_md)
+        if pane is not None:
+            mode = pane.view_mode
+            self.view_edit_btn.setChecked(mode is ViewMode.EDIT)
+            self.view_split_btn.setChecked(mode is ViewMode.SPLIT)
+            self.view_preview_btn.setChecked(mode is ViewMode.PREVIEW)
 
     def _rebuild_recent_menu(self) -> None:
         self.recent_menu.clear()
@@ -649,6 +861,7 @@ class NotepadWorkspaceView(QWidget):
             self._refresh_status_bar()
 
     def _on_active_tab_changed(self, _index: int) -> None:
+        self._sync_markdown_toolbar()
         self._refresh_status_bar()
         if self.find_bar.isVisible():
             self._run_find(self.find_bar.current_query())
@@ -658,7 +871,7 @@ class NotepadWorkspaceView(QWidget):
         order: list[str] = []
         for idx in range(self.tabs.count()):
             widget = self.tabs.widget(idx)
-            if isinstance(widget, PlainCodeEditor):
+            if isinstance(widget, MarkdownTabPane):
                 order.append(str(widget.property("doc_id") or ""))
         self._doc_svc.set_tab_order(order)
         self._schedule_session_save()

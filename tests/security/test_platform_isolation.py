@@ -82,6 +82,19 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
             assert not mod.startswith(FORBIDDEN_VAULT_BRIDGE_PREFIXES), (
                 f"Zero-Bridge violation: {mod} imported in {py_file}"
             )
+            assert not mod.startswith("sap.platform.vault_module"), (
+                f"Zero-Bridge violation: {mod} imported in {py_file}"
+            )
+
+    # Pure platform modules (excluding VaultModule adapter) must never import Vault crypto/DB
+    platform_root = src_root / "platform"
+    for py_file in platform_root.rglob("*.py"):
+        if py_file.name == "vault_module.py":
+            continue
+        for mod in _iter_imports(py_file):
+            assert not mod.startswith(FORBIDDEN_VAULT_BRIDGE_PREFIXES), (
+                f"Platform purity violation: {mod} imported in {py_file}"
+            )
 
     # Vault core/application/infrastructure/views must never import apps/notepad either
     vault_dirs = (

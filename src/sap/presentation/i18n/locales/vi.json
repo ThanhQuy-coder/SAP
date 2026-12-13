@@ -317,6 +317,21 @@
     "cmd_save": "Notepad: Lưu tệp (Ctrl+S)",
     "cmd_find": "Notepad: Tìm & Thay thế (Ctrl+F)",
     "cmd_reopen_tab": "Notepad: Mở lại tab vừa đóng (Ctrl+Shift+T)",
-    "dirty_badge": "{count} sửa"
+    "cmd_toggle_view": "Notepad: Đổi chế độ Edit / Split / Preview (Ctrl+\\)",
+    "dirty_badge": "{count} sửa",
+    "view_edit": "Soạn thảo",
+    "view_split": "Chia đôi",
+    "view_preview": "Xem trước",
+    "md_bold": "Đậm (Ctrl+B)",
+    "md_italic": "Nghiêng (Ctrl+I)",
+    "md_strike": "Gạch ngang",
+    "md_code": "Mã nội tuyến (Ctrl+`)",
+    "md_code_block": "Khối mã (Code Block)",
+    "md_quote": "Trích dẫn",
+    "md_bullet": "Danh sách dấu chấm",
+    "md_numbered": "Danh sách đánh số",
+    "md_task": "Danh sách công việc (Ctrl+Enter)",
+    "md_link": "Chèn liên kết (Ctrl+K)",
+    "md_table": "Chèn bảng Markdown"
   }
 }

@@ -23,6 +23,8 @@ hiddenimports = [
     "msoffcrypto",
     "msoffcrypto.format.ooxml",
     "openpyxl",
+    "markdown_it",
+    "mdurl",
 ]
 
 excludes = [

@@ -1,6 +1,8 @@
-"""Enhanced QPlainTextEdit code/Markdown editor with line numbers, zoom, and highlights."""
+"""Enhanced QPlainTextEdit code/Markdown editor with highlighter, smart editing, and zoom."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -16,8 +18,26 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
-from sap.apps.notepad.core import FindMatch
+from sap.apps.notepad.core import (
+    FindMatch,
+    apply_wrap_format,
+    compute_smart_newline,
+    toggle_heading_prefix,
+    toggle_task_checkbox,
+)
+from sap.apps.notepad.presentation.markdown_highlighter import MarkdownSyntaxHighlighter
 from sap.presentation.themes import get_palette
+
+_OPEN_TO_CLOSE: dict[str, str] = {
+    "(": ")",
+    "[": "]",
+    "{": "}",
+    '"': '"',
+    "`": "`",
+    "*": "*",
+}
+_CLOSING_CHARS = frozenset(_OPEN_TO_CLOSE.values())
+_SYMMETRIC_PAIRS = frozenset({'"', "`", "*"})
 
 
 class _LineNumberArea(QWidget):
@@ -35,7 +55,7 @@ class _LineNumberArea(QWidget):
 
 
 class PlainCodeEditor(QPlainTextEdit):
-    """QPlainTextEdit enhanced with line numbers, active-line tint, search highlights, and zoom."""
+    """QPlainTextEdit enhanced with Markdown syntax highlighting, smart lists, and zoom."""
 
     cursor_coords_changed = Signal(int, int)
     zoom_changed = Signal(int)
@@ -49,6 +69,8 @@ class PlainCodeEditor(QPlainTextEdit):
         tab_size: int = 4,
         word_wrap: bool = True,
         show_line_numbers: bool = True,
+        markdown_mode: bool = True,
+        auto_pair: bool = True,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -58,10 +80,14 @@ class PlainCodeEditor(QPlainTextEdit):
         self._font_size = font_size
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
+        self._markdown_mode = markdown_mode
+        self._auto_pair = auto_pair
         self._search_matches: list[FindMatch] = []
         self._active_match_idx: int = -1
 
         self._line_number_area = _LineNumberArea(self)
+        self._highlighter = MarkdownSyntaxHighlighter(self.document(), theme_name=theme_name)
+        self._highlighter.set_enabled(markdown_mode)
 
         self.apply_editor_preferences(
             font_family=font_family,
@@ -69,6 +95,7 @@ class PlainCodeEditor(QPlainTextEdit):
             tab_size=tab_size,
             word_wrap=word_wrap,
             show_line_numbers=show_line_numbers,
+            auto_pair=auto_pair,
         )
 
         self.blockCountChanged.connect(lambda _cnt: self._update_line_number_area_width())
@@ -78,9 +105,15 @@ class PlainCodeEditor(QPlainTextEdit):
         self._update_line_number_area_width()
         self._refresh_extra_selections()
 
+    def set_markdown_mode(self, enabled: bool) -> None:
+        """Toggle Markdown syntax highlighting and smart list continuation."""
+        self._markdown_mode = enabled
+        self._highlighter.set_enabled(enabled)
+
     def set_theme(self, theme_name: str) -> None:
-        """Update gutter, current line, and search highlight colors for Dark/Light theme."""
+        """Update gutter, highlighter, current line, and search highlight colors."""
         self._theme_name = theme_name
+        self._highlighter.set_theme(theme_name)
         self._line_number_area.update()
         self._refresh_extra_selections()
 
@@ -92,12 +125,14 @@ class PlainCodeEditor(QPlainTextEdit):
         tab_size: int,
         word_wrap: bool,
         show_line_numbers: bool,
+        auto_pair: bool = True,
     ) -> None:
-        """Apply font, tab width, wrap mode, and gutter visibility."""
+        """Apply font, tab width, wrap mode, auto-pairing, and gutter visibility."""
         self._base_font_family = font_family
         self._font_size = max(8, min(32, font_size))
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
+        self._auto_pair = auto_pair
 
         font = QFont(self._base_font_family, self._font_size)
         font.setStyleHint(QFont.StyleHint.Monospace)
@@ -130,6 +165,135 @@ class PlainCodeEditor(QPlainTextEdit):
     def adjust_zoom(self, delta: int) -> None:
         """Zoom editor font size by ``delta`` points."""
         self.set_font_size(self._font_size + delta)
+
+    def wrap_selection(
+        self,
+        prefix: str,
+        suffix: str | None = None,
+        *,
+        placeholder: str = "text",
+    ) -> None:
+        """Wrap or unwrap the active selection with Markdown inline delimiters."""
+        cursor = self.textCursor()
+        full_text = self.toPlainText()
+        sel_start = cursor.selectionStart()
+        sel_end = cursor.selectionEnd()
+        updated, new_start, new_end = apply_wrap_format(
+            full_text,
+            sel_start,
+            sel_end,
+            prefix,
+            suffix,
+            placeholder=placeholder,
+        )
+        # Apply minimal diff via edit block to keep Undo clean
+        cursor.beginEditBlock()
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.insertText(updated)
+        cursor.endEditBlock()
+        next_cursor = self.textCursor()
+        next_cursor.setPosition(new_start)
+        next_cursor.setPosition(new_end, QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(next_cursor)
+
+    def toggle_heading(self, level: int) -> None:
+        """Toggle Markdown ATX heading ``#``..``######`` on the active line."""
+        self._transform_current_line(lambda line: toggle_heading_prefix(line, level))
+
+    def toggle_task_at_cursor(self) -> None:
+        """Toggle `- [ ]` <-> `- [x]` on the active line."""
+        self._transform_current_line(toggle_task_checkbox)
+
+    def toggle_line_prefix(self, prefix: str) -> None:
+        """Toggle or apply a line prefix (e.g. `> `, `- `, `1. `) on the current line."""
+
+        def _apply(line: str) -> str:
+            if line.startswith(prefix):
+                return line[len(prefix) :]
+            return f"{prefix}{line}"
+
+        self._transform_current_line(_apply)
+
+    def insert_code_block(self) -> None:
+        """Insert a fenced Markdown code block wrapping the selection if present."""
+        cursor = self.textCursor()
+        selected = cursor.selectedText().replace("\u2029", "\n")
+        cursor.beginEditBlock()
+        if selected:
+            cursor.insertText(f"```\n{selected}\n```")
+        else:
+            start_pos = cursor.position()
+            cursor.insertText("```\n\n```")
+            cursor.setPosition(start_pos + 4)
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
+
+    def insert_link(self) -> None:
+        """Insert a Markdown `[title](https://)` link template wrapping selection."""
+        cursor = self.textCursor()
+        selected = cursor.selectedText().replace("\u2029", "\n")
+        label = selected or "link"
+        snippet = f"[{label}](https://)"
+        pos = cursor.selectionStart()
+        cursor.insertText(snippet)
+        # Select `https://` or place cursor at URL end
+        url_start = pos + len(label) + 3
+        cursor.setPosition(url_start)
+        cursor.setPosition(url_start + len("https://"), QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(cursor)
+
+    def insert_table(self) -> None:
+        """Insert a clean 2-column GFM Markdown table template."""
+        snippet = "\n| Column 1 | Column 2 |\n| :--- | :--- |\n| Value 1 | Value 2 |\n"
+        self.textCursor().insertText(snippet)
+
+    def move_lines(self, delta: int) -> None:
+        """Move current line up (delta=-1) or down (delta=+1)."""
+        cursor = self.textCursor()
+        doc = self.document()
+        blk_num = cursor.blockNumber()
+        target_num = blk_num + delta
+        if target_num < 0 or target_num >= doc.blockCount():
+            return
+
+        cur_blk = doc.findBlockByNumber(blk_num)
+        tgt_blk = doc.findBlockByNumber(target_num)
+        cur_txt = cur_blk.text()
+        tgt_txt = tgt_blk.text()
+        col = cursor.positionInBlock()
+
+        work = self.textCursor()
+        work.beginEditBlock()
+        first_blk, second_blk = (tgt_blk, cur_blk) if delta < 0 else (cur_blk, tgt_blk)
+        first_txt, second_txt = (cur_txt, tgt_txt) if delta < 0 else (tgt_txt, cur_txt)
+        work.setPosition(first_blk.position())
+        work.setPosition(
+            second_blk.position() + len(second_blk.text()), QTextCursor.MoveMode.KeepAnchor
+        )
+        work.insertText(f"{first_txt}\n{second_txt}")
+        work.endEditBlock()
+
+        dest_blk = doc.findBlockByNumber(target_num)
+        new_cursor = self.textCursor()
+        new_cursor.setPosition(dest_blk.position() + min(col, len(dest_blk.text())))
+        self.setTextCursor(new_cursor)
+
+    def duplicate_line(self) -> None:
+        """Duplicate the active line directly below."""
+        cursor = self.textCursor()
+        block = cursor.block()
+        line_text = block.text()
+        col = cursor.positionInBlock()
+        work = self.textCursor()
+        work.beginEditBlock()
+        work.setPosition(block.position() + len(line_text))
+        work.insertText(f"\n{line_text}")
+        work.endEditBlock()
+        next_blk = block.next()
+        if next_blk.isValid():
+            moved = self.textCursor()
+            moved.setPosition(next_blk.position() + min(col, len(next_blk.text())))
+            self.setTextCursor(moved)
 
     def set_search_highlights(self, matches: list[FindMatch], active_index: int) -> None:
         """Highlight all search matches and emphasize the active match."""
@@ -205,10 +369,9 @@ class PlainCodeEditor(QPlainTextEdit):
         super().wheelEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Handle soft-tab / Shift+Tab multi-line indentation cleanly."""
-        if event.key() == Qt.Key.Key_Tab and not (
-            event.modifiers() & Qt.KeyboardModifier.ControlModifier
-        ):
+        """Handle soft-tab, smart Markdown newlines, and delimiter auto-pairing."""
+        mods = event.modifiers()
+        if event.key() == Qt.Key.Key_Tab and not (mods & Qt.KeyboardModifier.ControlModifier):
             self._handle_tab_indent(unindent=False)
             event.accept()
             return
@@ -216,7 +379,101 @@ class PlainCodeEditor(QPlainTextEdit):
             self._handle_tab_indent(unindent=True)
             event.accept()
             return
+
+        if (
+            self._markdown_mode
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and mods == Qt.KeyboardModifier.NoModifier
+            and self._try_smart_newline()
+        ):
+            event.accept()
+            return
+
+        if self._auto_pair and mods in (
+            Qt.KeyboardModifier.NoModifier,
+            Qt.KeyboardModifier.ShiftModifier,
+        ):
+            ch = event.text()
+            if ch and self._try_auto_pair(ch):
+                event.accept()
+                return
+
         super().keyPressEvent(event)
+
+    def _try_smart_newline(self) -> bool:
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            return False
+        block = cursor.block()
+        prefix_slice = block.text()[: cursor.positionInBlock()]
+        handled, insert_txt, clear_line = compute_smart_newline(prefix_slice)
+        if not handled:
+            return False
+        cursor.beginEditBlock()
+        if clear_line:
+            cursor.setPosition(block.position())
+            cursor.setPosition(
+                block.position() + len(block.text()),
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            cursor.insertText("")
+        else:
+            cursor.insertText(insert_txt)
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
+        return True
+
+    def _try_auto_pair(self, ch: str) -> bool:
+        cursor = self.textCursor()
+        if ch in _OPEN_TO_CLOSE and cursor.hasSelection():
+            closing = _OPEN_TO_CLOSE[ch]
+            selected = cursor.selectedText().replace("\u2029", "\n")
+            start = cursor.selectionStart()
+            cursor.insertText(f"{ch}{selected}{closing}")
+            cursor.setPosition(start + 1)
+            cursor.setPosition(start + 1 + len(selected), QTextCursor.MoveMode.KeepAnchor)
+            self.setTextCursor(cursor)
+            return True
+
+        doc_text = self.toPlainText()
+        pos = cursor.position()
+        next_char = doc_text[pos : pos + 1]
+        prev_char = doc_text[pos - 1 : pos] if pos > 0 else ""
+
+        # Skip over existing closing delimiter
+        if (
+            ch in _CLOSING_CHARS
+            and next_char == ch
+            and (ch not in _SYMMETRIC_PAIRS or prev_char != ch)
+        ):
+            cursor.movePosition(QTextCursor.MoveOperation.Right)
+            self.setTextCursor(cursor)
+            return True
+
+        if ch not in _OPEN_TO_CLOSE:
+            return False
+
+        # Avoid pairing symmetric delimiters mid-word (e.g. `don't` or `foo*bar`)
+        if ch in _SYMMETRIC_PAIRS and prev_char.isalnum():
+            return False
+
+        closing = _OPEN_TO_CLOSE[ch]
+        cursor.insertText(f"{ch}{closing}")
+        cursor.movePosition(QTextCursor.MoveOperation.Left)
+        self.setTextCursor(cursor)
+        return True
+
+    def _transform_current_line(self, transform: Callable[[str], str]) -> None:
+        cursor = self.textCursor()
+        block = cursor.block()
+        old_text = block.text()
+        new_text = transform(old_text)
+        cursor.beginEditBlock()
+        cursor.setPosition(block.position())
+        cursor.setPosition(block.position() + len(old_text), QTextCursor.MoveMode.KeepAnchor)
+        cursor.insertText(new_text)
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
 
     def _handle_tab_indent(self, *, unindent: bool) -> None:
         cursor = self.textCursor()
