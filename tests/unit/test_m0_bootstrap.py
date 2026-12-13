@@ -152,6 +152,22 @@ def test_core_layer_has_no_forbidden_imports() -> None:
                 )
 
 
+def test_application_layer_has_no_ui_or_sqlite_imports() -> None:
+    """src/sap/application must never import QtWidgets or sqlite3 directly."""
+    app_dir = Path(__file__).resolve().parents[2] / "src" / "sap" / "application"
+    py_files = list(app_dir.rglob("*.py"))
+    assert py_files
+
+    for file_path in py_files:
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith(("PySide6", "sqlite3"))
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.startswith(("PySide6", "sqlite3"))
+
+
 def test_main_bootstrap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """main() initializes logging and returns 0 cleanly."""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
