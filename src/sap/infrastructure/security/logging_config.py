@@ -82,9 +82,6 @@ def configure_logging(
     level: int = logging.INFO,
 ) -> logging.Logger:
     """Configure the ``sap`` logger with rotating file output and secret redaction."""
-    target_dir = log_dir if log_dir is not None else default_log_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
-
     logger = logging.getLogger("sap")
     logger.setLevel(level)
     logger.propagate = False
@@ -93,13 +90,20 @@ def configure_logging(
         existing.close()
         logger.removeHandler(existing)
 
-    log_file = target_dir / "sap.log"
-    handler = RotatingFileHandler(
-        log_file,
-        maxBytes=1_048_576,
-        backupCount=3,
-        encoding="utf-8",
-    )
+    target_dir = log_dir if log_dir is not None else default_log_dir()
+    handler: logging.Handler
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        log_file = target_dir / "sap.log"
+        handler = RotatingFileHandler(
+            log_file,
+            maxBytes=1_048_576,
+            backupCount=3,
+            encoding="utf-8",
+        )
+    except OSError:
+        handler = logging.NullHandler()
+
     handler.setLevel(level)
     handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s"))
     handler.addFilter(SecretRedactionFilter())

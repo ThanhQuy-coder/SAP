@@ -44,6 +44,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S105", "S106"]
+"packaging/*.spec" = ["F821", "E501"]
 
 [tool.mypy]
 python_version = "3.12"

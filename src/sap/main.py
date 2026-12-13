@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
@@ -16,9 +18,12 @@ from sap.application import (
     SettingsService,
 )
 from sap.core.interfaces import ClipboardPort
+from sap.core.models import EntryCategory
+from sap.core.password import generate_password, parse_wordlist
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter, Win32ClipboardAdapter
+from sap.infrastructure.resources import resource_path
 from sap.infrastructure.security import (
     CtypesMemoryWiper,
     Win32SessionMonitor,
@@ -58,14 +63,68 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
     )
 
 
+def _run_frozen_smoke_suite() -> int:
+    """Verify bundled resources, crypto, SQLite, Excel, and GUI initialization."""
+    for rel in (
+        "presentation/i18n/locales/vi.json",
+        "presentation/i18n/locales/en.json",
+        "presentation/themes/dark.qss",
+        "presentation/themes/light.qss",
+        "assets/icons/sap_shield.svg",
+        "assets/wordlists/diceware_en.txt",
+    ):
+        if not resource_path(rel).is_file():
+            raise FileNotFoundError(f"Missing bundled resource: {rel}")
+
+    parse_wordlist(resource_path("assets/wordlists/diceware_en.txt").read_text("utf-8"))
+    with tempfile.TemporaryDirectory(prefix="sap_smoke_") as tmp:
+        root = Path(tmp)
+        repo = SqliteVaultRepository()
+        wiper = CtypesMemoryWiper()
+        auth = AuthService(repo, wiper=wiper)
+        entries = EntryService(repo)
+        backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+        clipboard = ClipboardService(InMemoryClipboardAdapter())
+
+        pw = generate_password()
+        vault_file = root / "smoke.vault"
+        res = auth.create_vault(vault_file, pw)
+        entry = entries.create_entry(
+            res.session,
+            title="SmokeEntry",
+            category=EntryCategory.WEB,
+            username="smoke",
+            password=generate_password(),
+        )
+        clipboard.copy_secret(entry.password)
+        if not clipboard.clear_if_matches():
+            raise RuntimeError("Frozen smoke clipboard check failed")
+        backup.export_encrypted_vault(root / "smoke_bak.vault")
+        backup.export_protected_excel(
+            res.session,
+            pw,
+            generate_password(),
+            root / "smoke.xlsx",
+        )
+        auth.lock(res.session)
+
+    app = QApplication([])
+    window = build_main_window(headless_clipboard=True)
+    window.close()
+    app.quit()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Launch SAP PySide6 desktop application (supports ``--check`` smoke mode)."""
+    """Launch SAP PySide6 desktop application (supports ``--check`` and ``--smoke``)."""
     args = list(sys.argv[1:] if argv is None else argv)
     logger = configure_logging()
     logger.info("Starting SAP v%s", __version__)
 
     if "--check" in args:
         return 0
+    if "--smoke" in args:
+        return _run_frozen_smoke_suite()
 
     app = QApplication(args)
     app.setApplicationName("SAP")
