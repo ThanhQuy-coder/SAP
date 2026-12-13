@@ -1,47 +1,72 @@
 # SAP — Kiến Trúc Hệ Thống (ARCHITECTURE)
 
-Tài liệu này quy định cấu trúc mã nguồn, ranh giới phụ thuộc giữa các tầng, luồng thực thi cốt lõi và mô hình luồng (threading) cho dự án **SAP**. Mọi cài đặt phải bám sát đặc tả bảo mật trong [SPEC.md](SPEC.md).
+Tài liệu này quy định cấu trúc mã nguồn, ranh giới phụ thuộc giữa các tầng, luồng thực thi cốt lõi và mô hình luồng (threading) cho hệ sinh thái **SAP** (nền tảng đa ứng dụng cục bộ gồm **Vault** và **Notepad**). Mọi cài đặt phải bám sát đặc tả bảo mật Vault trong [SPEC.md](SPEC.md) và đặc tả nền tảng & Notepad trong [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md).
 
 ---
 
-## 1. Kiến Trúc Phân Tầng (Clean Architecture / Ports & Adapters)
+## 1. Kiến Trúc Phân Tầng & Modular Hybrid (Multi-App Platform)
 
-SAP áp dụng kiến trúc 4 tầng với quy tắc phụ thuộc một chiều hướng vào tâm (`core`):
+SAP tiến hóa từ một ứng dụng đơn lẻ sang mô hình **Modular Hybrid Multi-App Platform** dựa trên Clean Architecture (Ports & Adapters):
+
+* **Lớp `platform/` (Hạ tầng Nền tảng dùng chung):** Điều phối cửa sổ chính (`MainShellWindow`), thanh điều hướng `ActivityRail`, `ModuleRegistry` (`AppModulePort`), `CommandPalette` (`Ctrl+Shift+P`), Single-Instance IPC thuần Python, chia sẻ `ThemePalette` (`dark.qss`/`light.qss`), `Translator` (`vi`/`en`) và `Settings` (schema v2).
+* **Module `Vault` (Password Manager):** Giữ nguyên vị trí `core/`, `application/`, `infrastructure/`, `presentation/views/` để bảo toàn 100% tương thích với bộ kiểm định bảo mật M0–M6, đồng thời đăng ký vào Shell qua `VaultModule` adapter với vòng đời Lock / RAM Wipe độc lập.
+* **Các App Mới (`apps/notepad/`, tương lai `apps/<new_app>/`):** Mỗi ứng dụng nghiệp vụ mới tổ chức khép kín theo 4 tầng (`core/`, `application/`, `infrastructure/`, `presentation/`) và **tuyệt đối tách biệt** khỏi dữ liệu/RAM/khóa của `Vault`.
 
 ```mermaid
 flowchart TD
-    Main["main.py (Composition Root / DI)"]
-    Pres["presentation (PySide6 Views, ViewModels, QSS, i18n)"]
-    App["application (Use Cases: Auth, Entry, Clipboard, Backup)"]
-    Core["core (Pure Python: Crypto, Envelope, Password, Models, Ports)"]
-    Infra["infrastructure (SQLite Repo, Win32 Clipboard, Excel, OS Memory/Session)"]
+    Main["main.py (Composition Root, CLI & Single-Instance IPC)"]
+    Shell["platform (MainShellWindow, ActivityRail, ModuleRegistry, CommandPalette)"]
 
-    Main --> Pres
+    subgraph VaultMod["Vault Module (Password Manager — Isolated DEK Lifecycle)"]
+        Pres["presentation (Views, QSS, i18n)"]
+        App["application (Auth, Entry, Clipboard, Backup, Audit, Sync)"]
+        Core["core (Pure Python: Crypto, Envelope, Password, Models, Ports)"]
+        Infra["infrastructure (SQLite Blind Repo, Win32 Clipboard/DPAPI, Excel)"]
+    end
+
+    subgraph NotepadMod["apps/notepad (Smart Markdown Notepad — Zero-Bridge Isolation)"]
+        NPres["apps/notepad/presentation (Tabs, Highlighter, Split Preview)"]
+        NApp["apps/notepad/application (DocumentService, SessionService, FindService)"]
+        NCore["apps/notepad/core (Pure Python: TextDoc, Stats, Outline, Ports)"]
+        NInfra["apps/notepad/infrastructure (Atomic FS, Draft Store, markdown-it-py)"]
+    end
+
+    Main --> Shell
     Main --> App
     Main --> Infra
+    Main --> NApp
+    Main --> NInfra
+    Shell -->|"AppModulePort"| Pres
+    Shell -->|"AppModulePort"| NPres
     Pres --> App
     Pres --> Core
     App --> Core
     Infra --> Core
+    NPres --> NApp
+    NPres --> NCore
+    NApp --> NCore
+    NInfra --> NCore
 ```
 
-### Quy tắc phụ thuộc nghiêm ngặt
+### Quy tắc phụ thuộc & Tách biệt nghiêm ngặt
 
-1. **`core/` (Domain & Crypto Core):**
-   * Thuần Python + thư viện mật mã (`cryptography`, `argon2-cffi`, `zxcvbn`) và `secrets`/`hmac`/`json`/`dataclasses`.
+1. **`core/` và `apps/<app>/core/` (Pure Python Domain):**
+   * Thuần Python + thư viện nghiệp vụ thuần (`cryptography`, `argon2-cffi`, `zxcvbn` cho Vault; dataclasses/regex/protocols cho Notepad) và stdlib (`secrets`/`hmac`/`json`/`dataclasses`).
    * **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, hay các module OS-specific.
-   * Định nghĩa các `Protocol` (Ports) trong `core/interfaces/` để tầng `infrastructure` triển khai.
-2. **`application/` (Use Cases & Session State):**
-   * Điều phối luồng nghiệp vụ (`AuthService`, `EntryService`, `ClipboardService`, `BackupService`, `AuditService`, `SyncService`, `SettingsService`).
-   * Chỉ phụ thuộc vào `core/` (models, crypto, interfaces). **CẤM** import `PySide6.QtWidgets` hoặc `sqlite3`.
-3. **`infrastructure/` (Adapters):**
-   * Cài đặt cụ thể các Ports: `SqliteVaultRepository`, `Win32ClipboardAdapter`, `PosixClipboardAdapter`, `InMemoryClipboardAdapter`, `MsOffCryptoExcelExporter`, `CtypesMemoryWiper`, `Win32SessionMonitor`, `Win32DpapiQuickUnlockStore`, `GoogleDriveSyncAdapter`.
-4. **`presentation/` (PySide6 UI):**
-   * Quản lý giao diện Qt6, QSS themes (`dark.qss`, `light.qss`), i18n (`vi.json`, `en.json`), keyboard shortcuts, và `QThreadPool` workers để không bao giờ chặn GUI thread.
-5. **`plugins/` (Optional Modules):**
+   * Định nghĩa các `Protocol` (Ports) để tầng `infrastructure` tương ứng triển khai.
+2. **`application/` và `apps/<app>/application/` (Use Cases & Session State):**
+   * Chỉ phụ thuộc vào tầng `core/` của phân hệ mình. **CẤM** import `PySide6.QtWidgets` hoặc `sqlite3`.
+3. **`infrastructure/` và `apps/<app>/infrastructure/` (Adapters):**
+   * Cài đặt cụ thể các Ports gắn OS/thư viện (`SqliteVaultRepository`, `Win32ClipboardAdapter`, `LocalFileStorageAdapter`, `JsonSessionStoreAdapter`, `MarkdownItRenderer`, ...).
+4. **`platform/` & `presentation/` (PySide6 Shell, Shared UI & Module Views):**
+   * Quản lý giao diện Qt6, QSS themes (`dark.qss`, `light.qss`), i18n (`vi.json`, `en.json`), keyboard shortcuts theo phạm vi widget (`WidgetWithChildrenShortcut`), và `QThreadPool` workers để không bao giờ chặn GUI thread.
+5. **Luật Chống Giao Tiếp Chéo (Strict Zero-Bridge Rule):**
+   * `apps/notepad/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hoặc `sap.infrastructure.os_clipboard`.
+   * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi thư mục session của Notepad hay phụ thuộc vào trạng thái của `apps/notepad/`.
+6. **`plugins/` (Optional Modules):**
    * Chứa các phần mở rộng nặng/tùy chọn (như `plugins/face_auth/`), tách rời hoàn toàn khỏi core bundle (`< 60 MB`) và chỉ kết nối qua interface trong `core/interfaces/`.
-6. **`main.py` (Composition Root):**
-   * Khởi tạo adapters theo hệ điều hành, tiêm dependencies (manual DI gọn nhẹ) vào application services và mở `MainWindow` / `UnlockView`.
+7. **`main.py` (Composition Root & CLI Bootstrap):**
+   * Phân tích CLI (`--check`, `--smoke`, `--app`, đường dẫn `.txt`/`.md`), điều phối Single-Instance IPC, khởi tạo adapters theo hệ điều hành, tiêm dependencies vào `VaultModule`, `NotepadModule` và mở `MainShellWindow`.
 
 ---
 
@@ -63,13 +88,29 @@ SAP/
 │       ├── ci.yml
 │       └── release.yml
 ├── docs/
-│   ├── SPEC.md
-│   ├── ARCHITECTURE.md
-│   └── ROADMAP.md
+│   ├── SPEC.md                           # Đặc tả mật mã & bảo mật lõi Vault
+│   ├── NOTEPAD_SPEC.md                   # Đặc tả Platform Shell & Notepad Markdown
+│   ├── ARCHITECTURE.md                   # Kiến trúc Modular Hybrid 4 tầng
+│   ├── ROADMAP.md                        # Lộ trình M0–M6 (Vault MVP -> v2.0, đã xong)
+│   ├── ROADMAP_NOTEPAD.md                # Lộ trình M7–M11 (Multi-App Platform & Notepad)
+│   └── CI_CD.md                          # Chuẩn GitHub Actions & Kiểm thử tự động
 ├── src/
 │   └── sap/
 │       ├── __init__.py
-│       ├── main.py                       # Composition Root & App Bootstrap
+│       ├── main.py                       # Composition Root, CLI & Single-Instance Bootstrap
+│       ├── platform/                     # [M7+] Hạ tầng nền tảng đa ứng dụng dùng chung
+│       │   ├── app_module.py             # AppModulePort Protocol & CommandAction model
+│       │   ├── module_registry.py        # Đăng ký/truy xuất các module app
+│       │   ├── ipc.py                    # Single-Instance IPC thuần Python (zero QtNetwork)
+│       │   ├── shell_window.py           # MainShellWindow + ActivityRail + Module Stack
+│       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
+│       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
+│       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt
+│       │   └── notepad/
+│       │       ├── core/                 # Pure Python: TextDocument, Encoding, Outline, Ports
+│       │       ├── application/          # DocumentService, SessionService, SearchService
+│       │       ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, FileWatcher
+│       │       └── presentation/         # NotepadModule, Multi-Tab, Highlighter, Split Preview
 │       ├── core/
 │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
 │       │   ├── models/
@@ -271,18 +312,48 @@ flowchart TD
     Grant --> Expire["Het 5 phut -> Timer tu che lai truong mat khau & reset cua so"]
 ```
 
+### 3.6. Luồng Khung Nền Tảng Đa Ứng Dụng & Tách Biệt Vòng Đời (M7–M9)
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant OS as "Explorer / CLI (SAP.exe note.md)"
+    participant IPC as "SingleInstanceIPC"
+    participant Shell as "MainShellWindow"
+    participant Notepad as "NotepadModule"
+    participant Vault as "VaultModule (Isolated)"
+
+    OS->>IPC: "Launch with note.md"
+    alt "SAP da chay san"
+        IPC-->>Shell: "Forward open_paths(['note.md'])"
+        Shell->>Shell: "Raise window + switch to Notepad"
+        Shell->>Notepad: "open_files(['note.md'])"
+        Note over Vault: "Trang thai Vault (Unlocked/Locked) khong bi anh huong"
+    else "Khoi dong lan dau"
+        IPC->>Shell: "Start MainShellWindow(startup_module)"
+        Shell->>Notepad: "Restore tabs/drafts + open note.md"
+    end
+
+    rect rgb(40, 48, 68)
+        Note over Vault,Notepad: "Su kien khoa doc lap (Win+L / Sleep / Ctrl+Alt+L / Vault Idle)"
+        Vault->>Vault: "Zero DEK + Wipe UI + Switch inner stack -> UnlockView"
+        Note over Notepad: "Cac tab .txt/.md va draft cua Notepad giu nguyen 100%"
+    end
+```
+
 ---
 
 ## 4. Mô Hình Luồng (Threading & Concurrency)
 
 ### 4.1. Nguyên tắc bất biến của Qt GUI Thread
 
-* **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
+* **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard/debounce preview và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
   * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 5 phút).
   * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault.
   * Sinh và mã hóa `.xlsx` trong RAM.
   * Backup/Import file `.vault` lớn.
+  * Parse/Render Markdown trên tệp lớn (`> 1 MB`), Find in Files xuyên thư mục workspace (M10), và xuất PDF/HTML lớn.
 
 ### 4.2. An toàn đồng thời với SQLite (`SqliteVaultRepository`)
 
@@ -311,3 +382,8 @@ SapError (base)
 
 * Logging mặc định ghi ở mức `INFO` vào `%LOCALAPPDATA%\SAP\logs\sap.log` (RotatingFileHandler giới hạn dung lượng).
 * Tích hợp `SecretRedactionFilter` chặn mọi trường có tên nhạy cảm; exception trong `core/crypto/` chỉ ghi mã lỗi, `vault_id` (UUID), `slot_type`, hoặc `entry_id` — **tuyệt đối không ghi mật khẩu, khóa, salt, nonce, hay nội dung field**.
+
+### 5.3. Kiểm Định Tự Động & GitHub Actions (`CI/CD`)
+
+* Hệ thống CI/CD chuẩn hóa qua [ci.yml](../.github/workflows/ci.yml) (chạy trên push/PR nhánh chính) và [release.yml](../.github/workflows/release.yml) (đóng gói đa nền tảng khi gắn tag `v*`).
+* Quy trình kiểm thử tự động áp dụng 3 cổng liên hoàn: `static-analysis` (`ruff`, `mypy --strict`, kiểm tra AST tách lớp) → `test-suite` (`QT_QPA_PLATFORM=offscreen`, `>= 95%` coverage cho crypto/database) → `packaging-smoke` (`packaging/build.py` kiểm soát `< 60 MB` và `--smoke`). Chi tiết xem tại [CI_CD.md](CI_CD.md).

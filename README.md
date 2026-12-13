@@ -2,22 +2,40 @@
   <img src="src/sap/assets/icons/sap_shield.svg" alt="SAP Logo" width="72" height="72" />
 </p>
 
-<h1 align="center">SAP — Trình Quản Lý Mật Khẩu Cục Bộ An Toàn</h1>
+<h1 align="center">SAP — Nền Tảng Đa Ứng Dụng Cục Bộ Cho Công Việc</h1>
 
 <p align="center">
-  <strong>Local-First • Không phụ thuộc máy chủ hãng thứ ba • Gọn nhẹ (&lt; 60 MB) • Bảo mật chuẩn mật mã hiện đại</strong>
+  <strong>Local-First • Hệ Sinh Thái Đa Module (Vault &amp; Notepad) • Gọn nhẹ (&lt; 60 MB) • Bảo Mật Chuẩn Hiện Đại</strong>
 </p>
 
-**SAP** là ứng dụng desktop giúp bạn lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu một cách an toàn ngay trên máy tính cá nhân (tối ưu cho **Windows 10/11**, kiến trúc mở rộng sang macOS/Linux). Toàn bộ dữ liệu nằm hoàn toàn trong các tệp `.vault` do chính bạn nắm giữ — không bắt buộc tạo tài khoản đám mây, không gửi mật khẩu thô ra ngoài máy.
+**SAP** đang chuyển mình từ trình quản lý mật khẩu cục bộ thành **nền tảng đa ứng dụng phục vụ công việc cá nhân** trên Windows 10/11 (kiến trúc mở rộng sang macOS/Linux):
+
+1. **SAP Vault (Đã hoàn thiện v1.0–v2.0):** Kho lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu ngoại tuyến chuẩn mật mã hiện đại với tệp `.vault` tự chứa.
+2. **SAP Notepad (Lộ trình v3.0+ — M7–M11):** Trình soạn thảo `.txt` & **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Session Restore, Syntax Highlighting, Auto-list/task, Split Live Preview thuần Qt6), **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung App Shell, Dark/Light Theme, i18n `vi`/`en` và Command Palette.
 
 <p align="center">
-  <a href="#huong-dan-su-dung">Hướng dẫn sử dụng (Không cần biết lập trình)</a> •
+  <a href="#lo-trinh-notepad">Nền tảng &amp; Notepad (Mới)</a> •
+  <a href="#huong-dan-su-dung">Hướng dẫn sử dụng Vault</a> •
   <a href="#giao-dien">Giao diện thực tế</a> •
   <a href="#tinh-nang">Tính năng nổi bật</a> •
   <a href="#phim-tat">Phím tắt &amp; Dữ liệu</a> •
   <a href="#kien-truc">Kiến trúc</a> •
   <a href="#lap-trinh-vien">Dành cho lập trình viên</a>
 </p>
+
+---
+
+<a id="lo-trinh-notepad"></a>
+
+## Nền tảng Đa Ứng Dụng & SAP Notepad (Lộ Trình Mới v3.0+)
+
+* **Tách biệt nhưng chung một hệ sinh thái:** Mở SAP cho phép dùng **Notepad** ngay lập tức không cần nhập Master Password; khi **Vault** tự khóa (`Win+L`, idle `5` phút, `Ctrl+L`), dữ liệu RAM `DEK` bị xóa sạch trong phân hệ Vault nhưng toàn bộ tab `.txt`/`.md` và draft đang soạn bên Notepad vẫn giữ nguyên an toàn.
+* **Viết Markdown vượt trội Windows Notepad:**
+  * Mở & lưu chuẩn `.txt` / `.md` (tương thích Git, VS Code, Explorer; bảo toàn `UTF-8`/`CRLF`/`LF`; ghi file atomic).
+  * Multi-Tab + tự động khôi phục phiên/draft cục bộ + Drag & Drop + Find/Replace Regex.
+  * Tô sáng cú pháp Markdown theo theme Dark/Light, Line Numbers, tự động nối danh sách/task (`- [ ]`), `Ctrl+Enter` đánh dấu hoàn thành, thanh định dạng nhanh và **Split Live Preview (`Edit | Split | Preview`)** thuần Qt6 (`< 60 MB`, không dùng `QtWebEngine`).
+  * Mở rộng pha tiếp theo (M10): Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files, File Watcher, Export HTML/PDF.
+* **Xem đặc tả & lộ trình chi tiết:** [Lộ trình Platform & Notepad (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md) • [Đặc tả Notepad (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md).
 
 ---
 
@@ -229,7 +247,10 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 
 ## Kiến trúc hệ thống
 
-SAP áp dụng **Clean Architecture (Ports & Adapters)** với quy tắc phụ thuộc một chiều hướng vào tâm `core/`, đảm bảo tách biệt hoàn toàn logic mật mã thuần Python khỏi giao diện Qt6 và hệ điều hành:
+SAP áp dụng **Clean Architecture (Ports & Adapters)** tiến hóa theo mô hình **Modular Hybrid Multi-App Platform**, đảm bảo tách biệt hoàn toàn giữa hạ tầng dùng chung (`platform/`), phân hệ `Vault` (mã nguồn lõi mật mã) và các ứng dụng công việc tách biệt (`apps/notepad/`, tương lai `apps/<new_app>/`):
+
+* **Chi tiết sơ đồ kiến trúc đa module, luồng Single-Instance IPC và ranh giới Zero-Bridge:** xem tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+* **Lưu ý:** Toàn bộ lớp `Vault` (`core/`, `application/`, `infrastructure/`, `presentation/`) bên dưới giữ nguyên ranh giới một chiều hướng vào `core/` và được bọc qua `VaultModule` adapter khi tích hợp vào `MainShellWindow`.
 
 ```mermaid
 flowchart TB
@@ -303,9 +324,10 @@ uv run sap --check
 uv sync --extra face-auth
 ```
 
-### Kiểm định chất lượng & Bảo mật
+### Kiểm định chất lượng, Bảo mật & GitHub Actions (`CI/CD`)
 
 ```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests packaging\build.py
@@ -318,6 +340,8 @@ Kiểm tra độ phủ tối thiểu `>= 95%` cho tầng mật mã và cơ sở 
 uv run pytest --cov=src/sap/core/crypto --cov-fail-under=95 --cov-report=term-missing
 uv run pytest --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
 ```
+
+* **Tự động hóa trên GitHub Actions:** Dự án áp dụng workflow CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) và Release Matrix ([.github/workflows/release.yml](.github/workflows/release.yml)) theo chuẩn tại **[docs/CI_CD.md](docs/CI_CD.md)** (gồm `permissions: contents: read`, `concurrency`, `QT_QPA_PLATFORM=offscreen`, `uv sync --locked`, kiểm tra coverage `>= 95%`, và kiểm định đóng gói `< 60 MB` + `--smoke`).
 
 ### Đóng gói bản phát hành Windows (`< 60 MB`)
 
@@ -336,9 +360,12 @@ uv run python packaging/build.py
 
 ## Tài liệu dự án & AI Agent Rules
 
-* [Đặc tả kỹ thuật & Threat Model (docs/SPEC.md)](docs/SPEC.md)
+* [Lộ trình Platform & Notepad M7–M11 (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md)
+* [Đặc tả Platform Shell & Notepad Markdown (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md)
+* [Chuẩn GitHub Actions & Kiểm thử tự động (docs/CI_CD.md)](docs/CI_CD.md)
+* [Đặc tả kỹ thuật & Threat Model Vault (docs/SPEC.md)](docs/SPEC.md)
 * [Kiến trúc & Luồng thực thi (docs/ARCHITECTURE.md)](docs/ARCHITECTURE.md)
-* [Lộ trình phát triển M0–M6 (docs/ROADMAP.md)](docs/ROADMAP.md)
+* [Lộ trình phát triển Vault M0–M6 (docs/ROADMAP.md)](docs/ROADMAP.md)
 * [Luật cốt lõi cho AI Coding Agent (GEMINI.md)](GEMINI.md)
 * Bộ kỹ năng chuyên biệt tại `.agents/skills/`:
   * [crypto-security-audit](.agents/skills/crypto-security-audit/SKILL.md)

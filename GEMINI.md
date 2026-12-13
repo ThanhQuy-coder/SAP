@@ -1,11 +1,11 @@
 ---
-description: Quy tắc kiến trúc, bảo mật và quy trình phát triển bắt buộc cho dự án SAP Password Manager.
+description: Quy tắc kiến trúc, bảo mật và quy trình phát triển bắt buộc cho nền tảng đa ứng dụng SAP (Vault & Notepad).
 ---
 
 # SAP — Luật Cốt Lõi Cho AI Coding Agent
 
-Dự án **SAP** là ứng dụng quản lý mật khẩu cục bộ (local-first, Windows 10/11-first ở MVP v1.0) viết bằng **Python 3.12+**, đóng gói độc lập và đặt bảo mật mật mã lên hàng đầu.
-Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này bắt buộc tuân thủ tài liệu đặc tả tại [docs/SPEC.md](docs/SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) và [docs/ROADMAP.md](docs/ROADMAP.md).
+Dự án **SAP** phát triển từ trình quản lý mật khẩu cục bộ (đã hoàn thành M0–M6) thành **nền tảng đa ứng dụng cục bộ phục vụ công việc** (Windows 10/11-first, viết bằng **Python 3.12+**, đóng gói độc lập `< 60 MB`), gồm **Vault** (Password Manager) và **Notepad** (Smart Markdown & Plaintext Editor).
+Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này bắt buộc tuân thủ các tài liệu đặc tả tại [docs/SPEC.md](docs/SPEC.md), [docs/NOTEPAD_SPEC.md](docs/NOTEPAD_SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ROADMAP_NOTEPAD.md](docs/ROADMAP_NOTEPAD.md) và chuẩn CI/CD tại [docs/CI_CD.md](docs/CI_CD.md).
 
 ---
 
@@ -13,32 +13,39 @@ Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này b�
 
 * **Ngôn ngữ & Runtime:** Python **3.12+**, bắt buộc đầy đủ type hints (`mypy` chế độ strict).
 * **Quản lý gói & môi trường:** **`uv`** (`uv sync`, `uv run ...`). Không dùng `pip install` toàn cục hay tạo cấu hình Poetry song song.
-* **UI Framework:** Thuần **`PySide6-Essentials`** (Qt6) + QSS Design Tokens (`dark.qss` / `light.qss`). **CẤM** thêm `PySide6-Fluent-Widgets` hoặc thư viện UI giấy phép GPLv3.
-* **Mật mã & Mật khẩu:** `cryptography` (AEAD), `argon2-cffi` (Argon2id KDF), `secrets` (CSPRNG), `zxcvbn` (chấm điểm độ mạnh).
-* **Lưu trữ & Export:** `sqlite3` (stdlib) với Blind Storage; `openpyxl` + `msoffcrypto-tool` cho tính năng phụ Export Excel mã hóa trong RAM.
+* **UI Framework:** Thuần **`PySide6-Essentials`** (Qt6) + QSS Design Tokens (`dark.qss` / `light.qss`). **CẤM** thêm `PySide6-Fluent-Widgets`, `QtWebEngine*`, `QtPdf*`, `QtNetwork` (IPC dùng giải pháp thuần Python) hoặc thư viện UI giấy phép GPLv3.
+* **Mật mã & Mật khẩu (Vault):** `cryptography` (AEAD), `argon2-cffi` (Argon2id KDF), `secrets` (CSPRNG), `zxcvbn` (chấm điểm độ mạnh).
+* **Markdown (Notepad M9+):** Parser GFM thuần Python nhẹ (như `markdown-it-py`) render qua `QTextBrowser` / `QPlainTextEdit`, giữ bundle phân phối `< 60 MB`.
+* **Lưu trữ & Export:** `sqlite3` (stdlib) với Blind Storage cho Vault; `openpyxl` + `msoffcrypto-tool` cho Export Excel mã hóa trong RAM; Atomic local file I/O (`.txt`/`.md`) cho Notepad.
 * **Đóng gói:** `PyInstaller` (`--onedir`, mục tiêu `< 60 MB`) cho MVP v1.0; Nuitka là tùy chọn cho bản v1.1/v2.0.
-* **Kiểm tra chất lượng (Quality Gates):**
+* **Kiểm tra chất lượng (Quality Gates & CI):**
   * `uv run ruff check .`
   * `uv run ruff format --check .`
-  * `uv run mypy src tests`
-  * `uv run pytest`
+  * `uv run mypy src tests packaging/build.py`
+  * `uv run pytest` (với `QT_QPA_PLATFORM=offscreen` trên CI headless theo [docs/CI_CD.md](docs/CI_CD.md))
 
 ---
 
-## 2. Quy Tắc Phân Tầng (Clean Architecture)
+## 2. Quy Tắc Phân Tầng (Modular Hybrid Clean Architecture)
 
 Cấu trúc mã nguồn nằm tại `src/sap/`:
 
 ```text
-presentation  ──▶  application  ──▶  core  ◀──  infrastructure
-                                      ▲
-                      main.py (Composition Root / DI)
+platform (Shell, Registry, CommandPalette, IPC) ──▶ AppModulePort
+        ├── Vault Module: presentation ──▶ application ──▶ core ◀── infrastructure
+        └── apps/notepad: presentation ──▶ application ──▶ core ◀── infrastructure
+                                     ▲
+                     main.py (Composition Root / DI)
 ```
 
-1. **Tầng `core/` là Pure Python:** **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, `win32*`, hoặc thực hiện disk/network/UI I/O trực tiếp trong `src/sap/core/`. Tầng `core` chỉ giao tiếp với bên ngoài thông qua `Protocol` trong `core/interfaces/`.
-2. **Tầng `application/`** điều phối use cases thông qua interfaces của `core`, **không** import widget Qt (`PySide6.QtWidgets`).
-3. **Tầng `infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `excel/`, `os_session/`).
-4. **Tầng `presentation/`** chỉ xử lý hiển thị, i18n, theme và điều phối tác vụ nặng sang worker thread.
+1. **Tầng `core/` và `apps/<app>/core/` là Pure Python:** **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, `win32*`, hoặc thực hiện disk/network/UI I/O trực tiếp. Tầng `core` chỉ giao tiếp với bên ngoài thông qua `Protocol` trong `core/interfaces/`.
+2. **Tầng `application/` và `apps/<app>/application/`** điều phối use cases thông qua interfaces của `core`, **không** import widget Qt (`PySide6.QtWidgets`).
+3. **Tầng `infrastructure/` và `apps/<app>/infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `excel/`, `os_session/`, hoặc atomic local filesystem/session store/markdown renderer cho Notepad).
+4. **Tầng `platform/` & `presentation/`** chỉ xử lý Shell đa ứng dụng, hiển thị, i18n, theme, scoped shortcuts (`WidgetWithChildrenShortcut`) và điều phối tác vụ nặng sang worker thread.
+5. **Luật Tách Biệt Tuyệt Đối (Strict Zero-Bridge Isolation):**
+   * `apps/notepad/` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
+   * Không tạo cầu nối chuyển dữ liệu giữa `Notepad` và `Vault`; hai module chỉ dùng chung `platform/`, `Theme`, `i18n`, và `Settings` (phân tách namespace trong `settings.json`).
+   * Vòng đời khóa Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, Vault idle) **chỉ** xóa dữ liệu RAM và giao diện thuộc `VaultModule`, tuyệt đối không đóng tab hoặc xóa draft của `Notepad`.
 
 ---
 
@@ -61,16 +68,19 @@ Vi phạm bất kỳ điều nào sau đây đều bị xem là lỗi nghiêm tr
    * Mọi thông tin nhạy cảm của tài khoản (`title`, `category`, `tags`, `username`, `password`, `url`, `notes`, `favorite`, timestamps, `deleted_at`) phải nằm bên trong `encrypted_blob`. Không tạo cột plaintext cho các trường này.
    * Bắt buộc bật `PRAGMA secure_delete=ON`, `PRAGMA journal_mode=WAL`, `PRAGMA synchronous=FULL`, `PRAGMA foreign_keys=ON` và chạy `PRAGMA wal_checkpoint(TRUNCATE)` khi Lock/Export/Backup/Close.
    * Dùng SQL parameterized query 100%; cấm string formatting/f-string trong câu lệnh SQL.
-5. **Win32 Clipboard Protection:**
+5. **Win32 Clipboard Protection (Vault):**
    * Khi copy secret trên Windows, phải gắn cờ `ExcludeClipboardContentFromMonitorProcessing` và `CanIncludeInClipboardHistory = 0`.
    * Auto-clear clipboard (mặc định 20s) chỉ lưu `SHA-256` của giá trị vừa copy và **chỉ xóa nếu hash clipboard hiện tại vẫn khớp**.
+6. **An toàn Notepad (Offline-First & Atomic FS):**
+   * Ghi file `.txt`/`.md` bắt buộc ghi atomic (`.tmp` trong **cùng thư mục đích** + `fsync` + `os.replace`), không ghi qua `%TEMP%`.
+   * Markdown Preview (`QTextBrowser`) phải lọc HTML không an toàn, tắt `openLinks`, và chặn tải tài nguyên mạng từ xa (`http/https`) để tránh XSS hoặc tracking pixel rò rỉ IP.
 
 ---
 
 ## 4. Quy Tắc UI/UX & Đóng Gói
 
 * **i18n bắt buộc:** Mọi chuỗi hiển thị trên giao diện phải gọi qua `i18n.t("key")` (`vi.json`, `en.json`). Cấm hardcode text Việt/Anh trong widget.
-* **Non-blocking UI:** Mọi tác vụ `Argon2id`, `Re-encrypt All`, `Export Excel` phải chạy trên worker thread (`QThreadPool`/`QRunnable`), không bao giờ làm treo UI thread.
+* **Non-blocking UI:** Mọi tác vụ `Argon2id`, `Re-encrypt All`, `Export Excel`, render Markdown file lớn (`> 1 MB`), Find in Files và xuất PDF phải chạy trên worker thread (`QThreadPool`/`QRunnable`), không bao giờ làm treo UI thread.
 * **Resource Path:** Mọi đường dẫn đến `assets/`, `themes/`, `i18n/` phải đi qua helper `resource_path()` tương thích cả lúc chạy dev (`uv run`) lẫn PyInstaller frozen (`sys._MEIPASS`).
 
 ---
@@ -88,8 +98,9 @@ Trước khi chỉnh sửa các phân hệ tương ứng, AI Agent **phải đ�
 
 ## 6. Cổng Kiểm Định Trước Khi Hoàn Thành Tác Vụ
 
-Mọi thay đổi mã nguồn không được báo cáo "hoàn thành" nếu chưa chạy và đạt toàn bộ:
+Mọi thay đổi mã nguồn không được báo cáo "hoàn thành" nếu chưa chạy và đạt toàn bộ cổng kiểm định local lẫn tương thích với chuẩn GitHub Actions tại [docs/CI_CD.md](docs/CI_CD.md):
 
 1. `uv run ruff check .` và `uv run ruff format --check .` pass không lỗi.
-2. `uv run mypy src tests` pass với `0` errors.
-3. `uv run pytest` pass **100%**. Mọi thay đổi trong `src/sap/core/crypto/` hoặc `src/sap/infrastructure/database/` bắt buộc có test tương ứng (unit/integration/security) đi kèm và đạt độ phủ tối thiểu theo `docs/ROADMAP.md`.
+2. `uv run mypy src tests packaging/build.py` pass với `0` errors.
+3. `uv run pytest` (tương thích `QT_QPA_PLATFORM=offscreen`) pass **100%**. Mọi thay đổi trong `src/sap/core/crypto/` hoặc `src/sap/infrastructure/database/` bắt buộc có test tương ứng (unit/integration/security) đi kèm và đạt độ phủ tối thiểu `>= 95%` theo `docs/ROADMAP.md` (và tuân thủ kiểm tra tách biệt module theo `docs/ROADMAP_NOTEPAD.md`).
+4. Khi chỉnh sửa đóng gói hoặc dependency, bắt buộc chạy `uv run python packaging/build.py` xác minh `< 60 MB` và `--smoke` pass.

@@ -1,9 +1,12 @@
-# SAP — Đặc Tả Kỹ Thuật & Bảo Mật (SPEC)
+# SAP — Đặc Tả Kỹ Thuật & Bảo Mật Lõi Vault (SPEC)
 
-* **Phiên bản tài liệu:** `1.0.0`
-* **Tên dự án:** SAP (`src/sap`)
-* **Mục tiêu phát hành:** MVP v1.0 (Windows 10/11-first, hỗ trợ đa nền tảng ở các pha sau qua Port/Adapter)
-* **Trạng thái:** Đã chốt thiết kế nền tảng (Spec Baseline)
+* **Phiên bản tài liệu:** `1.1.0`
+* **Tên dự án:** SAP (`src/sap`) — Phân hệ **Password Vault** trong nền tảng đa ứng dụng SAP
+* **Mục tiêu phát hành:** MVP v1.0 – v2.0 (Vault Baseline hoàn thành), mở rộng sang nền tảng đa ứng dụng tại [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md)
+* **Trạng thái:** Đã chốt thiết kế nền tảng (Vault Security Baseline)
+
+> [!NOTE]
+> Từ phiên bản **v3.0**, **SAP** mở rộng thành nền tảng đa ứng dụng phục vụ công việc cá nhân (kèm phân hệ **Notepad Markdown**). Toàn bộ đặc tả kiến trúc Shell và Notepad được tách riêng tại [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md) và [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md). Tài liệu `SPEC.md` này tiếp tục là **nguồn chân lý tối cao (Source of Truth)** cho các bất biến mật mã và bảo mật của phân hệ **Vault**, vốn được **tách biệt tuyệt đối 100%** (zero data/memory/IPC bridge) với Notepad.
 
 ---
 
@@ -38,6 +41,12 @@
 * Máy tính đang bị nhiễm **keylogger, rootkit, RAT hoặc malware có quyền đọc tiến trình cùng user** ngay tại thời điểm Vault đang ở trạng thái **Unlocked**.
 * Tấn công brute-force nếu người dùng cố tình đặt Master Password yếu bất chấp cảnh báo/rào chắn của ứng dụng.
 * Giả mạo file nhị phân ứng dụng trên máy không có cơ chế kiểm soát toàn vẹn OS (khi chưa ký số Code Signing).
+
+### 2.3. Ranh giới tách biệt giữa Vault và các ứng dụng cùng hệ sinh thái (v3.0+)
+
+* Phân hệ `Vault` hoạt động như một module khép kín (`VaultModule`) bên trong `MainShellWindow`.
+* Các module năng suất khác (như `Notepad` trong `src/sap/apps/notepad/`) **không có quyền truy cập** vào `UnlockedSession`, `DEK`, tệp `.vault`, `Win32DpapiQuickUnlockStore`, hay `Win32ClipboardAdapter` bảo mật.
+* Sự kiện khóa Vault (`Ctrl+L`, `Ctrl+Alt+L`, Vault idle timeout, `Win+L`, Sleep) chỉ xóa dữ liệu RAM và giao diện thuộc phạm vi `VaultModule`, đồng thời **không** xóa hay đóng tài liệu `.txt`/`.md` đang mở bên Notepad.
 
 ---
 
