@@ -2,6 +2,7 @@
   "app": {
     "name": "SAP",
     "subtitle": "Secure Local Password Manager",
+    "platform_subtitle": "Local-First Work Platform (Vault & Notepad)",
     "loading": "Processing cryptography...",
     "ok": "OK",
     "cancel": "Cancel",
@@ -233,5 +234,25 @@
     "healthy": "All active accounts meet healthy password standards.",
     "col_score": "Score",
     "col_flags": "Flags"
+  },
+  "platform": {
+    "module_vault": "Password Vault",
+    "module_notepad": "Markdown Notepad",
+    "vault_locked_badge": "Lock",
+    "vault_unlocked_badge": "Open",
+    "vault_locked_tooltip": "Vault is locked — click to unlock",
+    "vault_unlocked_tooltip": "Vault is unlocked",
+    "command_palette_title": "Command Palette",
+    "command_palette_placeholder": "Type a command (switch module, lock Vault, toggle theme...)",
+    "command_palette_empty": "No matching commands found.",
+    "command_palette_btn": "Command Palette (Ctrl+Shift+P)",
+    "cmd_switch_module": "Switch to {module}",
+    "cmd_toggle_theme": "Toggle Light / Dark Theme",
+    "cmd_toggle_language": "Switch Language (VI / EN)",
+    "cmd_open_settings": "Open Settings",
+    "cmd_lock_vault": "Vault: Lock Immediately (Ctrl+Alt+L)",
+    "cmd_category_shell": "Platform",
+    "cmd_category_vault": "Vault",
+    "cmd_category_notepad": "Notepad"
   }
 }

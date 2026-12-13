@@ -6,6 +6,13 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  QT_QPA_PLATFORM: offscreen
+
 jobs:
   build:
     strategy:
@@ -20,6 +27,7 @@ jobs:
             artifact_name: SAP-linux-portable
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,7 +37,13 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install Python 3.12 and dependencies
+      - name: Install Linux Qt headless system libraries
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+
+      - name: Install Python 3.12 and locked dependencies
         run: |
           uv python install 3.12
           uv sync --locked
@@ -37,8 +51,9 @@ jobs:
       - name: Run quality gates
         run: |
           uv run ruff check .
-          uv run mypy src tests
-          uv run pytest
+          uv run ruff format --check .
+          uv run mypy src tests packaging/build.py
+          uv run pytest -v
 
       - name: Build Windows portable bundle
         if: matrix.os == 'windows-latest'
@@ -53,3 +68,4 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: dist/
+          retention-days: 30

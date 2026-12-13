@@ -6,9 +6,22 @@ on:
   pull_request:
     branches: [master, main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  QT_QPA_PLATFORM: offscreen
+
 jobs:
-  quality-gates:
+  static-analysis:
+    name: Static Analysis (Ruff & Strict Mypy)
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,7 +31,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install Python 3.12 and dependencies
+      - name: Install Python 3.12 and locked dependencies
         run: |
           uv python install 3.12
           uv sync --locked
@@ -30,7 +43,74 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Mypy strict type check
-        run: uv run mypy src tests
+        run: uv run mypy src tests packaging/build.py
 
-      - name: Pytest suite
-        run: uv run pytest
+  test-suite:
+    name: Automated Tests & Security Coverage
+    needs: static-analysis
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and locked dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - name: Unit, Security & Coverage Gates (>=95% crypto & db)
+        run: |
+          uv run pytest tests/unit tests/security -v `
+            --cov=src/sap/core/crypto `
+            --cov=src/sap/infrastructure/database `
+            --cov-fail-under=95 `
+            --cov-report=term-missing `
+            --cov-report=xml:coverage.xml
+
+      - name: Integration & Headless Qt UI Tests
+        run: uv run pytest tests/integration -v --junitxml=junit-integration.xml
+
+      - name: Upload test & coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-win64
+          path: |
+            coverage.xml
+            junit-integration.xml
+          retention-days: 7
+
+  packaging-smoke:
+    name: PyInstaller Bundle (<60 MB) & Frozen Smoke Test
+    needs: test-suite
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and locked dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - name: Build Windows portable bundle and run --smoke
+        run: uv run python packaging/build.py
+
+      - name: Upload portable Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAP-win64-portable-ci
+          path: dist/SAP-win64-portable.zip
+          retention-days: 7

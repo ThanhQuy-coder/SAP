@@ -1,0 +1,447 @@
+"""Unified Multi-App Shell Window hosting Activity Rail, Module Stack, and Command Palette."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
+from PySide6.QtGui import QCloseEvent, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sap.application import AppSettings, SettingsService
+from sap.infrastructure.resources import resource_path
+from sap.platform.app_module import AppModulePort, CommandAction
+from sap.platform.command_palette import CommandPaletteDialog
+from sap.platform.module_registry import ModuleRegistry
+from sap.platform.vault_module import VaultModule
+from sap.presentation.i18n import Translator
+from sap.presentation.themes import load_stylesheet, themed_icon
+
+
+class MainShellWindow(QMainWindow):
+    """Top-level SAP platform window coordinating independent modules and shared UX."""
+
+    def __init__(
+        self,
+        *,
+        translator: Translator,
+        settings_service: SettingsService,
+        settings: AppSettings | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._translator = translator
+        self._settings_svc = settings_service
+        self._settings = settings if settings is not None else settings_service.load()
+        self._registry = ModuleRegistry()
+        self._active_module_id: str | None = None
+        self._rail_buttons: dict[str, QPushButton] = {}
+        self._rail_badges: dict[str, QLabel] = {}
+        self._settings_callback: Callable[[], None] | None = None
+
+        self.setMinimumSize(880, 580)
+        self.resize(1220, 740)
+        icon_path = resource_path("assets/icons/sap_shield.svg")
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
+
+        self._translator.set_language(self._settings.language)
+        self._apply_theme_stylesheet(self._settings.theme)
+
+        central = QWidget(self)
+        self.setCentralWidget(central)
+        shell_row = QHBoxLayout(central)
+        shell_row.setContentsMargins(0, 0, 0, 0)
+        shell_row.setSpacing(0)
+
+        # Left Activity Rail (56px fixed width)
+        self.activity_rail = QFrame(central)
+        self.activity_rail.setObjectName("ActivityRail")
+        self.activity_rail.setFixedWidth(56)
+        rail_layout = QVBoxLayout(self.activity_rail)
+        rail_layout.setContentsMargins(6, 10, 6, 10)
+        rail_layout.setSpacing(8)
+        rail_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        self._rail_group = QButtonGroup(self)
+        self._rail_group.setExclusive(True)
+
+        self._modules_rail_layout = QVBoxLayout()
+        self._modules_rail_layout.setContentsMargins(0, 0, 0, 0)
+        self._modules_rail_layout.setSpacing(8)
+        rail_layout.addLayout(self._modules_rail_layout)
+        rail_layout.addStretch()
+
+        sep = QFrame(self.activity_rail)
+        sep.setObjectName("RailSeparator")
+        sep.setFrameShape(QFrame.Shape.HLine)
+        rail_layout.addWidget(sep)
+
+        self.palette_btn = QPushButton(self.activity_rail)
+        self.palette_btn.setObjectName("RailButton")
+        self.palette_btn.setIconSize(QSize(20, 20))
+
+        self.lang_rail_btn = QPushButton(self.activity_rail)
+        self.lang_rail_btn.setObjectName("RailButton")
+
+        self.theme_rail_btn = QPushButton(self.activity_rail)
+        self.theme_rail_btn.setObjectName("RailButton")
+        self.theme_rail_btn.setIconSize(QSize(20, 20))
+
+        self.settings_rail_btn = QPushButton(self.activity_rail)
+        self.settings_rail_btn.setObjectName("RailButton")
+        self.settings_rail_btn.setIconSize(QSize(20, 20))
+
+        for btn in (
+            self.palette_btn,
+            self.lang_rail_btn,
+            self.theme_rail_btn,
+            self.settings_rail_btn,
+        ):
+            rail_layout.addWidget(btn)
+
+        self.module_stack = QStackedWidget(central)
+        shell_row.addWidget(self.activity_rail)
+        shell_row.addWidget(self.module_stack, stretch=1)
+
+        # Global Shell Shortcuts
+        self._sc_palette = QShortcut(QKeySequence("Ctrl+Shift+P"), self, self.open_command_palette)
+        self._sc_mod1 = QShortcut(QKeySequence("Ctrl+1"), self, lambda: self._activate_by_index(0))
+        self._sc_mod2 = QShortcut(QKeySequence("Ctrl+2"), self, lambda: self._activate_by_index(1))
+        self._sc_mod3 = QShortcut(QKeySequence("Ctrl+3"), self, lambda: self._activate_by_index(2))
+        self._sc_emergency_lock = QShortcut(
+            QKeySequence("Ctrl+Alt+L"), self, self.lock_vault_emergency
+        )
+        self._sc_settings = QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
+
+        self.palette_btn.clicked.connect(self.open_command_palette)
+        self.lang_rail_btn.clicked.connect(self._toggle_language)
+        self.theme_rail_btn.clicked.connect(self._toggle_theme)
+        self.settings_rail_btn.clicked.connect(self.open_settings)
+
+        self._translator.language_changed.connect(self._retranslate_shell)
+        self._retranslate_shell()
+        self._refresh_shell_icons()
+
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    @property
+    def registry(self) -> ModuleRegistry:
+        """Return the platform ModuleRegistry."""
+        return self._registry
+
+    @property
+    def active_module_id(self) -> str | None:
+        """Return currently visible module ID."""
+        return self._active_module_id
+
+    @property
+    def settings(self) -> AppSettings:
+        """Return current shared AppSettings snapshot."""
+        return self._settings
+
+    def set_settings_callback(self, callback: Callable[[], None]) -> None:
+        """Register handler invoked by the Rail Settings button and Ctrl+,."""
+        self._settings_callback = callback
+
+    def register_module(self, module: AppModulePort) -> None:
+        """Register a module, wire its Activity Rail button, and mount its widget."""
+        self._registry.register(module)
+        mod_widget = module.widget()
+        self.module_stack.addWidget(mod_widget)
+
+        slot = QWidget(self.activity_rail)
+        slot.setObjectName("TransparentRow")
+        slot_layout = QVBoxLayout(slot)
+        slot_layout.setContentsMargins(0, 0, 0, 0)
+        slot_layout.setSpacing(2)
+        slot_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        btn = QPushButton(slot)
+        btn.setObjectName("RailButton")
+        btn.setCheckable(True)
+        btn.setIconSize(QSize(22, 22))
+        btn.clicked.connect(lambda _checked=False, mid=module.module_id: self.activate_module(mid))
+        self._rail_group.addButton(btn)
+        self._rail_buttons[module.module_id] = btn
+        slot_layout.addWidget(btn)
+
+        badge_lbl = QLabel(slot)
+        badge_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        badge_lbl.hide()
+        self._rail_badges[module.module_id] = badge_lbl
+        slot_layout.addWidget(badge_lbl)
+
+        self._modules_rail_layout.addWidget(slot)
+
+        badge_sig = getattr(module, "badge_changed", None)
+        if badge_sig is not None:
+            badge_sig.connect(lambda mid=module.module_id: self._refresh_module_badge(mid))
+
+        if isinstance(module, VaultModule):
+            module.language_requested.connect(self.apply_language)
+            module.theme_requested.connect(self.apply_theme)
+            module.settings_updated.connect(self.apply_settings)
+            self.set_settings_callback(module.open_settings)
+
+        self._retranslate_shell()
+        self._refresh_shell_icons()
+        self._refresh_module_badge(module.module_id)
+
+        if self._active_module_id is None:
+            self.activate_module(module.module_id)
+
+    def activate_module(self, module_id: str) -> None:
+        """Switch the central module stack without disturbing background module state."""
+        target = self._registry.get(module_id)
+        if target is None:
+            return
+        if self._active_module_id == module_id:
+            btn = self._rail_buttons.get(module_id)
+            if btn is not None:
+                btn.setChecked(True)
+            return
+
+        if self._active_module_id is not None:
+            prev = self._registry.get(self._active_module_id)
+            if prev is not None:
+                prev.on_deactivate()
+
+        self._active_module_id = module_id
+        self.module_stack.setCurrentWidget(target.widget())
+        btn = self._rail_buttons.get(module_id)
+        if btn is not None:
+            btn.setChecked(True)
+        self._settings.platform.last_active_module = module_id
+        target.on_activate()
+        self._refresh_module_badge(module_id)
+
+    def activate_initial_module(self) -> None:
+        """Select startup module based on ``platform.startup_module`` preference."""
+        pref = self._settings.platform.startup_module
+        candidates = [self._settings.platform.last_active_module] if pref == "last_used" else [pref]
+        for mod_id in candidates:
+            if self._registry.get(mod_id) is not None:
+                self.activate_module(mod_id)
+                return
+        ids = self._registry.module_ids()
+        if ids:
+            self.activate_module(ids[0])
+
+    def lock_vault_emergency(self) -> None:
+        """Emergency global shortcut (Ctrl+Alt+L) locking VaultModule without switching tabs."""
+        vault = self._registry.get("vault")
+        if isinstance(vault, VaultModule):
+            vault.lock_vault()
+
+    def open_settings(self) -> None:
+        """Open Settings via registered callback or active VaultModule."""
+        if self._settings_callback is not None:
+            self._settings_callback()
+            return
+        vault = self._registry.get("vault")
+        if isinstance(vault, VaultModule):
+            vault.open_settings()
+
+    def open_command_palette(self) -> None:
+        """Collect platform + module commands and execute the user's selection."""
+        actions = self._collect_command_actions()
+        dlg = CommandPaletteDialog(self._translator, actions, parent=self)
+        if dlg.exec() == CommandPaletteDialog.DialogCode.Accepted and dlg.selected_action:
+            dlg.selected_action.callback()
+
+    def apply_language(self, lang: str) -> None:
+        """Persist and propagate live language change across shell and all modules."""
+        self._settings.language = lang
+        self._settings_svc.save(self._settings)
+        self._translator.set_language(lang)
+        for mod in self._registry.list_modules():
+            mod.on_language_changed(lang)
+        self._retranslate_shell()
+
+    def apply_theme(self, theme_name: str) -> None:
+        """Persist and propagate live Dark/Light theme change across shell and all modules."""
+        self._settings.theme = theme_name
+        self._settings_svc.save(self._settings)
+        self._apply_theme_stylesheet(theme_name)
+        for mod in self._registry.list_modules():
+            mod.on_theme_changed(theme_name)
+        self._refresh_shell_icons()
+
+    def apply_settings(self, new_settings: AppSettings) -> None:
+        """Apply updated AppSettings across shell and all registered modules."""
+        self._settings = new_settings
+        self._translator.set_language(new_settings.language)
+        self._apply_theme_stylesheet(new_settings.theme)
+        for mod in self._registry.list_modules():
+            mod.on_settings_updated(new_settings)
+        self._retranslate_shell()
+        self._refresh_shell_icons()
+
+    def _activate_by_index(self, index: int) -> None:
+        ids = self._registry.module_ids()
+        if 0 <= index < len(ids):
+            self.activate_module(ids[index])
+
+    def _toggle_language(self) -> None:
+        next_lang = "en" if self._settings.language == "vi" else "vi"
+        self.apply_language(next_lang)
+
+    def _toggle_theme(self) -> None:
+        next_theme = "light" if self._settings.theme == "dark" else "dark"
+        self.apply_theme(next_theme)
+
+    def _apply_theme_stylesheet(self, theme_name: str) -> None:
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setStyleSheet(load_stylesheet(theme_name))
+
+    def _retranslate_shell(self) -> None:
+        t = self._translator.t
+        subtitle_key = (
+            "app.platform_subtitle" if len(self._registry.module_ids()) > 1 else "app.subtitle"
+        )
+        self.setWindowTitle(f"{t('app.name')} — {t(subtitle_key)}")
+        self.palette_btn.setToolTip(t("platform.command_palette_btn"))
+        self.palette_btn.setAccessibleName(t("platform.command_palette_title"))
+        self.lang_rail_btn.setText("EN" if self._settings.language == "vi" else "VI")
+        self.lang_rail_btn.setToolTip(t("platform.cmd_toggle_language"))
+        self.theme_rail_btn.setToolTip(t("platform.cmd_toggle_theme"))
+        self.settings_rail_btn.setToolTip(t("platform.cmd_open_settings"))
+
+        for mod in self._registry.list_modules():
+            btn = self._rail_buttons.get(mod.module_id)
+            if btn is not None:
+                title = t(mod.title_key)
+                btn.setToolTip(title)
+                btn.setAccessibleName(title)
+            self._refresh_module_badge(mod.module_id)
+
+    def _refresh_shell_icons(self) -> None:
+        theme = self._settings.theme
+        self.palette_btn.setIcon(themed_icon("command", theme, size=20))
+        theme_icon = "sun" if theme == "dark" else "moon"
+        self.theme_rail_btn.setIcon(themed_icon(theme_icon, theme, size=20))
+        self.settings_rail_btn.setIcon(themed_icon("settings", theme, size=20))
+
+        for mod in self._registry.list_modules():
+            btn = self._rail_buttons.get(mod.module_id)
+            if btn is not None:
+                btn.setIcon(themed_icon(mod.icon_name, theme, size=22))
+
+    def _refresh_module_badge(self, module_id: str) -> None:
+        mod = self._registry.get(module_id)
+        badge_lbl = self._rail_badges.get(module_id)
+        if mod is None or badge_lbl is None:
+            return
+        badge = mod.badge_state()
+        if badge is None or not badge.text:
+            badge_lbl.hide()
+            return
+        obj_name = {
+            "locked": "RailBadgeLocked",
+            "unlocked": "RailBadgeUnlocked",
+        }.get(badge.tone, "MutedLabel")
+        badge_lbl.setObjectName(obj_name)
+        badge_lbl.setText(badge.text)
+        badge_lbl.setToolTip(badge.tooltip)
+        badge_lbl.style().unpolish(badge_lbl)
+        badge_lbl.style().polish(badge_lbl)
+        badge_lbl.show()
+
+    def _collect_command_actions(self) -> list[CommandAction]:
+        t = self._translator.t
+        shell_cat = t("platform.cmd_category_shell")
+        actions: list[CommandAction] = []
+        for idx, mod in enumerate(self._registry.list_modules(), start=1):
+            shortcut = f"Ctrl+{idx}" if idx <= 9 else ""
+            actions.append(
+                CommandAction(
+                    action_id=f"shell.switch.{mod.module_id}",
+                    title=t("platform.cmd_switch_module", module=t(mod.title_key)),
+                    shortcut=shortcut,
+                    callback=partial(self.activate_module, mod.module_id),
+                    category=shell_cat,
+                )
+            )
+        actions.extend(
+            [
+                CommandAction(
+                    action_id="shell.toggle_theme",
+                    title=t("platform.cmd_toggle_theme"),
+                    callback=self._toggle_theme,
+                    category=shell_cat,
+                ),
+                CommandAction(
+                    action_id="shell.toggle_language",
+                    title=t("platform.cmd_toggle_language"),
+                    callback=self._toggle_language,
+                    category=shell_cat,
+                ),
+                CommandAction(
+                    action_id="shell.open_settings",
+                    title=t("platform.cmd_open_settings"),
+                    shortcut="Ctrl+,",
+                    callback=self.open_settings,
+                    category=shell_cat,
+                ),
+            ]
+        )
+        for mod in self._registry.list_modules():
+            actions.extend(mod.command_actions())
+        return actions
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Reset Vault idle timer only when user interacts inside the Vault module."""
+        if self._active_module_id == "vault" and event.type() in {
+            QEvent.Type.KeyPress,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseMove,
+            QEvent.Type.Wheel,
+        }:
+            vault = self._registry.get("vault")
+            if isinstance(vault, VaultModule):
+                vault.record_user_activity()
+        return super().eventFilter(watched, event)
+
+    def changeEvent(self, event: QEvent) -> None:
+        """Forward window minimize to VaultModule without affecting other modules."""
+        if event.type() == QEvent.Type.WindowStateChange and bool(
+            self.windowState() & Qt.WindowState.WindowMinimized
+        ):
+            vault = self._registry.get("vault")
+            if isinstance(vault, VaultModule):
+                vault.on_window_minimized()
+        super().changeEvent(event)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Confirm close across modules, save last_active_module, and shutdown cleanly."""
+        for mod in self._registry.list_modules():
+            if not mod.can_close():
+                event.ignore()
+                return
+
+        if len(self._registry.module_ids()) > 1 and self._settings_svc.settings_path.is_file():
+            self._settings_svc.save(self._settings)
+
+        for mod in self._registry.list_modules():
+            mod.shutdown()
+
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        super().closeEvent(event)

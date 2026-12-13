@@ -2,6 +2,7 @@
   "app": {
     "name": "SAP",
     "subtitle": "Trình quản lý mật khẩu cục bộ an toàn",
+    "platform_subtitle": "Nền tảng công việc cục bộ (Vault & Notepad)",
     "loading": "Đang xử lý mật mã...",
     "ok": "Đồng ý",
     "cancel": "Hủy",
@@ -233,5 +234,25 @@
     "healthy": "Tất cả tài khoản đều đạt chuẩn sức khỏe tốt.",
     "col_score": "Điểm mạnh",
     "col_flags": "Cảnh báo"
+  },
+  "platform": {
+    "module_vault": "Kho mật khẩu (Vault)",
+    "module_notepad": "Notepad Markdown",
+    "vault_locked_badge": "Khóa",
+    "vault_unlocked_badge": "Mở",
+    "vault_locked_tooltip": "Vault đang khóa — nhấn để mở khóa",
+    "vault_unlocked_tooltip": "Vault đang mở khóa",
+    "command_palette_title": "Bảng lệnh nhanh (Command Palette)",
+    "command_palette_placeholder": "Gõ lệnh cần chạy (chuyển module, khóa Vault, đổi giao diện...)",
+    "command_palette_empty": "Không tìm thấy lệnh phù hợp.",
+    "command_palette_btn": "Bảng lệnh (Ctrl+Shift+P)",
+    "cmd_switch_module": "Chuyển sang {module}",
+    "cmd_toggle_theme": "Đổi giao diện Sáng / Tối",
+    "cmd_toggle_language": "Chuyển ngôn ngữ Tiếng Việt / English",
+    "cmd_open_settings": "Mở Cài đặt hệ thống",
+    "cmd_lock_vault": "Vault: Khóa ngay lập tức (Ctrl+Alt+L)",
+    "cmd_category_shell": "Hệ sinh thái",
+    "cmd_category_vault": "Vault",
+    "cmd_category_notepad": "Notepad"
   }
 }

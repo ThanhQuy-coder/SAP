@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -312,6 +313,8 @@ class SettingsDialog(QDialog):
             auto_lock_minutes=self.auto_lock_spin.value(),
             clipboard_clear_seconds=self.clip_clear_spin.value(),
             lock_on_minimize=self.lock_min_chk.isChecked(),
+            platform=replace(self._settings.platform),
+            notepad=replace(self._settings.notepad),
         )
         self._settings = updated
         self._settings_svc.save(updated)

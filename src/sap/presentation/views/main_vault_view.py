@@ -123,7 +123,7 @@ class MainVaultView(QWidget):
 
         # Left sidebar
         left_panel = QWidget(splitter)
-        left_panel.setMinimumWidth(175)
+        left_panel.setMinimumWidth(155)
         left_panel.setMaximumWidth(250)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
@@ -157,7 +157,7 @@ class MainVaultView(QWidget):
 
         # Center table (renders EntrySummary only — never plaintext passwords!)
         self.table = QTableWidget(0, 5, splitter)
-        self.table.setMinimumWidth(360)
+        self.table.setMinimumWidth(320)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -177,7 +177,7 @@ class MainVaultView(QWidget):
         # Right detail pane wrapped in QScrollArea for responsive small-height screens
         self.detail_card = QFrame(splitter)
         self.detail_card.setObjectName("Card")
-        self.detail_card.setMinimumWidth(300)
+        self.detail_card.setMinimumWidth(285)
         detail_outer = QVBoxLayout(self.detail_card)
         detail_outer.setContentsMargins(0, 0, 0, 0)
 
@@ -284,15 +284,23 @@ class MainVaultView(QWidget):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 3)
         splitter.setStretchFactor(2, 2)
-        splitter.setSizes([190, 590, 380])
+        splitter.setSizes([175, 550, 360])
         root.addWidget(splitter, stretch=1)
 
-        # Shortcuts: Ctrl+F, Ctrl+N, Ctrl+C, Ctrl+Shift+C, Ctrl+L
+        # Scoped module shortcuts: Ctrl+F, Ctrl+N, Ctrl+C, Ctrl+Shift+C, Ctrl+L
         self._sc_search = QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
         self._sc_new = QShortcut(QKeySequence("Ctrl+N"), self, self._on_new_clicked)
         self._sc_copy_pw = QShortcut(QKeySequence("Ctrl+C"), self, self._on_copy_password)
         self._sc_copy_user = QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._on_copy_username)
         self._sc_lock = QShortcut(QKeySequence("Ctrl+L"), self, self.lock_requested.emit)
+        for sc in (
+            self._sc_search,
+            self._sc_new,
+            self._sc_copy_pw,
+            self._sc_copy_user,
+            self._sc_lock,
+        ):
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
 
         # Signals
         self.search_edit.textChanged.connect(lambda _: self.refresh_entries())

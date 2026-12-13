@@ -11,8 +11,11 @@ from sap.application.session_state import (
 )
 from sap.application.settings_service import (
     AppSettings,
+    NotepadSettings,
+    PlatformSettings,
     SettingsService,
     default_app_data_dir,
+    default_notepad_dir,
     default_settings_path,
     default_vaults_dir,
 )
@@ -35,6 +38,8 @@ __all__ = [
     "ClipboardService",
     "CreateVaultResult",
     "EntryService",
+    "NotepadSettings",
+    "PlatformSettings",
     "SecurityAuditReport",
     "SettingsService",
     "SyncCheckResult",
@@ -43,6 +48,7 @@ __all__ = [
     "UnlockedSession",
     "compute_file_sha256",
     "default_app_data_dir",
+    "default_notepad_dir",
     "default_settings_path",
     "default_vaults_dir",
     "normalize_search_text",

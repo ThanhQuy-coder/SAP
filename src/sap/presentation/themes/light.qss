@@ -325,3 +325,52 @@ QToolTip {
     padding: 4px 8px;
     border-radius: 4px;
 }
+
+QFrame#ActivityRail {
+    background-color: #e8edf5;
+    border-right: 1px solid #cbd5e1;
+}
+
+QPushButton#RailButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px;
+    min-width: 40px;
+    min-height: 40px;
+}
+
+QPushButton#RailButton:hover {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+}
+
+QPushButton#RailButton:checked {
+    background-color: #dbeafe;
+    border: 1px solid #2563eb;
+}
+
+QFrame#RailSeparator {
+    background-color: #cbd5e1;
+    max-height: 1px;
+}
+
+QLabel#RailBadgeLocked {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #dc2626;
+    border-radius: 6px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 4px;
+}
+
+QLabel#RailBadgeUnlocked {
+    background-color: #d1fae5;
+    color: #065f46;
+    border: 1px solid #059669;
+    border-radius: 6px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 4px;
+}

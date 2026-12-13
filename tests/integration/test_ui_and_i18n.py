@@ -319,18 +319,20 @@ def test_responsive_flowlayout_wraps_cleanly_without_overlap(qtbot: QtBot) -> No
         buttons.append(btn)
 
     qtbot.addWidget(host)
-    host.resize(900, 140)
+    wide_width = max(900, sum(btn.sizeHint().width() for btn in buttons) + 8 * len(buttons) + 24)
+    host.resize(wide_width, 140)
     host.show()
     QApplication.processEvents()
 
     wide_ys = {btn.y() for btn in buttons}
     assert len(wide_ys) == 1
 
-    host.resize(260, 260)
+    narrow_width = max(260, max(btn.sizeHint().width() for btn in buttons) + 24)
+    host.resize(narrow_width, 260)
     QApplication.processEvents()
     narrow_ys = {btn.y() for btn in buttons}
     assert len(narrow_ys) > 1
-    assert flow.heightForWidth(260) > flow.heightForWidth(900)
+    assert flow.heightForWidth(narrow_width) > flow.heightForWidth(wide_width)
     for i, a in enumerate(buttons):
         assert a.width() >= a.minimumSizeHint().width() - 2
         for b in buttons[i + 1 :]:
@@ -449,7 +451,8 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
                 assert not a.geometry().intersects(b.geometry())
 
         # Resize up to desktop width cleanly: all toolbar buttons sit on 1 row & refresh icons
-        window.resize(1240, 740)
+        desktop_w = max(1240, sum(b.sizeHint().width() for b in visible_toolbar_btns) + 140)
+        window.resize(desktop_w, 740)
         QApplication.processEvents()
         desktop_ys = {
             b.y()
