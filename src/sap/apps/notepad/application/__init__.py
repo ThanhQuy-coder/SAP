@@ -3,9 +3,11 @@
 from sap.apps.notepad.application.document_service import DocumentService
 from sap.apps.notepad.application.search_service import SearchService
 from sap.apps.notepad.application.session_service import SessionService
+from sap.apps.notepad.application.workspace_service import WorkspaceService
 
 __all__ = [
     "DocumentService",
     "SearchService",
     "SessionService",
+    "WorkspaceService",
 ]

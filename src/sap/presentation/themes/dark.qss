@@ -434,3 +434,27 @@ QPushButton#ToggleChipButton:checked {
     border-color: #3b82f6;
     color: #ffffff;
 }
+
+QFrame#InfoBanner {
+    background-color: #1e3a8a;
+    border: 1px solid #3b82f6;
+    border-radius: 6px;
+    padding: 6px 10px;
+}
+
+QTreeWidget {
+    background-color: #161d2d;
+    border: 1px solid #2e3b56;
+    border-radius: 6px;
+    outline: none;
+}
+
+QTreeWidget::item {
+    padding: 4px 6px;
+    border-radius: 4px;
+}
+
+QTreeWidget::item:selected {
+    background-color: #1d4ed8;
+    color: #ffffff;
+}

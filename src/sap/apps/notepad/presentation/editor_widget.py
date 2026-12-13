@@ -295,6 +295,19 @@ class PlainCodeEditor(QPlainTextEdit):
             moved.setPosition(next_blk.position() + min(col, len(next_blk.text())))
             self.setTextCursor(moved)
 
+    def jump_to_location(self, line: int, column: int = 1) -> None:
+        """Move cursor to 1-based ``(line, column)`` and scroll line into view."""
+        doc = self.document()
+        block = doc.findBlockByNumber(max(0, min(doc.blockCount() - 1, line - 1)))
+        if not block.isValid():
+            return
+        col_offset = min(max(0, column - 1), max(0, block.length() - 1))
+        cursor = self.textCursor()
+        cursor.setPosition(block.position() + col_offset)
+        self.setTextCursor(cursor)
+        self.centerCursor()
+        self.setFocus()
+
     def set_search_highlights(self, matches: list[FindMatch], active_index: int) -> None:
         """Highlight all search matches and emphasize the active match."""
         self._search_matches = matches

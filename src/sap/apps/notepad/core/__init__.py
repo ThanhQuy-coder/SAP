@@ -35,6 +35,8 @@ from sap.apps.notepad.core.models import (
     SessionSnapshot,
     SessionTabDraft,
     ViewMode,
+    WorkspaceFileNode,
+    WorkspaceSearchMatch,
 )
 from sap.apps.notepad.core.ports import (
     DocumentStoragePort,
@@ -47,8 +49,15 @@ from sap.apps.notepad.core.search import (
     replace_all_matches,
 )
 from sap.apps.notepad.core.stats import compute_document_stats
+from sap.apps.notepad.core.workspace import (
+    IGNORED_WORKSPACE_DIRS,
+    scan_workspace_tree,
+    search_workspace_files,
+    validate_workspace_query,
+)
 
 __all__ = [
+    "IGNORED_WORKSPACE_DIRS",
     "MARKDOWN_EXTENSIONS",
     "SUPPORTED_TEXT_EXTENSIONS",
     "BinaryFileError",
@@ -67,6 +76,8 @@ __all__ = [
     "SessionStorePort",
     "SessionTabDraft",
     "ViewMode",
+    "WorkspaceFileNode",
+    "WorkspaceSearchMatch",
     "apply_line_ending",
     "apply_wrap_format",
     "compile_find_pattern",
@@ -82,6 +93,9 @@ __all__ = [
     "is_supported_text_extension",
     "normalize_to_lf",
     "replace_all_matches",
+    "scan_workspace_tree",
+    "search_workspace_files",
     "toggle_heading_prefix",
     "toggle_task_checkbox",
+    "validate_workspace_query",
 ]

@@ -154,6 +154,39 @@ class NotepadModule(QWidget):
                 callback=lambda: self.workspace_view.cycle_active_view_mode(),
                 category=cat,
             ),
+            CommandAction(
+                action_id="notepad.toggle_sidebar",
+                title=t("notepad.cmd_toggle_sidebar"),
+                shortcut="Ctrl+Shift+E",
+                callback=self.workspace_view.toggle_sidebar,
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.open_folder",
+                title=t("notepad.cmd_open_folder"),
+                shortcut="Ctrl+Shift+O",
+                callback=self.workspace_view.open_workspace_folder_dialog,
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.find_in_files",
+                title=t("notepad.cmd_find_in_files"),
+                shortcut="Ctrl+Shift+F",
+                callback=self.workspace_view.open_find_in_files,
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.export_html",
+                title=t("notepad.cmd_export_html"),
+                callback=lambda: self.workspace_view.export_current_html_dialog(),
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.export_pdf",
+                title=t("notepad.cmd_export_pdf"),
+                callback=lambda: self.workspace_view.export_current_pdf_dialog(),
+                category=cat,
+            ),
         ]
 
     def badge_state(self) -> ModuleBadge | None:

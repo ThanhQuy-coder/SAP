@@ -1,0 +1,402 @@
+"""Collapsible Work Workspace sidebar: Folder Tree, Document Outline, and Find in Files."""
+
+from __future__ import annotations
+
+import threading
+from functools import partial
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sap.apps.notepad.application import WorkspaceService
+from sap.apps.notepad.core import (
+    DocumentStorageError,
+    FindQuery,
+    InvalidSearchRegexError,
+    WorkspaceFileNode,
+    WorkspaceSearchMatch,
+    validate_workspace_query,
+)
+from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
+from sap.presentation.workers import WorkerRunnable, run_in_background
+
+
+class WorkspaceSidebar(QWidget):
+    """Left workspace panel hosting Folder Tree, Markdown Outline, and Find in Files."""
+
+    file_open_requested = Signal(object)  # Path
+    heading_jump_requested = Signal(int)  # 1-based line
+    search_match_selected = Signal(object, int, int)  # Path, line, col
+    folder_opened = Signal(object)  # Path
+
+    def __init__(
+        self,
+        translator: Translator,
+        workspace_service: WorkspaceService,
+        *,
+        theme_name: str = "dark",
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._translator = translator
+        self._ws_svc = workspace_service
+        self._theme_name = theme_name
+        self._root_folder: Path | None = None
+        self._search_cancel: threading.Event | None = None
+        self._search_gen = 0
+        self._search_worker: WorkerRunnable | None = None
+
+        self.setMinimumWidth(220)
+        self.setMaximumWidth(360)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(6)
+
+        self.tabs = QTabWidget(self)
+        root.addWidget(self.tabs)
+
+        # Tab 0: Files Explorer
+        self.files_tab = QWidget(self.tabs)
+        f_layout = QVBoxLayout(self.files_tab)
+        f_layout.setContentsMargins(6, 6, 6, 6)
+        f_layout.setSpacing(6)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(4)
+        self.open_folder_btn = QPushButton(self.files_tab)
+        self.open_folder_btn.setIconSize(QSize(14, 14))
+        self.refresh_tree_btn = QPushButton(self.files_tab)
+        self.refresh_tree_btn.setObjectName("IconButton")
+        self.refresh_tree_btn.setIconSize(QSize(14, 14))
+        top_row.addWidget(self.open_folder_btn, stretch=1)
+        top_row.addWidget(self.refresh_tree_btn)
+        f_layout.addLayout(top_row)
+
+        ops_row = QHBoxLayout()
+        ops_row.setSpacing(4)
+        self.new_file_btn = QPushButton(self.files_tab)
+        self.new_folder_btn = QPushButton(self.files_tab)
+        self.rename_btn = QPushButton(self.files_tab)
+        for btn in (self.new_file_btn, self.new_folder_btn, self.rename_btn):
+            btn.setObjectName("ToggleChipButton")
+            ops_row.addWidget(btn)
+        f_layout.addLayout(ops_row)
+
+        self.folder_lbl = QLabel(self.files_tab)
+        self.folder_lbl.setObjectName("MutedLabel")
+        self.folder_lbl.setWordWrap(True)
+        f_layout.addWidget(self.folder_lbl)
+
+        self.file_tree = QTreeWidget(self.files_tab)
+        self.file_tree.setHeaderHidden(True)
+        self.file_tree.setIconSize(QSize(15, 15))
+        f_layout.addWidget(self.file_tree, stretch=1)
+        self.tabs.addTab(self.files_tab, "")
+
+        # Tab 1: Heading Outline
+        self.outline_tab = QWidget(self.tabs)
+        o_layout = QVBoxLayout(self.outline_tab)
+        o_layout.setContentsMargins(6, 6, 6, 6)
+        o_layout.setSpacing(6)
+        self.outline_empty_lbl = QLabel(self.outline_tab)
+        self.outline_empty_lbl.setObjectName("MutedLabel")
+        self.outline_empty_lbl.setWordWrap(True)
+        self.outline_list = QListWidget(self.outline_tab)
+        o_layout.addWidget(self.outline_empty_lbl)
+        o_layout.addWidget(self.outline_list, stretch=1)
+        self.tabs.addTab(self.outline_tab, "")
+
+        # Tab 2: Find in Files
+        self.search_tab = QWidget(self.tabs)
+        s_layout = QVBoxLayout(self.search_tab)
+        s_layout.setContentsMargins(6, 6, 6, 6)
+        s_layout.setSpacing(6)
+
+        search_row = QHBoxLayout()
+        search_row.setSpacing(4)
+        self.find_files_edit = QLineEdit(self.search_tab)
+        self.ff_case_btn = QPushButton("Aa", self.search_tab)
+        self.ff_regex_btn = QPushButton(".*", self.search_tab)
+        for btn in (self.ff_case_btn, self.ff_regex_btn):
+            btn.setObjectName("ToggleChipButton")
+            btn.setCheckable(True)
+            btn.setFixedWidth(30)
+        search_row.addWidget(self.find_files_edit, stretch=1)
+        search_row.addWidget(self.ff_case_btn)
+        search_row.addWidget(self.ff_regex_btn)
+        s_layout.addLayout(search_row)
+
+        self.run_find_files_btn = QPushButton(self.search_tab)
+        self.run_find_files_btn.setObjectName("PrimaryButton")
+        s_layout.addWidget(self.run_find_files_btn)
+
+        self.find_files_status_lbl = QLabel(self.search_tab)
+        self.find_files_status_lbl.setObjectName("MutedLabel")
+        s_layout.addWidget(self.find_files_status_lbl)
+
+        self.search_results_list = QListWidget(self.search_tab)
+        s_layout.addWidget(self.search_results_list, stretch=1)
+        self.tabs.addTab(self.search_tab, "")
+
+        # Wiring
+        self.open_folder_btn.clicked.connect(self.prompt_open_folder)
+        self.refresh_tree_btn.clicked.connect(self.refresh_tree)
+        self.new_file_btn.clicked.connect(self._on_new_file)
+        self.new_folder_btn.clicked.connect(self._on_new_folder)
+        self.rename_btn.clicked.connect(self._on_rename)
+        self.file_tree.itemActivated.connect(self._on_tree_item_activated)
+        self.file_tree.itemClicked.connect(self._on_tree_item_clicked)
+
+        self.outline_list.itemActivated.connect(self._on_outline_clicked)
+        self.outline_list.itemClicked.connect(self._on_outline_clicked)
+
+        self.find_files_edit.returnPressed.connect(self.run_find_in_files)
+        self.run_find_files_btn.clicked.connect(self.run_find_in_files)
+        self.search_results_list.itemActivated.connect(self._on_search_result_activated)
+        self.search_results_list.itemClicked.connect(self._on_search_result_activated)
+
+        self._translator.language_changed.connect(self.retranslate_ui)
+        self.retranslate_ui()
+        self._apply_icons()
+
+    @property
+    def root_folder(self) -> Path | None:
+        """Return currently opened workspace folder path, if any."""
+        return self._root_folder
+
+    def set_theme(self, theme_name: str) -> None:
+        """Refresh sidebar icons on Dark/Light toggle."""
+        self._theme_name = theme_name
+        self._apply_icons()
+        self.refresh_tree()
+
+    def prompt_open_folder(self) -> None:
+        """Ask user for a local directory to mount in the Folder Tree."""
+        start = str(self._root_folder) if self._root_folder else ""
+        selected = QFileDialog.getExistingDirectory(
+            self,
+            self._translator.t("notepad.open_folder_btn"),
+            start,
+        )
+        if selected:
+            self.set_root_folder(Path(selected))
+
+    def set_root_folder(self, folder: Path) -> None:
+        """Load ``folder`` into the workspace file explorer."""
+        if not folder.is_dir():
+            return
+        self._root_folder = folder.resolve()
+        self.folder_lbl.setText(self._root_folder.name)
+        self.folder_lbl.setToolTip(str(self._root_folder))
+        self.refresh_tree()
+        self.folder_opened.emit(self._root_folder)
+
+    def refresh_tree(self) -> None:
+        """Rescan the active workspace folder and rebuild QTreeWidget items."""
+        self.file_tree.clear()
+        if self._root_folder is None or not self._root_folder.is_dir():
+            return
+        nodes = self._ws_svc.load_tree(self._root_folder)
+        self._populate_tree(self.file_tree.invisibleRootItem(), nodes)
+
+    def update_outline(self, headings: list[tuple[int, int, str]]) -> None:
+        """Populate Outline list from ``(line_1based, level, title)`` tuples."""
+        self.outline_list.clear()
+        self.outline_empty_lbl.setVisible(len(headings) == 0)
+        for line_no, level, title in headings:
+            indent = "  " * max(0, level - 1)
+            item = QListWidgetItem(f"{indent}H{level}  {title}", self.outline_list)
+            item.setData(Qt.ItemDataRole.UserRole, line_no)
+            item.setToolTip(f"Ln {line_no}")
+
+    def focus_find_in_files(self) -> None:
+        """Switch sidebar to Find in Files tab and focus the query input."""
+        self.tabs.setCurrentWidget(self.search_tab)
+        self.find_files_edit.setFocus()
+        self.find_files_edit.selectAll()
+
+    def run_find_in_files(self) -> None:
+        """Execute non-blocking Find in Files on QThreadPool with cancellation."""
+        if self._root_folder is None or not self._root_folder.is_dir():
+            return
+        pattern = self.find_files_edit.text()
+        if not pattern:
+            self.search_results_list.clear()
+            self.find_files_status_lbl.setText("")
+            return
+        query = FindQuery(
+            pattern=pattern,
+            case_sensitive=self.ff_case_btn.isChecked(),
+            use_regex=self.ff_regex_btn.isChecked(),
+        )
+        try:
+            validate_workspace_query(query)
+        except InvalidSearchRegexError:
+            self.find_files_status_lbl.setText(self._translator.t("notepad.regex_error"))
+            return
+
+        if self._search_cancel is not None:
+            self._search_cancel.set()
+        cancel_ev = threading.Event()
+        self._search_cancel = cancel_ev
+        self._search_gen += 1
+        gen = self._search_gen
+
+        self.search_results_list.clear()
+        self.find_files_status_lbl.setText(self._translator.t("notepad.find_files_searching"))
+        self._search_worker = run_in_background(
+            self._ws_svc.search_in_files,
+            self._root_folder,
+            query,
+            cancel_event=cancel_ev,
+            on_success=partial(self._on_search_finished, gen),
+        )
+
+    def retranslate_ui(self) -> None:
+        """Update localized tab titles, buttons, and placeholders."""
+        t = self._translator.t
+        self.tabs.setTabText(0, t("notepad.tab_files"))
+        self.tabs.setTabText(1, t("notepad.tab_outline"))
+        self.tabs.setTabText(2, t("notepad.tab_find_files"))
+        self.open_folder_btn.setText(t("notepad.open_folder_btn"))
+        self.new_file_btn.setText(t("notepad.new_file_btn"))
+        self.new_folder_btn.setText(t("notepad.new_folder_btn"))
+        self.rename_btn.setText(t("notepad.rename_btn"))
+        if self._root_folder is None:
+            self.folder_lbl.setText(t("notepad.no_folder"))
+        self.outline_empty_lbl.setText(t("notepad.outline_empty"))
+        self.find_files_edit.setPlaceholderText(t("notepad.find_files_placeholder"))
+        self.run_find_files_btn.setText(t("notepad.find_files_btn"))
+
+    def _apply_icons(self) -> None:
+        theme = self._theme_name
+        self.open_folder_btn.setIcon(themed_icon("folder_open", theme, size=14))
+        self.refresh_tree_btn.setIcon(themed_icon("refresh", theme, size=14))
+
+    def _populate_tree(self, parent_item: QTreeWidgetItem, nodes: list[WorkspaceFileNode]) -> None:
+        theme = self._theme_name
+        for node in nodes:
+            item = QTreeWidgetItem(parent_item, [node.name])
+            item.setData(0, Qt.ItemDataRole.UserRole, str(node.path))
+            item.setData(0, Qt.ItemDataRole.UserRole + 1, node.is_dir)
+            icon_key = "folder" if node.is_dir else "file_text"
+            item.setIcon(0, themed_icon(icon_key, theme, size=14))
+            if node.children:
+                self._populate_tree(item, list(node.children))
+
+    def _selected_target_dir(self) -> Path | None:
+        if self._root_folder is None:
+            return None
+        item = self.file_tree.currentItem()
+        if item is None:
+            return self._root_folder
+        path = Path(str(item.data(0, Qt.ItemDataRole.UserRole)))
+        is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
+        return path if is_dir else path.parent
+
+    def _on_new_file(self) -> None:
+        target_dir = self._selected_target_dir()
+        if target_dir is None:
+            return
+        name, ok = QInputDialog.getText(
+            self,
+            self._translator.t("notepad.new_file_btn"),
+            self._translator.t("notepad.new_file_prompt"),
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            created = self._ws_svc.create_file(target_dir, name)
+        except DocumentStorageError as exc:
+            QMessageBox.warning(self, self._translator.t("errors.title"), str(exc))
+            return
+        self.refresh_tree()
+        self.file_open_requested.emit(created)
+
+    def _on_new_folder(self) -> None:
+        target_dir = self._selected_target_dir()
+        if target_dir is None:
+            return
+        name, ok = QInputDialog.getText(
+            self,
+            self._translator.t("notepad.new_folder_btn"),
+            self._translator.t("notepad.new_folder_prompt"),
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            self._ws_svc.create_folder(target_dir, name)
+        except DocumentStorageError as exc:
+            QMessageBox.warning(self, self._translator.t("errors.title"), str(exc))
+            return
+        self.refresh_tree()
+
+    def _on_rename(self) -> None:
+        item = self.file_tree.currentItem()
+        if item is None:
+            return
+        target = Path(str(item.data(0, Qt.ItemDataRole.UserRole)))
+        new_name, ok = QInputDialog.getText(
+            self,
+            self._translator.t("notepad.rename_btn"),
+            self._translator.t("notepad.rename_prompt"),
+            text=target.name,
+        )
+        if not ok or not new_name.strip() or new_name.strip() == target.name:
+            return
+        try:
+            self._ws_svc.rename_item(target, new_name)
+        except DocumentStorageError as exc:
+            QMessageBox.warning(self, self._translator.t("errors.title"), str(exc))
+            return
+        self.refresh_tree()
+
+    def _on_tree_item_clicked(self, item: QTreeWidgetItem, _col: int) -> None:
+        is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
+        if not is_dir:
+            self.file_open_requested.emit(Path(str(item.data(0, Qt.ItemDataRole.UserRole))))
+
+    def _on_tree_item_activated(self, item: QTreeWidgetItem, _col: int) -> None:
+        is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
+        if not is_dir:
+            self.file_open_requested.emit(Path(str(item.data(0, Qt.ItemDataRole.UserRole))))
+
+    def _on_outline_clicked(self, item: QListWidgetItem) -> None:
+        line_no = int(item.data(Qt.ItemDataRole.UserRole) or 1)
+        self.heading_jump_requested.emit(line_no)
+
+    def _on_search_finished(self, gen: int, matches_obj: object) -> None:
+        if gen != self._search_gen or not isinstance(matches_obj, list):
+            return
+        matches: list[WorkspaceSearchMatch] = matches_obj
+        self.search_results_list.clear()
+        for match in matches:
+            label = f"{match.relative_path}:{match.line} — {match.snippet}"
+            item = QListWidgetItem(label, self.search_results_list)
+            item.setData(Qt.ItemDataRole.UserRole, match)
+        self.find_files_status_lbl.setText(
+            self._translator.t("notepad.find_files_count", count=len(matches))
+        )
+
+    def _on_search_result_activated(self, item: QListWidgetItem) -> None:
+        match = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(match, WorkspaceSearchMatch):
+            self.search_match_selected.emit(match.file_path, match.line, match.column)

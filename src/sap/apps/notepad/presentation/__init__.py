@@ -8,6 +8,7 @@ from sap.apps.notepad.presentation.markdown_tab_pane import MarkdownTabPane
 from sap.apps.notepad.presentation.notepad_module import NotepadModule
 from sap.apps.notepad.presentation.notepad_view import NotepadWorkspaceView
 from sap.apps.notepad.presentation.status_bar import NotepadStatusBar
+from sap.apps.notepad.presentation.workspace_sidebar import WorkspaceSidebar
 
 __all__ = [
     "FindReplaceBar",
@@ -18,4 +19,5 @@ __all__ = [
     "NotepadStatusBar",
     "NotepadWorkspaceView",
     "PlainCodeEditor",
+    "WorkspaceSidebar",
 ]

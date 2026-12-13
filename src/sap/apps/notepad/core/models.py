@@ -134,3 +134,24 @@ class DocumentStats:
     words: int
     chars: int
     reading_minutes: int
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceFileNode:
+    """File or directory node inside an opened Notepad workspace folder."""
+
+    name: str
+    path: Path
+    is_dir: bool
+    children: tuple[WorkspaceFileNode, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceSearchMatch:
+    """Single Find-in-Files match result within a workspace directory."""
+
+    file_path: Path
+    relative_path: str
+    line: int
+    column: int
+    snippet: str

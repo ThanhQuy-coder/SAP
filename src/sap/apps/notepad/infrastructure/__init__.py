@@ -1,5 +1,9 @@
 """Infrastructure adapters for SAP Notepad."""
 
+from sap.apps.notepad.infrastructure.exporters import (
+    export_markdown_html,
+    export_markdown_pdf,
+)
 from sap.apps.notepad.infrastructure.local_fs import LocalFileStorageAdapter
 from sap.apps.notepad.infrastructure.markdown_renderer import (
     MarkdownItRenderer,
@@ -13,5 +17,7 @@ __all__ = [
     "LocalFileStorageAdapter",
     "MarkdownItRenderer",
     "build_preview_css",
+    "export_markdown_html",
+    "export_markdown_pdf",
     "sanitize_html_fragment",
 ]
