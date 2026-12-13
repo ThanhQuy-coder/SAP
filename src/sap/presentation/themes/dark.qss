@@ -1,5 +1,139 @@
-/* SAP Dark Theme baseline (expanded in Milestone M3) */
-QWidget {
-    background-color: #12161f;
+/* SAP Dark Theme (Pure Qt6 QSS) */
+QMainWindow, QDialog, QWidget {
+    background-color: #111622;
     color: #e6edf3;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+
+QFrame#Card, QGroupBox {
+    background-color: #171e2e;
+    border: 1px solid #2c3752;
+    border-radius: 8px;
+}
+
+QGroupBox {
+    margin-top: 12px;
+    padding-top: 12px;
+    font-weight: 600;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: #93c5fd;
+}
+
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
+    background-color: #1e273b;
+    color: #e6edf3;
+    border: 1px solid #2c3752;
+    border-radius: 6px;
+    padding: 6px 10px;
+    selection-background-color: #2563eb;
+}
+
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus {
+    border: 1px solid #3b82f6;
+}
+
+QPushButton {
+    background-color: #1e273b;
+    color: #e6edf3;
+    border: 1px solid #2c3752;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-weight: 500;
+}
+
+QPushButton:hover {
+    background-color: #27324b;
+    border-color: #3b82f6;
+}
+
+QPushButton:disabled {
+    color: #64748b;
+    background-color: #151b28;
+    border-color: #1e273b;
+}
+
+QPushButton#PrimaryButton {
+    background-color: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+QPushButton#PrimaryButton:hover {
+    background-color: #1d4ed8;
+}
+
+QPushButton#DangerButton {
+    background-color: #7f1d1d;
+    border-color: #ef4444;
+    color: #fee2e2;
+    font-weight: 600;
+}
+
+QPushButton#DangerButton:hover {
+    background-color: #991b1b;
+}
+
+QPushButton#LinkButton {
+    background-color: transparent;
+    border: none;
+    color: #60a5fa;
+    text-decoration: underline;
+    padding: 2px 4px;
+}
+
+QListWidget, QTableWidget {
+    background-color: #171e2e;
+    border: 1px solid #2c3752;
+    border-radius: 6px;
+    gridline-color: #243047;
+    outline: none;
+}
+
+QHeaderView::section {
+    background-color: #1e273b;
+    color: #94a3b8;
+    border: none;
+    border-bottom: 1px solid #2c3752;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+
+QListWidget::item:selected, QTableWidget::item:selected {
+    background-color: #1d4ed8;
+    color: #ffffff;
+}
+
+QLabel#MutedLabel {
+    color: #94a3b8;
+}
+
+QLabel#DangerBanner {
+    background-color: #3b161b;
+    border: 1px solid #ef4444;
+    color: #fecaca;
+    border-radius: 6px;
+    padding: 10px;
+    font-weight: 600;
+}
+
+QFrame#CopyToast {
+    background-color: #064e3b;
+    border: 1px solid #10b981;
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+
+QProgressBar {
+    background-color: #1e273b;
+    border: 1px solid #2c3752;
+    border-radius: 4px;
+    height: 8px;
+    text-align: center;
 }

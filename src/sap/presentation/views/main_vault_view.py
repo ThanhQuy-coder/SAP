@@ -1,0 +1,447 @@
+"""Unlocked main vault dashboard with in-memory search, filters, details, and shortcuts."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sap.application import EntryService, UnlockedSession
+from sap.core.models import EntryCategory, EntrySummary, VaultEntry
+from sap.presentation.components import CopyToast, PasswordField
+from sap.presentation.i18n import Translator
+
+
+class MainVaultView(QWidget):
+    """Main workspace displayed while a SAP vault is unlocked."""
+
+    lock_requested = Signal()
+    copy_secret_requested = Signal(str)
+    open_generator_requested = Signal()
+    open_settings_requested = Signal()
+    open_entry_editor_requested = Signal(object)  # VaultEntry | None
+    audit_requested = Signal()
+
+    def __init__(
+        self,
+        translator: Translator,
+        entry_service: EntryService,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._translator = translator
+        self._entries = entry_service
+        self._session: UnlockedSession | None = None
+        self._summaries: list[EntrySummary] = []
+        self._selected_entry_id: str | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(10)
+
+        # Top toolbar
+        toolbar = QHBoxLayout()
+        self.search_edit = QLineEdit(self)
+        self.new_btn = QPushButton(self)
+        self.new_btn.setObjectName("PrimaryButton")
+        self.generator_btn = QPushButton(self)
+        self.audit_btn = QPushButton(self)
+        self.settings_btn = QPushButton(self)
+        self.lock_btn = QPushButton(self)
+        self.lock_btn.setObjectName("DangerButton")
+
+        toolbar.addWidget(self.search_edit, stretch=1)
+        toolbar.addWidget(self.new_btn)
+        toolbar.addWidget(self.generator_btn)
+        toolbar.addWidget(self.audit_btn)
+        toolbar.addWidget(self.settings_btn)
+        toolbar.addWidget(self.lock_btn)
+        root.addLayout(toolbar)
+
+        self.copy_toast = CopyToast(translator, parent=self)
+        root.addWidget(self.copy_toast)
+
+        # Main 3-pane splitter: Sidebar | Table | Details
+        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+
+        # Left sidebar
+        left_panel = QWidget(splitter)
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        self.sidebar_list = QListWidget(left_panel)
+        self._populate_sidebar_items()
+        self.empty_trash_btn = QPushButton(left_panel)
+        self.empty_trash_btn.setObjectName("DangerButton")
+        self.empty_trash_btn.hide()
+        left_layout.addWidget(self.sidebar_list, stretch=1)
+        left_layout.addWidget(self.empty_trash_btn)
+
+        # Center table (renders EntrySummary only — never plaintext passwords!)
+        self.table = QTableWidget(0, 5, splitter)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+
+        # Right detail pane
+        self.detail_card = QFrame(splitter)
+        self.detail_card.setObjectName("Card")
+        detail_layout = QVBoxLayout(self.detail_card)
+        detail_layout.setContentsMargins(14, 14, 14, 14)
+        detail_layout.setSpacing(8)
+
+        self.detail_header_lbl = QLabel(self.detail_card)
+        self.detail_header_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
+        self.detail_empty_lbl = QLabel(self.detail_card)
+        self.detail_empty_lbl.setObjectName("MutedLabel")
+
+        self.detail_title_val = QLabel(self.detail_card)
+        self.detail_title_val.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.detail_cat_val = QLabel(self.detail_card)
+        self.detail_cat_val.setObjectName("MutedLabel")
+        self.detail_user_val = QLineEdit(self.detail_card)
+        self.detail_user_val.setReadOnly(True)
+        self.detail_pw_field = PasswordField(translator, read_only=True, parent=self.detail_card)
+        self.detail_url_val = QLineEdit(self.detail_card)
+        self.detail_url_val.setReadOnly(True)
+        self.detail_notes_val = QPlainTextEdit(self.detail_card)
+        self.detail_notes_val.setReadOnly(True)
+        self.detail_notes_val.setMaximumHeight(110)
+
+        copy_btns = QHBoxLayout()
+        self.copy_pw_btn = QPushButton(self.detail_card)
+        self.copy_pw_btn.setObjectName("PrimaryButton")
+        self.copy_user_btn = QPushButton(self.detail_card)
+        copy_btns.addWidget(self.copy_pw_btn)
+        copy_btns.addWidget(self.copy_user_btn)
+
+        crud_btns = QHBoxLayout()
+        self.edit_btn = QPushButton(self.detail_card)
+        self.trash_btn = QPushButton(self.detail_card)
+        self.restore_btn = QPushButton(self.detail_card)
+        self.delete_perm_btn = QPushButton(self.detail_card)
+        self.delete_perm_btn.setObjectName("DangerButton")
+        crud_btns.addWidget(self.edit_btn)
+        crud_btns.addWidget(self.trash_btn)
+        crud_btns.addWidget(self.restore_btn)
+        crud_btns.addWidget(self.delete_perm_btn)
+
+        detail_layout.addWidget(self.detail_header_lbl)
+        detail_layout.addWidget(self.detail_empty_lbl)
+        detail_layout.addWidget(self.detail_title_val)
+        detail_layout.addWidget(self.detail_cat_val)
+        detail_layout.addWidget(self.detail_user_val)
+        detail_layout.addWidget(self.detail_pw_field)
+        detail_layout.addWidget(self.detail_url_val)
+        detail_layout.addWidget(self.detail_notes_val)
+        detail_layout.addLayout(copy_btns)
+        detail_layout.addLayout(crud_btns)
+        detail_layout.addStretch()
+
+        splitter.addWidget(left_panel)
+        splitter.addWidget(self.table)
+        splitter.addWidget(self.detail_card)
+        splitter.setSizes([190, 470, 320])
+        root.addWidget(splitter, stretch=1)
+
+        # Shortcuts: Ctrl+F, Ctrl+N, Ctrl+C, Ctrl+Shift+C, Ctrl+L
+        self._sc_search = QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
+        self._sc_new = QShortcut(QKeySequence("Ctrl+N"), self, self._on_new_clicked)
+        self._sc_copy_pw = QShortcut(QKeySequence("Ctrl+C"), self, self._on_copy_password)
+        self._sc_copy_user = QShortcut(QKeySequence("Ctrl+Shift+C"), self, self._on_copy_username)
+        self._sc_lock = QShortcut(QKeySequence("Ctrl+L"), self, self.lock_requested.emit)
+
+        # Signals
+        self.search_edit.textChanged.connect(lambda _: self.refresh_entries())
+        self.sidebar_list.currentRowChanged.connect(self._on_filter_changed)
+        self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
+        self.table.itemDoubleClicked.connect(lambda _: self._on_edit_clicked())
+        self.new_btn.clicked.connect(self._on_new_clicked)
+        self.generator_btn.clicked.connect(self.open_generator_requested.emit)
+        self.audit_btn.clicked.connect(self.audit_requested.emit)
+        self.settings_btn.clicked.connect(self.open_settings_requested.emit)
+        self.lock_btn.clicked.connect(self.lock_requested.emit)
+        self.copy_pw_btn.clicked.connect(self._on_copy_password)
+        self.copy_user_btn.clicked.connect(self._on_copy_username)
+        self.edit_btn.clicked.connect(self._on_edit_clicked)
+        self.trash_btn.clicked.connect(self._on_soft_delete_clicked)
+        self.restore_btn.clicked.connect(self._on_restore_clicked)
+        self.delete_perm_btn.clicked.connect(self._on_delete_perm_clicked)
+        self.empty_trash_btn.clicked.connect(self._on_empty_trash_clicked)
+
+        self._translator.language_changed.connect(self.retranslate_ui)
+        self.retranslate_ui()
+        self._set_detail_visible(False)
+
+    def _populate_sidebar_items(self) -> None:
+        self.sidebar_list.clear()
+        for key in (
+            "all",
+            "favorites",
+            *(f"cat:{cat.value}" for cat in EntryCategory),
+            "trash",
+        ):
+            item = QListWidgetItem(self.sidebar_list)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+        self.sidebar_list.setCurrentRow(0)
+
+    def set_session(self, session: UnlockedSession | None) -> None:
+        """Bind an unlocked session or clear sensitive UI when locked."""
+        self._session = session
+        if session is None:
+            self.clear_sensitive_ui()
+            return
+        self.sidebar_list.setCurrentRow(0)
+        self.refresh_entries()
+
+    def focus_search(self) -> None:
+        """Focus and select search input via Ctrl+F."""
+        self.search_edit.setFocus()
+        self.search_edit.selectAll()
+
+    def retranslate_ui(self) -> None:
+        """Update all UI labels, headers, and sidebar items."""
+        t = self._translator.t
+        self.search_edit.setPlaceholderText(t("vault.search_placeholder"))
+        self.new_btn.setText(t("vault.new_btn"))
+        self.generator_btn.setText(t("vault.generator_btn"))
+        self.audit_btn.setText(t("vault.audit_btn"))
+        self.settings_btn.setText(t("vault.settings_btn"))
+        self.lock_btn.setText(t("vault.lock_btn"))
+        self.empty_trash_btn.setText(t("vault.empty_trash_btn"))
+        self.table.setHorizontalHeaderLabels(
+            [
+                t("vault.col_title"),
+                t("vault.col_category"),
+                t("vault.col_username"),
+                t("vault.col_url"),
+                t("vault.col_updated"),
+            ]
+        )
+        self.detail_header_lbl.setText(t("vault.detail_title"))
+        self.detail_empty_lbl.setText(t("vault.detail_empty"))
+        self.copy_pw_btn.setText(t("vault.copy_pw_btn"))
+        self.copy_user_btn.setText(t("vault.copy_user_btn"))
+        self.edit_btn.setText(t("vault.edit_btn"))
+        self.trash_btn.setText(t("vault.trash_btn"))
+        self.restore_btn.setText(t("vault.restore_btn"))
+        self.delete_perm_btn.setText(t("vault.delete_perm_btn"))
+
+        for row in range(self.sidebar_list.count()):
+            item = self.sidebar_list.item(row)
+            code = str(item.data(Qt.ItemDataRole.UserRole))
+            if code == "all":
+                item.setText(t("vault.all_items"))
+            elif code == "favorites":
+                item.setText(t("vault.favorites"))
+            elif code == "trash":
+                item.setText(t("vault.trash"))
+            elif code.startswith("cat:"):
+                cat_slug = code.split(":", 1)[1]
+                item.setText(t(f"vault.category.{cat_slug}"))
+
+        if self._session is not None:
+            self.refresh_entries()
+
+    def _current_filter(self) -> tuple[EntryCategory | None, bool, bool]:
+        item = self.sidebar_list.currentItem()
+        if item is None:
+            return None, False, False
+        code = str(item.data(Qt.ItemDataRole.UserRole))
+        if code == "favorites":
+            return None, True, False
+        if code == "trash":
+            return None, False, True
+        if code.startswith("cat:"):
+            return EntryCategory(code.split(":", 1)[1]), False, False
+        return None, False, False
+
+    def _on_filter_changed(self, _row: int) -> None:
+        _cat, _fav, only_trash = self._current_filter()
+        self.empty_trash_btn.setVisible(only_trash)
+        self.refresh_entries()
+
+    def refresh_entries(self) -> None:
+        """Query EntryService in-memory and repopulate the table safely."""
+        if self._session is None or self._session.is_locked:
+            return
+        category, fav_only, only_trash = self._current_filter()
+        self._summaries = self._entries.search_entries(
+            self._session,
+            self.search_edit.text(),
+            category=category,
+            favorites_only=fav_only,
+            only_trash=only_trash,
+        )
+        self.table.setRowCount(len(self._summaries))
+        for row_idx, summary in enumerate(self._summaries):
+            star = "★ " if summary.favorite else ""
+            cat_text = self._translator.t(f"vault.category.{summary.category.value}")
+            vals = (
+                f"{star}{summary.title}",
+                cat_text,
+                summary.username,
+                summary.url,
+                summary.updated_at,
+            )
+            for col_idx, val in enumerate(vals):
+                cell = QTableWidgetItem(val)
+                if col_idx == 0:
+                    cell.setData(Qt.ItemDataRole.UserRole, summary.entry_id)
+                self.table.setItem(row_idx, col_idx, cell)
+
+        if not self._summaries:
+            self._selected_entry_id = None
+            self._set_detail_visible(False)
+        else:
+            self.table.selectRow(0)
+
+    def _on_table_selection_changed(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows or self._session is None:
+            self._selected_entry_id = None
+            self._set_detail_visible(False)
+            return
+        row_idx = rows[0].row()
+        first_item = self.table.item(row_idx, 0)
+        if first_item is None:
+            return
+        entry_id = str(first_item.data(Qt.ItemDataRole.UserRole))
+        self._selected_entry_id = entry_id
+        entry = self._session.get_entry(entry_id)
+        if entry is None:
+            self._set_detail_visible(False)
+            return
+        self._populate_detail(entry)
+
+    def _set_detail_visible(self, visible: bool) -> None:
+        self.detail_empty_lbl.setVisible(not visible)
+        for widget in (
+            self.detail_title_val,
+            self.detail_cat_val,
+            self.detail_user_val,
+            self.detail_pw_field,
+            self.detail_url_val,
+            self.detail_notes_val,
+            self.copy_pw_btn,
+            self.copy_user_btn,
+            self.edit_btn,
+            self.trash_btn,
+            self.restore_btn,
+            self.delete_perm_btn,
+        ):
+            widget.setVisible(visible)
+
+    def _populate_detail(self, entry: VaultEntry) -> None:
+        self._set_detail_visible(True)
+        self.detail_title_val.setText(entry.title)
+        self.detail_cat_val.setText(self._translator.t(f"vault.category.{entry.category.value}"))
+        self.detail_user_val.setText(entry.username)
+        self.detail_pw_field.set_text(entry.password)
+        self.detail_url_val.setText(entry.url)
+        self.detail_notes_val.setPlainText(entry.notes)
+        in_trash = entry.deleted_at is not None
+        self.trash_btn.setVisible(not in_trash)
+        self.restore_btn.setVisible(in_trash)
+        self.delete_perm_btn.setVisible(in_trash)
+
+    def _selected_entry(self) -> VaultEntry | None:
+        if self._session is None or self._selected_entry_id is None:
+            return None
+        return self._session.get_entry(self._selected_entry_id)
+
+    def _on_new_clicked(self) -> None:
+        if self._session is not None:
+            self.open_entry_editor_requested.emit(None)
+
+    def _on_edit_clicked(self) -> None:
+        entry = self._selected_entry()
+        if entry is not None:
+            self.open_entry_editor_requested.emit(entry)
+
+    def _on_copy_password(self) -> None:
+        entry = self._selected_entry()
+        if entry is not None and entry.password:
+            self.copy_secret_requested.emit(entry.password)
+
+    def _on_copy_username(self) -> None:
+        entry = self._selected_entry()
+        if entry is not None and entry.username:
+            self.copy_secret_requested.emit(entry.username)
+
+    def _on_soft_delete_clicked(self) -> None:
+        entry = self._selected_entry()
+        if self._session is not None and entry is not None:
+            self._entries.soft_delete_entry(self._session, entry.entry_id)
+            self.refresh_entries()
+
+    def _on_restore_clicked(self) -> None:
+        entry = self._selected_entry()
+        if self._session is not None and entry is not None:
+            self._entries.restore_entry(self._session, entry.entry_id)
+            self.refresh_entries()
+
+    def _on_delete_perm_clicked(self) -> None:
+        entry = self._selected_entry()
+        if self._session is None or entry is None:
+            return
+        ans = QMessageBox.question(
+            self,
+            self._translator.t("vault.delete_perm_btn"),
+            self._translator.t("vault.confirm_delete_perm"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self._entries.delete_entry_permanently(self._session, entry.entry_id)
+            self.refresh_entries()
+
+    def _on_empty_trash_clicked(self) -> None:
+        if self._session is None:
+            return
+        ans = QMessageBox.question(
+            self,
+            self._translator.t("vault.empty_trash_btn"),
+            self._translator.t("vault.confirm_empty_trash"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self._entries.empty_trash(self._session)
+            self.refresh_entries()
+
+    def clear_sensitive_ui(self) -> None:
+        """Clear table rows, search bar, and secret detail widgets immediately on lock."""
+        self._summaries = []
+        self._selected_entry_id = None
+        self.search_edit.clear()
+        self.table.setRowCount(0)
+        self.detail_title_val.clear()
+        self.detail_cat_val.clear()
+        self.detail_user_val.clear()
+        self.detail_pw_field.clear_secret()
+        self.detail_url_val.clear()
+        self.detail_notes_val.clear()
+        self.copy_toast.reset()
+        self._set_detail_visible(False)
+
+    def show_dialog_safely(self, dialog: QDialog) -> int:
+        """Helper to execute modal dialogs cleanly."""
+        return dialog.exec()

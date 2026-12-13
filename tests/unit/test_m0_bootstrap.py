@@ -169,8 +169,8 @@ def test_application_layer_has_no_ui_or_sqlite_imports() -> None:
 
 
 def test_main_bootstrap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """main() initializes logging and returns 0 cleanly."""
+    """main(['--check']) initializes logging and returns 0 cleanly."""
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    exit_code = main([])
+    exit_code = main(["--check"])
     assert exit_code == 0
     assert (tmp_path / "SAP" / "logs" / "sap.log").is_file()
