@@ -1,0 +1,270 @@
+# SAP — Đặc Tả Kỹ Thuật & Bảo Mật (SPEC)
+
+* **Phiên bản tài liệu:** `1.0.0`
+* **Tên dự án:** SAP (`src/sap`)
+* **Mục tiêu phát hành:** MVP v1.0 (Windows 10/11-first, hỗ trợ đa nền tảng ở các pha sau qua Port/Adapter)
+* **Trạng thái:** Đã chốt thiết kế nền tảng (Spec Baseline)
+
+---
+
+## 1. Tổng Quan & Nguyên Tắc Cốt Lõi
+
+**SAP** là trình quản lý mật khẩu cục bộ (local-first, offline-first) hướng tới gọn nhẹ, tốc độ mở/tìm kiếm tức thì và bảo mật dựa trên kiến trúc mật mã chuẩn ngành thay vì che giấu giao diện hay mã nguồn.
+
+### Nguyên tắc thiết kế bất biến
+
+1. **Cryptography over Obscurity:** An toàn dữ liệu dựa vào `Argon2id` + `AEAD` (`AES-256-GCM` / `ChaCha20-Poly1305`) + Envelope Encryption (`DEK`/`KEK`).
+2. **Zero Knowledge at Rest:** File `.vault` trên đĩa không chứa bất kỳ thông tin nhận diện tài khoản nào ở dạng rõ (kể cả tiêu đề, phân loại, tag hay mốc thời gian chỉnh sửa).
+3. **Least Exposure in RAM & OS:** Giảm thiểu thời gian tồn tại của plaintext trong RAM, chủ động xóa khóa bằng `ctypes.memset`, chặn Windows Clipboard History (`Win + V`), không tạo file `.xlsx` thô trong `%TEMP%`.
+4. **Portable & Multi-Vault:** Mỗi Vault là một file `.vault` tự chứa (self-contained SQLite), dễ sao lưu, di chuyển và đồng bộ.
+
+---
+
+## 2. Threat Model (Mô Hình Mối Đe Dọa)
+
+### 2.1. Các kịch bản SAP bảo vệ (In-Scope)
+
+| Kịch bản tấn công | Cơ chế phòng vệ của SAP |
+| :--- | :--- |
+| **Kẻ tấn công đánh cắp file `.vault` từ ổ cứng / USB / Cloud** | Toàn bộ payload tài khoản mã hóa AEAD bằng DEK 256-bit; DEK được bọc bởi KEK từ `Argon2id` (64 MiB, `t=3`, `p=4`), chống brute-force GPU offline. |
+| **Phân tích cấu trúc DB hoặc phục hồi bản ghi đã xóa bằng hex editor** | Strict Blind Storage (chỉ lưu UUID, version, cipher_id, nonce, blob); bật `PRAGMA secure_delete=ON` ghi đè `0x00` các trang SQLite đã xóa. |
+| **Tráo đổi, chèn hoặc rollback bản ghi trong file `.vault`** | Mỗi key slot và entry blob đều gắn `AAD` chứa `vault_id`, `entry_id`/`slot_id`, `record_version`, `cipher_id`. Mọi sửa đổi trái phép làm hỏng AEAD tag. |
+| **Lộ mật khẩu qua Windows Clipboard History (`Win + V`) / Cloud Clipboard** | Gắn Win32 clipboard exclusion flags (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`) + Smart Auto-Clear 20s kèm kiểm tra SHA-256. |
+| **Quên khóa Vault khi rời máy / ngủ máy** | Auto-Lock theo thời gian rảnh (mặc định 5 phút), tự khóa khi Windows Lock (`Win + L`) / Sleep, phím tắt khẩn cấp `Ctrl + L`; xóa sạch DEK `bytearray` trong RAM. |
+| **Lộ dữ liệu từ tính năng Export Excel** | Cảnh báo đỏ bắt buộc, xác thực lại Master Password, sinh workbook trong RAM (`BytesIO`), mã hóa OOXML Agile AES-256 (`msoffcrypto-tool`), không chạm `%TEMP%`. |
+
+### 2.2. Giới hạn ngoài phạm vi (Out-of-Scope)
+
+* Máy tính đang bị nhiễm **keylogger, rootkit, RAT hoặc malware có quyền đọc tiến trình cùng user** ngay tại thời điểm Vault đang ở trạng thái **Unlocked**.
+* Tấn công brute-force nếu người dùng cố tình đặt Master Password yếu bất chấp cảnh báo/rào chắn của ứng dụng.
+* Giả mạo file nhị phân ứng dụng trên máy không có cơ chế kiểm soát toàn vẹn OS (khi chưa ký số Code Signing).
+
+---
+
+## 3. Đặc Tả Mật Mã (Cryptographic Specification)
+
+### 3.1. Kiến trúc Envelope Encryption (`DEK` / `KEK`)
+
+Khi khởi tạo một Vault mới:
+
+1. Sinh ngẫu nhiên **DEK** (Data Encryption Key) dài **32 bytes (256-bit)** bằng `secrets.token_bytes(32)`, giữ trong `bytearray(32)`.
+2. Sinh **Master Password KEK** (`KEK_pw`, 32 bytes) bằng `Argon2id(master_password, salt_pw)` để bọc một bản sao của `DEK` vào slot `password`.
+3. Sinh **Recovery Key** (xem mục 3.3), dẫn xuất **Recovery KEK** (`KEK_rec`, 32 bytes) bằng `Argon2id(recovery_key_normalized, salt_rec)` để bọc bản sao thứ hai của `DEK` vào slot `recovery`.
+4. Hủy (zero out) `KEK_pw`, `KEK_rec` ngay sau khi wrap/unwrap xong. Chỉ `DEK` (trong `bytearray`) được giữ trong session khi Vault đang mở khóa, và bị ghi đè `0x00` ngay khi Lock/Exit.
+
+### 3.2. Key Derivation Function (KDF)
+
+* **Thuật toán:** `Argon2id` (thư viện `argon2-cffi`, chuẩn RFC 9106).
+* **Tham số mặc định (Baseline v1.0):**
+  * `memory_cost`: `65536` KiB (**64 MiB**)
+  * `time_cost`: `3` iterations
+  * `parallelism`: `4` lanes
+  * `hash_len`: `32` bytes (256-bit)
+  * `salt`: `16` bytes ngẫu nhiên từ `secrets.token_bytes(16)` cho mỗi key slot (không tái sử dụng salt).
+* **Forward Compatibility:** Mỗi dòng trong bảng `key_slots` lưu kèm `kdf_id = "argon2id"` và `kdf_params` JSON (`{"memory_cost": 65536, "time_cost": 3, "parallelism": 4, "hash_len": 32}`). Hệ thống luôn đọc tham số từ DB khi mở khóa để không làm gãy Vault cũ nếu nâng mức khuyến nghị về sau.
+
+### 3.3. Định Dạng Recovery Key
+
+* **Bộ ký tự:** **Crockford Base32** gồm 32 ký tự: `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (bỏ các ký tự dễ nhầm lẫn `I`, `L`, `O`, `U`).
+* **Độ dài & Entropy:** **32 ký tự** chia thành 8 nhóm 4 ký tự:
+  `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`
+  * Sinh từ **20 bytes (160-bit)** CSPRNG (`secrets.token_bytes(20)`), mã hóa trực tiếp sang 32 ký tự Base32 ($32 \times 5 = 160\text{ bits}$, không modulo bias).
+* **Chuẩn hóa đầu vào khi người dùng nhập lại:**
+  * Loại bỏ khoảng trắng và dấu gạch nối `-`.
+  * Chuyển toàn bộ sang chữ in hoa (`upper()`).
+  * Ánh xạ dung sai: `O` -> `0`, `I` -> `1`, `L` -> `1`.
+  * Validate đúng 32 ký tự thuộc bảng Crockford Base32 trước khi đưa vào `Argon2id`.
+* **Quy trình khôi phục:** Mở khóa bằng Recovery Key chỉ nhằm mở DEK; ứng dụng **bắt buộc người dùng đặt Master Password mới** (và tùy chọn xoay vòng DEK / cấp Recovery Key mới) ngay sau khi xác thực Recovery Key thành công.
+
+### 3.4. Thuật Toán AEAD Whitelist (Crypto Agility)
+
+Chỉ cho phép 2 thuật toán AEAD chuẩn:
+
+| `cipher_id` | Thuật toán | Key Size | Nonce Size | Tag Size | Ghi chú |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `aes-256-gcm` | AES-256-GCM (Mặc định) | 256-bit | 96-bit (12 bytes) | 128-bit (16 bytes) | Tận dụng AES-NI trên CPU x64 |
+| `chacha20-poly1305` | ChaCha20-Poly1305 | 256-bit | 96-bit (12 bytes) | 128-bit (16 bytes) | Tối ưu cho CPU không có AES-NI |
+
+* **Nonce:** Luôn sinh mới **12 bytes** bằng `secrets.token_bytes(12)` cho **mỗi lần** mã hóa hoặc cập nhật bản ghi/key slot. Nghiêm cấm tái sử dụng nonce với cùng một khóa.
+* **Associated Authenticated Data (AAD) chuẩn hóa (UTF-8):**
+  * **Key Slot AAD:** `sap:v1:keyslot:<vault_id>:<slot_id>:<slot_type>:<cipher_id>`
+  * **Entry Blob AAD:** `sap:v1:entry:<vault_id>:<entry_id>:<record_version>:<cipher_id>`
+* **Hành vi chuyển đổi thuật toán & Xoay vòng khóa:**
+  * **Đổi `default_cipher_id` trong Settings:** Áp dụng **lazy migration** — bản ghi mới hoặc bản ghi được sửa sẽ dùng thuật toán mới, bản ghi cũ giữ nguyên `cipher_id` của riêng nó và vẫn đọc bình thường. Người dùng có nút **"Re-encrypt All"** (chạy trên background thread trong 1 SQLite transaction atomic) để chuyển đổi đồng loạt toàn bộ Vault khi muốn.
+  * **Đổi Master Password:** Mặc định chỉ re-wrap `DEK` trong slot `password` (nhanh, an toàn). Có tùy chọn nâng cao **"Rotate DEK (Xoay vòng khóa toàn Vault)"** khi người dùng nghi ngờ lộ thiết bị/key cũ — thao tác này sinh DEK mới, re-encrypt toàn bộ `entries`, re-wrap cả slot `password` & `recovery` trong cùng transaction atomic và xuất Recovery Key mới.
+
+---
+
+## 4. Đặc Tả Lưu Trữ SQLite Blind Storage (`.vault`)
+
+### 4.1. Cấu hình kết nối SQLite bắt buộc
+
+Mỗi khi mở file `.vault`, `sqlite_repo.py` phải thực thi ngay các `PRAGMA` sau:
+
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = FULL;
+PRAGMA secure_delete = ON;
+PRAGMA temp_store = MEMORY;
+```
+
+* **Tính tự chứa (Self-contained `.vault`):** Do `WAL` tạo file phụ `-wal` và `-shm`, ứng dụng bắt buộc gọi `PRAGMA wal_checkpoint(TRUNCATE);` khi Lock Vault, trước khi đóng kết nối, trước khi Export/Backup `.vault` (dùng `sqlite3.Connection.backup()` sang file đích rồi checkpoint).
+* **Migration an toàn:** Quản lý schema qua `PRAGMA user_version`. Trước khi chạy bất kỳ migration nào làm tăng `user_version`, hệ thống tự động tạo bản sao dự phòng `<tên_vault>.vault.bak` (giữ nguyên dữ liệu mã hóa).
+
+### 4.2. Schema DDL (`user_version = 1`)
+
+```sql
+CREATE TABLE IF NOT EXISTS vault_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    format_version INTEGER NOT NULL,
+    vault_id TEXT NOT NULL,
+    default_cipher_id TEXT NOT NULL CHECK (default_cipher_id IN ('aes-256-gcm', 'chacha20-poly1305')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS key_slots (
+    slot_id TEXT PRIMARY KEY,
+    slot_type TEXT NOT NULL CHECK (slot_type IN ('password', 'recovery', 'keyfile', 'quick_unlock')),
+    kdf_id TEXT NOT NULL CHECK (kdf_id IN ('argon2id')),
+    kdf_params TEXT NOT NULL,
+    salt BLOB NOT NULL,
+    cipher_id TEXT NOT NULL CHECK (cipher_id IN ('aes-256-gcm', 'chacha20-poly1305')),
+    nonce BLOB NOT NULL,
+    wrapped_dek BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entries (
+    entry_id TEXT PRIMARY KEY,
+    record_version INTEGER NOT NULL CHECK (record_version >= 1),
+    cipher_id TEXT NOT NULL CHECK (cipher_id IN ('aes-256-gcm', 'chacha20-poly1305')),
+    nonce BLOB NOT NULL,
+    encrypted_blob BLOB NOT NULL
+);
+```
+
+> [!IMPORTANT]
+> Bảng `entries` tuyệt đối không chứa cột plaintext cho `title`, `category`, `tags`, `username`, `url`, `notes`, `favorite`, `created_at`, `updated_at` hay `deleted_at`. Mọi trường này nằm trong JSON được mã hóa thành `encrypted_blob`.
+
+---
+
+## 5. Đặc Tả Chức Năng MVP v1.0
+
+### 5.1. Quản lý Multi-Vault & Cấu hình cục bộ
+
+* Cho phép **Tạo Vault mới**, **Mở file `.vault` bất kỳ**, **Chuyển đổi nhanh giữa các Vault gần đây**.
+* Đường dẫn gợi ý mặc định trên Windows: `%LOCALAPPDATA%\SAP\vaults\`.
+* File cấu hình ứng dụng không nhạy cảm (`settings.json` tại `%LOCALAPPDATA%\SAP\config\`) chỉ lưu: ngôn ngữ (`vi`/`en`), theme (`dark`/`light`), danh sách đường dẫn Vault mở gần đây, thời gian Auto-Lock và Auto-Clear Clipboard. **Không lưu bất kỳ mật khẩu hay khóa nào trong `settings.json`.**
+
+### 5.2. Schema Payload Tài Khoản (`VaultEntry` JSON v1)
+
+Payload UTF-8 JSON bên trong `encrypted_blob`:
+
+```json
+{
+  "schema_version": 1,
+  "title": "GitHub",
+  "category": "work",
+  "tags": ["dev", "git"],
+  "username": "user@example.com",
+  "password": "secret-value",
+  "url": "https://github.com",
+  "notes": "Recovery codes in safe",
+  "favorite": true,
+  "created_at": "2026-12-14T01:30:00Z",
+  "updated_at": "2026-12-14T01:30:00Z",
+  "password_updated_at": "2026-12-14T01:30:00Z",
+  "deleted_at": null
+}
+```
+
+* **`category` enum slugs (độc lập ngôn ngữ, UI tự dịch qua i18n):**
+  * `web` (Web)
+  * `banking` (Ngân hàng)
+  * `game` (Game)
+  * `work` (Công việc)
+  * `secure_note` (Ghi chú bảo mật)
+* **Soft-Delete (Thùng rác):**
+  * Khi xóa thông thường: gán `deleted_at` = timestamp UTC hiện tại và mã hóa lại blob.
+  * Khi xóa vĩnh viễn / "Empty Trash": chạy `DELETE FROM entries WHERE entry_id = ?` (với `PRAGMA secure_delete=ON` đang bật để xóa vật lý).
+
+### 5.3. Tìm Kiếm In-Memory
+
+* Sau khi Unlock thành công, toàn bộ `entries` được giải mã vào bộ nhớ phiên hiện tại.
+* Tìm kiếm real-time theo từ khóa trên các trường `title`, `username`, `url`, `tags`, `category` (không phân biệt hoa/thường, hỗ trợ chuẩn hóa dấu tiếng Việt tùy chọn).
+* Bộ lọc nhanh: Tất cả, Yêu thích (`favorite`), theo `category`, hoặc Thùng rác (`deleted_at != null`).
+
+### 5.4. Bộ Sinh Mật Khẩu & Chấm Điểm Độ Mạnh
+
+* **Password Generator (`secrets` CSPRNG):**
+  * **Chế độ ký tự ngẫu nhiên:** Độ dài `8–128` (mặc định `16`), tùy chọn tập chữ hoa `A-Z`, chữ thường `a-z`, số `0-9`, ký tự đặc biệt `!@#$%^&*-_=+?`, tùy chọn loại bỏ ký tự dễ nhầm (`0, O, I, l, 1`). Đảm bảo tối thiểu 1 ký tự từ mỗi tập đã bật và xáo trộn bằng thuật toán Fisher-Yates dùng `secrets.randbelow`.
+  * **Chế độ Passphrase (Diceware):** Chọn `4–10` từ (mặc định `5` từ) từ danh sách EFF Diceware tích hợp sẵn, tùy chọn ký tự phân cách (`-`, `_`, khoảng trắng) và viết hoa chữ đầu.
+* **Strength Analyzer (`zxcvbn`):**
+  * Trả về điểm `0–4`, ước lượng thời gian bẻ khóa offline (`10^4` guesses/sec cho kịch bản bẻ Argon2id), cảnh báo lỗi phổ biến (ngày sinh, phím liền kề `qwerty`, biến thể từ điển) và gợi ý cải thiện cụ thể đã được i18n hóa.
+* **Chính sách Master Password khi tạo mới / đổi mật khẩu:**
+  * Độ dài tối thiểu **12 ký tự**.
+  * `zxcvbn` score `< 2`: **Chặn không cho tạo** (hiển thị lý do & gợi ý).
+  * `zxcvbn` score `== 2`: Hiển thị cảnh báo vàng, yêu cầu người dùng tick xác nhận rủi ro mới cho phép tiếp tục.
+  * `zxcvbn` score `>= 3`: Khuyến nghị đạt chuẩn.
+
+### 5.5. Bảo Mật Clipboard & Auto-Lock & RAM Hygiene
+
+* **Windows Clipboard Protection (`win32_clipboard.py`):**
+  * Sử dụng `ctypes` Win32 API (`OpenClipboard`, `EmptyClipboard`, `SetClipboardData`, `CloseClipboard`).
+  * Thiết lập các format loại trừ:
+    * `ExcludeClipboardContentFromMonitorProcessing` (giá trị `DWORD(1)` hoặc global block non-null)
+    * `CanIncludeInClipboardHistory` = `DWORD(0)`
+    * `CanUploadToCloudClipboard` = `DWORD(0)`
+* **Smart Auto-Clear:**
+  * Thời gian mặc định: **20 giây** (cấu hình trong `10–60 giây`).
+  * Khi copy mật khẩu, lưu **`SHA-256` digest** của chuỗi vừa copy vào memory (không giữ bản sao plaintext trong timer).
+  * Khi hết thời gian đếm ngược (hoặc khi Lock Vault): đọc nội dung clipboard hiện tại, băm SHA-256 và so sánh bằng `hmac.compare_digest`. Chỉ gọi `EmptyClipboard()` nếu khớp để tránh xóa nhầm dữ liệu người dùng vừa copy sau đó.
+* **Auto-Lock & RAM Cleanup:**
+  * Idle timeout mặc định: **5 phút** (cấu hình `1–30 phút`).
+  * Tự động khóa ngay khi nhận sự kiện hệ thống Windows Session Lock (`WM_WTSSESSION_CHANGE` / `WTS_SESSION_LOCK`) hoặc Sleep (`WM_POWERBROADCAST` / `PBT_APMSUSPEND`).
+  * Phím tắt khóa khẩn cấp: **`Ctrl + L`**.
+  * Tùy chọn phụ: khóa khi minimize xuống System Tray.
+  * Khi khóa: xóa `QAbstractTableModel` / text trong widget, hủy tham chiếu danh sách entry giải mã, ghi đè `0x00` lên `bytearray` chứa `DEK` bằng `ctypes.memset`, chạy `PRAGMA wal_checkpoint(TRUNCATE)` và đóng kết nối DB.
+
+### 5.6. Backup & Export
+
+* **Export / Import Encrypted Vault (`.vault`):**
+  * Export: Dùng `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)` tạo bản sao nguyên vẹn, tự chứa của file `.vault` đang mã hóa.
+  * Import: Kiểm tra cấu trúc bảng `vault_meta`/`key_slots`/`entries` hợp lệ trước khi thêm vào danh sách Vault của người dùng.
+* **Export Excel (`.xlsx`) — Tính năng phụ có cảnh báo đỏ:**
+  * Hiển thị hộp thoại cảnh báo đỏ nêu rõ rủi ro xuất mật khẩu ra bảng tính.
+  * Bắt buộc **nhập lại Master Password** để xác thực.
+  * Cho phép nhập mật khẩu bảo vệ file `.xlsx` (mặc định gợi ý dùng mật khẩu mạnh riêng hoặc chính Master Password).
+  * Tạo workbook bằng `openpyxl` trực tiếp vào **`io.BytesIO()`**, mã hóa bằng **`msoffcrypto-tool`** (`OOXMLFile.encrypt`) sang file tạm `.tmp` trong **chính thư mục đích** rồi `os.replace` atomic (tuyệt đối không chạm `%TEMP%`).
+  * Tự động xóa các buffer `BytesIO` / password khỏi RAM sau khi ghi xong.
+
+### 5.7. Giao diện người dùng, Theme, i18n & Phím tắt
+
+* **Framework:** Thuần `PySide6-Essentials` (Qt6) + QSS Design Tokens (`dark.qss`, `light.qss`).
+* **Đa ngôn ngữ:** Chuyển đổi trực tiếp giữa **Tiếng Việt (`vi`)** và **Tiếng Anh (`en`)** qua `i18n.t("key")` không cần khởi động lại app.
+* **Bảo mật hiển thị:** Mọi ô mật khẩu mặc định hiển thị dạng che (`••••••`) kèm nút eye-toggle xem tạm.
+* **Phím tắt chuẩn:**
+  * `Ctrl + F`: Focus ô tìm kiếm
+  * `Ctrl + N`: Tạo tài khoản mới
+  * `Ctrl + C`: Copy mật khẩu của tài khoản đang chọn (kèm Smart Auto-Clear toast đếm ngược)
+  * `Ctrl + Shift + C`: Copy username
+  * `Ctrl + L`: Khóa Vault khẩn cấp
+
+---
+
+## 6. Lộ Trình Mở Rộng Sau MVP (Out of MVP v1.0 Scope)
+
+### Phase 2 — v1.1
+
+* **2FA cho Vault & Tài khoản:** Slot `keyfile` cho Vault unlock; tích hợp sinh mã **TOTP** (`RFC 6238`) 6 số cho từng tài khoản trong `VaultEntry` schema v2.
+* **Cloud Sync (Google Drive):** OAuth 2.0 scope `drive.file`, đồng bộ file `.vault` đã mã hóa kèm so sánh timestamp/SHA-256 và xoay vòng **5 bản backup gần nhất** (tránh ghi đè mất dữ liệu khi xung đột).
+* **Security Audit Dashboard:** Phát hiện mật khẩu yếu, mật khẩu dùng lại giữa nhiều tài khoản, mật khẩu quá hạn (ví dụ > 365 ngày theo `password_updated_at`).
+* **Đa nền tảng CI:** Xuất `.app`/`.dmg` (macOS) và `AppImage` (Linux) cùng adapter clipboard/session tương ứng.
+
+### Phase 3 — v2.0
+
+* **Quick Unlock bằng Windows Hello / DPAPI:** Lưu bản sao DEK trong slot `quick_unlock` được bảo vệ bởi Windows DPAPI / Windows Hello, chỉ mở nhanh trên máy đã xác thực.
+* **Webcam Face Quick Unlock (Optional Plugin):** Đóng gói tách rời dưới dạng optional module dùng `onnxruntime` + kiểm tra liveness (chớp mắt / xoay đầu), chỉ mở khóa slot `quick_unlock` (không thay thế Master Password hay Recovery Key).
