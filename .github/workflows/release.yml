@@ -1,0 +1,55 @@
+name: Release Matrix
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: SAP-win64-portable
+          - os: macos-latest
+            artifact_name: SAP-macos-portable
+          - os: ubuntu-latest
+            artifact_name: SAP-linux-portable
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - name: Run quality gates
+        run: |
+          uv run ruff check .
+          uv run mypy src tests
+          uv run pytest
+
+      - name: Build Windows portable bundle
+        if: matrix.os == 'windows-latest'
+        run: uv run python packaging/build.py
+
+      - name: Build POSIX bundle
+        if: matrix.os != 'windows-latest'
+        run: uv run pyinstaller --clean --noconfirm packaging/pyinstaller.spec
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/

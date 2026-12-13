@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QStackedWidget
 
 from sap.application import (
     AppSettings,
+    AuditService,
     AuthService,
     BackupService,
     ClipboardService,
@@ -20,6 +21,7 @@ from sap.core.models import VaultEntry
 from sap.infrastructure.resources import resource_path
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet
+from sap.presentation.views.audit_dialog import AuditDialog
 from sap.presentation.views.entry_dialog import EntryDialog
 from sap.presentation.views.generator_dialog import GeneratorDialog
 from sap.presentation.views.main_vault_view import MainVaultView
@@ -252,14 +254,9 @@ class MainWindow(QMainWindow):
     def _on_show_audit_placeholder(self) -> None:
         if self._session is None:
             return
-        QMessageBox.information(
-            self,
-            self._translator.t("audit.title"),
-            self._translator.t(
-                "audit.total",
-                count=len([e for e in self._session.list_entries() if e.deleted_at is None]),
-            ),
-        )
+        report = AuditService().audit_session(self._session)
+        dlg = AuditDialog(self._translator, report, parent=self)
+        self._track_and_exec_dialog(dlg)
 
     def lock_vault(self) -> None:
         """Close open modals, clear UI/clipboard, zero DEK, and return to UnlockView."""

@@ -9,7 +9,11 @@ import pytest
 
 from sap.application import ClipboardService
 from sap.core.exceptions import ClipboardError
-from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter, Win32ClipboardAdapter
+from sap.infrastructure.os_clipboard import (
+    InMemoryClipboardAdapter,
+    PosixClipboardAdapter,
+    Win32ClipboardAdapter,
+)
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 
 
@@ -110,3 +114,33 @@ def test_win32_session_monitor_lifecycle_and_callback() -> None:
         assert triggered == ["locked"]
     finally:
         monitor.stop()
+
+
+def test_posix_clipboard_adapter_uses_native_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PosixClipboardAdapter dispatches pbcopy/pbpaste or wl-copy/xclip cleanly."""
+    adapter = PosixClipboardAdapter()
+    monkeypatch.setattr(adapter, "_platform", "linux")
+    monkeypatch.setattr("shutil.which", lambda tool: f"/usr/bin/{tool}" if "wl-" in tool else None)
+
+    recorded: list[tuple[list[str], bytes | None]] = []
+
+    def _fake_run(
+        cmd: list[str],
+        *,
+        input: bytes | None = None,
+        capture_output: bool = False,
+        check: bool = False,
+    ) -> MagicMock:
+        _ = capture_output, check
+        recorded.append((cmd, input))
+        proc = MagicMock()
+        proc.stdout = b"RestoredSecret"
+        return proc
+
+    monkeypatch.setattr("subprocess.run", _fake_run)
+    adapter.set_secret_text("PosixSecret")
+    assert adapter.read_text() == "RestoredSecret"
+    adapter.clear()
+    assert recorded[0] == (["wl-copy"], b"PosixSecret")
+    assert recorded[1] == (["wl-paste", "-n"], None)
+    assert recorded[2] == (["wl-copy"], b"")

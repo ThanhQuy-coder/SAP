@@ -1,5 +1,6 @@
 """Application use-case service exports."""
 
+from sap.application.audit_service import AuditFinding, AuditService, SecurityAuditReport
 from sap.application.auth_service import AuthService, CreateVaultResult
 from sap.application.backup_service import BackupService
 from sap.application.clipboard_service import ClipboardService
@@ -12,16 +13,31 @@ from sap.application.settings_service import (
     default_settings_path,
     default_vaults_dir,
 )
+from sap.application.sync_service import (
+    MAX_ROTATED_VERSIONS,
+    SyncCheckResult,
+    SyncService,
+    SyncStatus,
+    compute_file_sha256,
+)
 
 __all__ = [
+    "MAX_ROTATED_VERSIONS",
     "AppSettings",
+    "AuditFinding",
+    "AuditService",
     "AuthService",
     "BackupService",
     "ClipboardService",
     "CreateVaultResult",
     "EntryService",
+    "SecurityAuditReport",
     "SettingsService",
+    "SyncCheckResult",
+    "SyncService",
+    "SyncStatus",
     "UnlockedSession",
+    "compute_file_sha256",
     "default_app_data_dir",
     "default_settings_path",
     "default_vaults_dir",

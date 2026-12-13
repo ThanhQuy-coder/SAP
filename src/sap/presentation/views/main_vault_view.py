@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import EntryService, UnlockedSession
+from sap.core.exceptions import CryptoError
 from sap.core.models import EntryCategory, EntrySummary, VaultEntry
+from sap.core.password import generate_totp
 from sap.presentation.components import CopyToast, PasswordField
 from sap.presentation.i18n import Translator
 
@@ -121,6 +123,18 @@ class MainVaultView(QWidget):
         self.detail_user_val = QLineEdit(self.detail_card)
         self.detail_user_val.setReadOnly(True)
         self.detail_pw_field = PasswordField(translator, read_only=True, parent=self.detail_card)
+        self.detail_totp_row = QHBoxLayout()
+        self.detail_totp_lbl = QLabel(self.detail_card)
+        self.detail_totp_val = QLabel(self.detail_card)
+        self.detail_totp_val.setStyleSheet("font-weight: 700; font-size: 15px;")
+        self.copy_totp_btn = QPushButton(self.detail_card)
+        self.detail_totp_row.addWidget(self.detail_totp_lbl)
+        self.detail_totp_row.addWidget(self.detail_totp_val, stretch=1)
+        self.detail_totp_row.addWidget(self.copy_totp_btn)
+        self.detail_totp_widget = QWidget(self.detail_card)
+        self.detail_totp_widget.setLayout(self.detail_totp_row)
+        self.detail_totp_widget.hide()
+
         self.detail_url_val = QLineEdit(self.detail_card)
         self.detail_url_val.setReadOnly(True)
         self.detail_notes_val = QPlainTextEdit(self.detail_card)
@@ -151,6 +165,7 @@ class MainVaultView(QWidget):
         detail_layout.addWidget(self.detail_cat_val)
         detail_layout.addWidget(self.detail_user_val)
         detail_layout.addWidget(self.detail_pw_field)
+        detail_layout.addWidget(self.detail_totp_widget)
         detail_layout.addWidget(self.detail_url_val)
         detail_layout.addWidget(self.detail_notes_val)
         detail_layout.addLayout(copy_btns)
@@ -182,6 +197,7 @@ class MainVaultView(QWidget):
         self.lock_btn.clicked.connect(self.lock_requested.emit)
         self.copy_pw_btn.clicked.connect(self._on_copy_password)
         self.copy_user_btn.clicked.connect(self._on_copy_username)
+        self.copy_totp_btn.clicked.connect(self._on_copy_totp)
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         self.trash_btn.clicked.connect(self._on_soft_delete_clicked)
         self.restore_btn.clicked.connect(self._on_restore_clicked)
@@ -241,6 +257,8 @@ class MainVaultView(QWidget):
         self.detail_empty_lbl.setText(t("vault.detail_empty"))
         self.copy_pw_btn.setText(t("vault.copy_pw_btn"))
         self.copy_user_btn.setText(t("vault.copy_user_btn"))
+        self.detail_totp_lbl.setText(t("vault.totp_label"))
+        self.copy_totp_btn.setText(t("vault.copy_totp_btn"))
         self.edit_btn.setText(t("vault.edit_btn"))
         self.trash_btn.setText(t("vault.trash_btn"))
         self.restore_btn.setText(t("vault.restore_btn"))
@@ -340,6 +358,7 @@ class MainVaultView(QWidget):
             self.detail_cat_val,
             self.detail_user_val,
             self.detail_pw_field,
+            self.detail_totp_widget,
             self.detail_url_val,
             self.detail_notes_val,
             self.copy_pw_btn,
@@ -359,6 +378,7 @@ class MainVaultView(QWidget):
         self.detail_pw_field.set_text(entry.password)
         self.detail_url_val.setText(entry.url)
         self.detail_notes_val.setPlainText(entry.notes)
+        self._refresh_totp_widget(entry)
         in_trash = entry.deleted_at is not None
         self.trash_btn.setVisible(not in_trash)
         self.restore_btn.setVisible(in_trash)
@@ -377,6 +397,29 @@ class MainVaultView(QWidget):
         entry = self._selected_entry()
         if entry is not None:
             self.open_entry_editor_requested.emit(entry)
+
+    def _refresh_totp_widget(self, entry: VaultEntry) -> None:
+        if not entry.totp_secret:
+            self.detail_totp_widget.hide()
+            self.detail_totp_val.clear()
+            return
+        try:
+            totp = generate_totp(entry.totp_secret)
+            self.detail_totp_val.setText(f"{totp.code} ({totp.remaining_seconds}s)")
+            self.detail_totp_widget.show()
+        except CryptoError:
+            self.detail_totp_widget.hide()
+            self.detail_totp_val.clear()
+
+    def _on_copy_totp(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not entry.totp_secret:
+            return
+        try:
+            totp = generate_totp(entry.totp_secret)
+            self.copy_secret_requested.emit(totp.code)
+        except CryptoError:
+            pass
 
     def _on_copy_password(self) -> None:
         entry = self._selected_entry()
@@ -437,6 +480,8 @@ class MainVaultView(QWidget):
         self.detail_cat_val.clear()
         self.detail_user_val.clear()
         self.detail_pw_field.clear_secret()
+        self.detail_totp_val.clear()
+        self.detail_totp_widget.hide()
         self.detail_url_val.clear()
         self.detail_notes_val.clear()
         self.copy_toast.reset()

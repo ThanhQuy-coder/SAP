@@ -18,6 +18,11 @@ from sap.core.crypto.envelope import (
     wrap_dek,
 )
 from sap.core.crypto.kdf import DEFAULT_KDF_PARAMS, SALT_LEN, derive_kek, generate_salt
+from sap.core.crypto.keyfile import (
+    KEYFILE_SIZE,
+    combine_password_and_keyfile,
+    generate_keyfile_bytes,
+)
 from sap.core.crypto.memory import SecretBuffer, zero_bytearray
 from sap.core.crypto.recovery import (
     CROCKFORD_ALPHABET,
@@ -32,6 +37,7 @@ from sap.core.crypto.recovery import (
 __all__ = [
     "CROCKFORD_ALPHABET",
     "DEFAULT_KDF_PARAMS",
+    "KEYFILE_SIZE",
     "KEY_SIZE",
     "NONCE_SIZE",
     "RECOVERY_CHAR_LENGTH",
@@ -41,6 +47,7 @@ __all__ = [
     "SecretBuffer",
     "build_entry_aad",
     "build_keyslot_aad",
+    "combine_password_and_keyfile",
     "decrypt_aead",
     "decrypt_entry",
     "derive_kek",
@@ -49,6 +56,7 @@ __all__ = [
     "encrypt_entry",
     "format_recovery_key",
     "generate_dek",
+    "generate_keyfile_bytes",
     "generate_nonce",
     "generate_recovery_key",
     "generate_salt",

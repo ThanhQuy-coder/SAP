@@ -22,7 +22,11 @@ from sap.core.models import EntryCategory
 from sap.core.password import generate_password, parse_wordlist
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.excel import MsOffCryptoExcelExporter
-from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter, Win32ClipboardAdapter
+from sap.infrastructure.os_clipboard import (
+    InMemoryClipboardAdapter,
+    PosixClipboardAdapter,
+    Win32ClipboardAdapter,
+)
 from sap.infrastructure.resources import resource_path
 from sap.infrastructure.security import (
     CtypesMemoryWiper,
@@ -37,11 +41,13 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
     """Wire all Clean Architecture dependencies and construct MainWindow."""
     repository = SqliteVaultRepository()
     wiper = CtypesMemoryWiper()
-    clipboard: ClipboardPort = (
-        Win32ClipboardAdapter()
-        if sys.platform == "win32" and not headless_clipboard
-        else InMemoryClipboardAdapter()
-    )
+    clipboard: ClipboardPort
+    if headless_clipboard:
+        clipboard = InMemoryClipboardAdapter()
+    elif sys.platform == "win32":
+        clipboard = Win32ClipboardAdapter()
+    else:
+        clipboard = PosixClipboardAdapter()
     session_monitor = Win32SessionMonitor()
     excel_exporter = MsOffCryptoExcelExporter()
 
