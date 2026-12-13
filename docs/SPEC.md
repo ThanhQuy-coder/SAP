@@ -183,12 +183,9 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 ```
 *(Trường `totp_secret` chỉ được serialize khi tài khoản có cấu hình 2FA ở v1.1+).*
 
-* **`category` enum slugs (độc lập ngôn ngữ, UI tự dịch qua i18n):**
-  * `web` (Web)
-  * `banking` (Ngân hàng)
-  * `game` (Game)
-  * `work` (Công việc)
-  * `secure_note` (Ghi chú bảo mật)
+* **`category` (hỗ trợ cả phân loại dựng sẵn lẫn phân loại tùy chỉnh `custom category`, đều mã hóa bên trong `encrypted_blob`):**
+  * **5 slug dựng sẵn (độc lập ngôn ngữ, UI tự dịch qua `i18n`):** `web` (*Web*), `banking` (*Ngân hàng*), `game` (*Game*), `work` (*Công việc*), `secure_note` (*Ghi chú bảo mật*).
+  * **Phân loại tùy chỉnh (`str`, tối đa 40 ký tự đề xuất trên UI):** Chuỗi nhãn do người dùng tự đặt (ví dụ `"Ví điện tử"`, `"Cloud Server"`), được chuẩn hóa khoảng trắng, chống trùng lặp không phân biệt hoa/thường theo phiên và tuyệt đối không lưu cột plaintext trong SQLite.
 * **Soft-Delete (Thùng rác):**
   * Khi xóa thông thường: gán `deleted_at` = timestamp UTC hiện tại và mã hóa lại blob.
   * Khi xóa vĩnh viễn / "Empty Trash": chạy `DELETE FROM entries WHERE entry_id = ?` (với `PRAGMA secure_delete=ON` đang bật để xóa vật lý).
@@ -268,5 +265,5 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 
 ### Phase 3 — v2.0
 
-* **Quick Unlock bằng Windows Hello / DPAPI:** Lưu bản sao DEK trong slot `quick_unlock` được bảo vệ bởi Windows DPAPI / Windows Hello, chỉ mở nhanh trên máy đã xác thực.
+* **Quick Unlock bằng Windows Hello / DPAPI + Re-auth 5 phút:** Lưu bản sao DEK trong slot `quick_unlock` được bảo vệ bởi Windows DPAPI, cho phép mở Vault nhanh để tra cứu danh mục; khi xem mật khẩu đã che hoặc sao chép secret (`Password` / `TOTP`), bắt buộc xác thực lại Master Password (kèm Keyfile nếu đang bật 2FA) ở lần thao tác đầu tiên, cấp cửa sổ hiệu lực **5 phút (`300s`)**, hết hạn tự động che lại trường mật khẩu và yêu cầu nhập lại Master Password.
 * **Webcam Face Quick Unlock (Optional Plugin):** Đóng gói tách rời dưới dạng optional module dùng `onnxruntime` + kiểm tra liveness (chớp mắt / xoay đầu), chỉ mở khóa slot `quick_unlock` (không thay thế Master Password hay Recovery Key).

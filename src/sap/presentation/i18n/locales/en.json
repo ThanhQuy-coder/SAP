@@ -105,6 +105,11 @@
     "totp_label": "2FA Code (TOTP):",
     "toast_copied": "Copied securely (hidden from Win+V). Auto-clearing in {seconds}s.",
     "toast_cleared": "Clipboard auto-cleared.",
+    "add_category_tooltip": "Add a new custom category...",
+    "add_category_title": "Add Custom Category",
+    "add_category_prompt": "Enter custom category name (e.g. Crypto Wallet, Cloud, Social):",
+    "custom_category_invalid": "Invalid category name (must be 1–40 characters).",
+    "quick_reauth_hint": "Quick Unlock session: Master Password prompt every 5 minutes to reveal or copy secrets.",
     "category": {
       "web": "Web",
       "banking": "Banking",
@@ -210,6 +215,14 @@
     "excel_warning_body": "Exporting passwords to an Excel (.xlsx) file increases exposure risk if the file is misplaced or opened on an untrusted device. SAP builds and AES-256 encrypts the workbook in RAM with zero %TEMP% files. Continue?",
     "reauth_prompt": "Re-enter Master Password to confirm:",
     "export_pw_prompt": "Set protection password for the .xlsx file:"
+  },
+  "sensitive_auth": {
+    "title": "Verify Master Password",
+    "prompt_banner": "You unlocked with Quick Unlock. Please enter your Master Password to reveal or copy secrets (valid for 5 minutes).",
+    "password_label": "Master Password:",
+    "keyfile_label": "Keyfile (2FA):",
+    "verify_btn": "Verify",
+    "keyfile_required": "Keyfile 2FA is active on this vault. Please choose your keyfile."
   },
   "audit": {
     "title": "Password Health Audit (Security Dashboard)",

@@ -74,7 +74,7 @@ SAP/
 │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
 │       │   ├── models/
 │       │   │   ├── vault.py              # VaultMeta, KeySlot, CipherAlgorithm, KdfParams
-│       │   │   └── entry.py              # VaultEntry, EntryCategory, EntrySummary
+│       │   │   └── entry.py              # VaultEntry, EntryCategory | str, normalize_category, EntrySummary
 │       │   ├── crypto/
 │       │   │   ├── kdf.py                # Argon2id KDF wrapper
 │       │   │   ├── ciphers.py            # AES-256-GCM, ChaCha20-Poly1305 AEAD registry
@@ -96,8 +96,8 @@ SAP/
 │       │       ├── cloud.py              # CloudSyncPort (v1.1)
 │       │       └── biometrics.py         # QuickUnlockPort, FaceQuickUnlockPort (v2.0)
 │       ├── application/
-│       │   ├── session_state.py          # Giữ DEK bytearray(32) & unlocked entries cache
-│       │   ├── auth_service.py           # Create, Unlock, 2FA, Quick Unlock, Rotate DEK, Lock
+│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & TTL re-auth 300s
+│       │   ├── auth_service.py           # Create, Unlock, 2FA, Quick Unlock, Sensitive Re-auth, Lock
 │       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
 │       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
 │       │   ├── backup_service.py         # Export/Import .vault & Protected Excel orchestration
@@ -135,27 +135,30 @@ SAP/
 │       │   │       └── en.json
 │       │   ├── themes/
 │       │   │   ├── tokens.py
+│       │   │   ├── icons.py              # SVG QIcon helper tương thích dark/light
 │       │   │   ├── dark.qss
 │       │   │   └── light.qss
 │       │   ├── workers/
 │       │   │   └── background.py         # QRunnable + WorkerSignals cho KDF/Export/Re-encrypt
 │       │   ├── components/
-│       │   │   ├── password_field.py     # Masked input + eye toggle
+│       │   │   ├── flow_layout.py        # Responsive wrapping FlowLayout cho toolbar & actions
+│       │   │   ├── password_field.py     # Masked input + eye toggle + before-reveal guard
 │       │   │   ├── strength_meter.py     # Thanh đo độ mạnh zxcvbn + gợi ý i18n
 │       │   │   └── copy_toast.py         # Toast đếm ngược Smart Auto-Clear
 │       │   └── views/
+│       │       ├── category_helpers.py   # Chuẩn hóa & hộp thoại tạo phân loại tùy chỉnh
 │       │       ├── main_window.py
 │       │       ├── unlock_view.py
 │       │       ├── create_vault_dialog.py
 │       │       ├── recovery_dialog.py
+│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password sau Quick Unlock (5m)
 │       │       ├── main_vault_view.py
 │       │       ├── entry_dialog.py
 │       │       ├── generator_dialog.py
 │       │       ├── audit_dialog.py
 │       │       └── settings_dialog.py
 │       └── assets/
-│           ├── icons/
-│           │   └── sap_shield.svg
+│           ├── icons/                    # Bộ SVG icons (sap_shield, eye, lock, copy, plus, ...)
 │           └── wordlists/
 │               └── diceware_en.txt
 ├── tests/
@@ -253,6 +256,21 @@ flowchart LR
     Atomic --> Clean["7. Close & zero buffer BytesIO + xoa password"]
 ```
 
+### 3.5. Luồng Xác Thực Nhạy Cảm Sau Quick Unlock (5-Minute Re-auth Gate)
+
+```mermaid
+flowchart TD
+    QUnlock["Mo khoa nhanh thanh cong (unlocked_via_quick_unlock = true)"] --> Browse["Xem danh sach tieu de, phan loai, tim kiem, username binh thuong"]
+    Browse --> Action["Nguoi dung bam Hien mat khau / Copy Mat khau / Copy TOTP"]
+    Action --> Check{"Cua so xac thuc 300s\ncon hieu luc?"}
+    Check -- "Het han hoac lan dau" --> Prompt["Mo SensitiveAuthDialog -> chay Argon2id tren QThreadPool"]
+    Prompt --> Verify{"Master Password\n(+ Keyfile neu co) dung?"}
+    Verify -- "Sai hoac Huy" --> Block["Giu che & chan sao chep Clipboard"]
+    Verify -- "Dung" --> Grant["Ghi moc monotonic (hieu luc 5 phut) + bat Timer 300s -> thuc thi tac vu"]
+    Check -- "Con hieu luc (< 300s)" --> GrantDirect["Thuc thi xem / sao chep ngay khong hoi lai"]
+    Grant --> Expire["Het 5 phut -> Timer tu che lai truong mat khau & reset cua so"]
+```
+
 ---
 
 ## 4. Mô Hình Luồng (Threading & Concurrency)
@@ -261,7 +279,7 @@ flowchart LR
 
 * **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
-  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel).
+  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 5 phút).
   * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault.
   * Sinh và mã hóa `.xlsx` trong RAM.
   * Backup/Import file `.vault` lớn.

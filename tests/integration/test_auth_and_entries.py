@@ -15,6 +15,7 @@ from sap.application import (
 from sap.core.exceptions import InvalidCredentialsError, StorageError
 from sap.core.models import CipherAlgorithm, EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
+from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.security import CtypesMemoryWiper
 
 
@@ -181,3 +182,81 @@ def test_settings_service_bounds_and_atomic_persistence(tmp_path: Path) -> None:
 
     settings_path.write_text("{corrupt", encoding="utf-8")
     assert svc.load().language == "vi"
+
+
+def test_custom_categories_persist_filter_search_and_export(tmp_path: Path) -> None:
+    """Custom categories persist encrypted inside .vault, filter cleanly, and export."""
+    vault_path = tmp_path / "custom_cats.vault"
+    repo = SqliteVaultRepository()
+    wiper = CtypesMemoryWiper()
+    auth = AuthService(repo, wiper=wiper)
+    entries_svc = EntryService(repo)
+    exporter = MsOffCryptoExcelExporter()
+
+    master_pw = "Custom-Category-Master-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    session = created.session
+
+    e_wallet = entries_svc.create_entry(
+        session,
+        title="MetaMask Main",
+        category="  Ví   điện tử  ",
+        username="0xABC",
+        password="WalletSecret#Password2026",
+    )
+    e_cloud = entries_svc.create_entry(
+        session,
+        title="AWS Production",
+        category="Cloud Server",
+        username="ops@corp.vn",
+        password="CloudSecret#Password2026",
+    )
+
+    assert e_wallet.category == "Ví điện tử"
+    cats = entries_svc.list_categories(session)
+    assert list(EntryCategory) == cats[: len(EntryCategory)]
+    assert cats[len(EntryCategory) :] == ["Cloud Server", "Ví điện tử"]
+
+    # Exact & case-insensitive custom category filtering
+    assert [s.entry_id for s in entries_svc.search_entries(session, "", category="Ví điện tử")] == [
+        e_wallet.entry_id
+    ]
+    assert [s.entry_id for s in entries_svc.search_entries(session, "", category="ví điện tử")] == [
+        e_wallet.entry_id
+    ]
+    # Accent-insensitive query matches custom category text
+    assert [s.entry_id for s in entries_svc.search_entries(session, "vi dien tu")] == [
+        e_wallet.entry_id
+    ]
+
+    # Updating entry to another custom category updates index
+    entries_svc.update_entry(
+        session,
+        e_cloud.entry_id,
+        title="AWS Production",
+        category="Hạ tầng Cloud",
+        tags=[],
+        username="ops@corp.vn",
+        password="CloudSecret#Password2026",
+        url="",
+        notes="",
+        favorite=False,
+    )
+    assert "Hạ tầng Cloud" in entries_svc.list_categories(session)
+
+    # Excel export handles custom categories without Enum assumptions
+    xlsx_path = tmp_path / "custom_cats.xlsx"
+    exporter.export_encrypted(session.list_entries(), xlsx_path, "ExportPass#123")
+    assert xlsx_path.is_file()
+
+    auth.lock(session)
+
+    # Custom categories remain intact after lock & unlock
+    reopened = auth.unlock_with_password(vault_path, master_pw)
+    try:
+        loaded = entries_svc.get_entry(reopened, e_wallet.entry_id)
+        assert loaded.category == "Ví điện tử"
+        assert "Ví điện tử" in entries_svc.list_categories(reopened)
+        assert "Hạ tầng Cloud" in entries_svc.list_categories(reopened)
+    finally:
+        auth.lock(reopened)

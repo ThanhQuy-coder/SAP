@@ -10,7 +10,14 @@ from sap.application.session_state import UnlockedSession
 from sap.core.crypto import encrypt_entry
 from sap.core.exceptions import StorageError
 from sap.core.interfaces import VaultRepository
-from sap.core.models import EntryCategory, EntrySummary, VaultEntry, utc_now_iso
+from sap.core.models import (
+    EntryCategory,
+    EntrySummary,
+    VaultEntry,
+    category_slug,
+    normalize_category,
+    utc_now_iso,
+)
 
 
 def normalize_search_text(text: str) -> str:
@@ -32,7 +39,7 @@ class EntryService:
         session: UnlockedSession,
         *,
         title: str,
-        category: EntryCategory = EntryCategory.WEB,
+        category: EntryCategory | str = EntryCategory.WEB,
         tags: Sequence[str] = (),
         username: str = "",
         password: str = "",
@@ -47,10 +54,11 @@ class EntryService:
         clean_title = title.strip()
         if not clean_title:
             raise ValueError("Entry title cannot be empty")
+        resolved_category = session.register_custom_category(category)
         entry = VaultEntry(
             entry_id=str(uuid.uuid4()),
             title=clean_title,
-            category=category,
+            category=resolved_category,
             tags=[t.strip() for t in tags if t.strip()],
             username=username,
             password=password,
@@ -76,7 +84,7 @@ class EntryService:
         entry_id: str,
         *,
         title: str,
-        category: EntryCategory,
+        category: EntryCategory | str,
         tags: Sequence[str],
         username: str,
         password: str,
@@ -96,10 +104,11 @@ class EntryService:
 
         now = utc_now_iso()
         pw_updated_at = now if password != existing.password else existing.password_updated_at
+        resolved_category = session.register_custom_category(category)
         updated = VaultEntry(
             entry_id=existing.entry_id,
             title=clean_title,
-            category=category,
+            category=resolved_category,
             tags=[t.strip() for t in tags if t.strip()],
             username=username,
             password=password,
@@ -209,17 +218,31 @@ class EntryService:
             raise StorageError(f"Entry {entry_id} not found")
         return entry
 
+    def list_categories(self, session: UnlockedSession) -> list[EntryCategory | str]:
+        """Return built-in categories followed by sorted deduplicated custom categories."""
+        session.require_dek()
+        custom_by_fold: dict[str, str] = {}
+        for custom in session.list_custom_categories():
+            custom_by_fold.setdefault(custom.casefold(), custom)
+        for entry in session.list_entries():
+            cat = normalize_category(entry.category)
+            if not isinstance(cat, EntryCategory):
+                custom_by_fold.setdefault(cat.casefold(), cat)
+        sorted_custom = sorted(custom_by_fold.values(), key=str.casefold)
+        return [*EntryCategory, *sorted_custom]
+
     def search_entries(
         self,
         session: UnlockedSession,
         query: str = "",
         *,
-        category: EntryCategory | None = None,
+        category: EntryCategory | str | None = None,
         favorites_only: bool = False,
         only_trash: bool = False,
     ) -> list[EntrySummary]:
         """Search and filter unlocked entries in memory without exposing secrets in results."""
         norm_query = normalize_search_text(query)
+        target_category = None if category is None else normalize_category(category)
         results: list[EntrySummary] = []
 
         for entry in session.list_entries():
@@ -228,8 +251,10 @@ class EntryService:
                 continue
             if not only_trash and is_trashed:
                 continue
-            if category is not None and entry.category is not category:
-                continue
+            if target_category is not None:
+                entry_cat = normalize_category(entry.category)
+                if category_slug(entry_cat).casefold() != category_slug(target_category).casefold():
+                    continue
             if favorites_only and not entry.favorite:
                 continue
 
@@ -239,7 +264,7 @@ class EntryService:
                         entry.title,
                         entry.username,
                         entry.url,
-                        entry.category.value,
+                        category_slug(entry.category),
                         " ".join(entry.tags),
                     ]
                 )

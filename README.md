@@ -44,7 +44,7 @@
 
 ### 1. Trải nghiệm quản lý mật khẩu hàng ngày
 * **Quản lý nhiều Vault độc lập (Multi-Vault):** Dễ dàng tạo, mở hoặc chuyển đổi giữa các kho mật khẩu riêng (ví dụ: *Cá nhân*, *Công việc*) dưới dạng tệp `.vault` gọn nhẹ, dễ sao chép mang theo.
-* **Tìm kiếm tức thì & hỗ trợ tiếng Việt không dấu:** Gõ `ngan hang` vẫn tìm thấy ngay `Ngân hàng ACB`, lọc nhanh theo phân loại (*Web, Ngân hàng, Game, Công việc, Ghi chú bảo mật*), mục yêu thích hoặc Thùng rác.
+* **Tìm kiếm tức thì & Phân loại tùy chỉnh (Custom Categories):** Gõ `ngan hang` vẫn tìm thấy ngay `Ngân hàng ACB`; bên cạnh 5 phân loại dựng sẵn (*Web, Ngân hàng, Game, Công việc, Ghi chú bảo mật*), bạn có thể tự thêm không giới hạn **phân loại tùy chỉnh** riêng (ví dụ: *Ví điện tử*, *Cloud Server*, *Mạng xã hội*) được mã hóa hoàn toàn trong `.vault`.
 * **Bộ sinh mật khẩu & đánh giá độ mạnh thông minh:** Tạo mật khẩu ngẫu nhiên mạnh hoặc cụm từ **Passphrase** dễ nhớ (`4–10` từ), đi kèm phân tích độ mạnh `zxcvbn` cảnh báo ngày sinh, phím liền kề (`qwerty`) và gợi ý cải thiện rõ ràng.
 * **Tích hợp sẵn mã xác thực 2FA (TOTP):** Lưu secret 2FA cho từng tài khoản và hiển thị mã OTP 6 số kèm thời gian đếm ngược ngay trong khung chi tiết.
 * **Kiểm tra sức khỏe mật khẩu (Security Audit):** Quét toàn bộ Vault để phát hiện mật khẩu yếu, mật khẩu dùng chung giữa nhiều dịch vụ hoặc đã quá `365` ngày chưa đổi.
@@ -55,7 +55,7 @@
 * **Envelope Encryption (`DEK` / `KEK`) & Recovery Key:** Toàn bộ Vault được mã hóa bởi khóa dữ liệu `DEK 256-bit` giữ trong `bytearray` và bị ghi đè `0x00` qua `ctypes.memset` ngay khi khóa. Lớp mở khóa hàng ngày dùng `Argon2id` (`64 MiB`, `time_cost=3`, `parallelism=4`), đi kèm **Recovery Key** 32 ký tự Crockford Base32 để khôi phục khi quên mật khẩu.
 * **AEAD Crypto Agility:** Chỉ cho phép **`AES-256-GCM`** (mặc định) và **`ChaCha20-Poly1305`**, mỗi bản ghi sinh `nonce` 12-byte ngẫu nhiên riêng (`secrets`) và gắn `AAD` chống tráo/rollback dòng dữ liệu. Hỗ trợ chuyển thuật toán theo kiểu lazy hoặc bấm **Re-encrypt All** và **Rotate DEK**.
 * **SQLite Blind Storage:** Mọi thông tin nhạy cảm (`title`, `category`, `tags`, `username`, `password`, `url`, `notes`, timestamps, `deleted_at`, `totp_secret`) nằm trong `encrypted_blob`; bật `PRAGMA secure_delete=ON` (ghi đè `0x00` khi xóa vĩnh viễn) và `WAL` checkpoint.
-* **Bảo mật Clipboard & Tự động khóa:** Chặn lưu lịch sử `Win + V` và Cloud Clipboard trên Windows (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), **Smart Auto-Clear** chỉ xóa clipboard sau `20s` nếu `SHA-256` vẫn khớp, tự khóa khi rảnh (`5` phút) hoặc khi Windows Lock/Sleep.
+* **Bảo mật Clipboard, Tự động khóa & Re-auth 5 phút sau Quick Unlock:** Chặn lưu lịch sử `Win + V` và Cloud Clipboard trên Windows (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), **Smart Auto-Clear** chỉ xóa clipboard sau `20s` nếu `SHA-256` vẫn khớp, tự khóa khi rảnh (`5` phút) hoặc khi Windows Lock/Sleep. Riêng khi đăng nhập bằng **Mở khóa nhanh (Quick Unlock DPAPI)**, thao tác **xem hoặc sao chép mật khẩu / TOTP** bắt buộc xác thực Master Password lần đầu và tự động khóa lại lớp xem/copy sau mỗi **5 phút**.
 * **Sao lưu linh hoạt & Export Excel không tệp tạm:** Hỗ trợ Export/Import `.vault` mã hóa, tính năng phụ Export Excel `.xlsx` (cảnh báo đỏ, xác thực lại Master Password, dựng file trong `io.BytesIO()` và mã hóa OOXML Agile AES-256 bằng `msoffcrypto-tool` không chạm `%TEMP%`), đồng bộ Google Drive (`drive.file`, xoay vòng 5 phiên bản) và mở rộng **Keyfile 2FA** / **Windows DPAPI Quick Unlock** (kèm plugin tùy chọn Face Liveness tách rời khỏi bundle chính).
 
 ---
@@ -111,7 +111,8 @@ Khi mới dùng lần đầu và chưa có tệp `.vault`:
 2. Tại mục **`Vault gần đây:`**, chọn tên tệp `.vault` bạn hay dùng (hoặc bấm **`Chọn tệp...`** để trỏ tới tệp `.vault` ở thư mục khác / trên USB).
 3. Nhập **Master Password**. Bạn có thể bấm biểu tượng **con mắt (👁)** bên cạnh ô mật khẩu để hiện chữ kiểm tra xem mình có gõ nhầm phím hay quên tắt `Caps Lock` / bộ gõ tiếng Việt (`Unikey`) hay không.
 4. Nhấn nút **`Mở khóa Vault`** (hoặc bấm phím `Enter`).
-5. *(Tùy chọn mở nhanh trên máy cá nhân)*: Nếu bạn đã bật **Quick Unlock (Windows DPAPI)** trong phần Cài đặt trên chính máy Windows này, nút **`Mở khóa nhanh (Windows DPAPI)`** sẽ hiện lên cho phép mở khóa một chạm mà không cần gõ lại Master Password dài mỗi lần.
+5. *(Tùy chọn mở nhanh trên máy cá nhân)*: Nếu bạn đã bật **Quick Unlock (Windows DPAPI)** trong phần Cài đặt trên chính máy Windows này, nút **`Mở khóa nhanh (Windows DPAPI)`** sẽ hiện lên cho phép mở Vault một chạm mà không cần gõ mật khẩu chính ngay lúc mở ứng dụng.
+   * **Cơ chế bảo vệ 2 lớp sau khi Mở khóa nhanh (5 phút):** Khi vào Vault bằng nút mở nhanh, bạn vẫn xem tên dịch vụ, phân loại, tìm kiếm bình thường; nhưng ở **lần đầu bấm con mắt xem mật khẩu hoặc sao chép mật khẩu / TOTP**, ứng dụng sẽ yêu cầu nhập **Master Password** một lần để xác minh. Sau khi nhập đúng, bạn có thể xem và copy thoải mái trong **5 phút** — hết 5 phút, mật khẩu đang mở tự động che lại (`••••••`) và lần xem/copy tiếp theo sẽ hỏi lại Master Password.
 
 ---
 
@@ -123,7 +124,7 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 1. Nhấn nút **`+ Thêm mới (Ctrl+N)`** trên thanh công cụ (hoặc nhấn phím `Ctrl + N`).
 2. Điền thông tin tài khoản:
    * **Tiêu đề \*:** Tên dịch vụ để bạn dễ tìm (bắt buộc, ví dụ: *Vietcombank*, *Gmail cá nhân*, *Tài khoản công ty*).
-   * **Phân loại:** Chọn nhóm phù hợp (`Web`, `Ngân hàng`, `Game`, `Công việc`, `Ghi chú bảo mật`).
+   * **Phân loại (hỗ trợ tạo loại tùy chỉnh):** Chọn 1 trong 5 nhóm dựng sẵn (`Web`, `Ngân hàng`, `Game`, `Công việc`, `Ghi chú bảo mật`) **hoặc** bấm nút dấu **`+`** ngay bên cạnh ô **Phân loại** (hoặc dấu **`+`** ở đầu danh sách **Phân loại** bên trái màn hình chính) để tạo phân loại mới theo nhu cầu riêng như *Ví điện tử*, *Cloud Server*, *Mạng xã hội*... (`1–40` ký tự). Mọi phân loại tùy chỉnh đều được mã hóa an toàn bên trong tệp `.vault`.
    * **Tags:** Nhập từ khóa phụ cách nhau bằng dấu phẩy (ví dụ: `ngan hang, quan trong`).
    * **Tên đăng nhập / Email** & **Mật khẩu:** Nếu muốn tạo mật khẩu mạnh tự động, bấm **`Tạo ngẫu nhiên...`** ngay cạnh ô mật khẩu.
    * **Địa chỉ URL** & **TOTP Secret *(tùy chọn)*:** Nếu tài khoản có bật bảo mật 2 lớp (2FA Authenticator), bạn có thể dán mã bí mật `Base32` vào ô **TOTP Secret** để SAP hiển thị luôn mã 6 số mỗi khi cần đăng nhập.
@@ -140,6 +141,7 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 2. Mật khẩu luôn mặc định bị che dạng dấu chấm (`••••••`) để tránh người đứng cạnh nhìn trộm. Khi cần đối chiếu trực tiếp bằng mắt, nhấn biểu tượng **con mắt (👁)**. Nếu tài khoản có cài 2FA, mục **Mã 2FA (TOTP)** sẽ hiện sẵn mã 6 số kèm số giây còn hiệu lực (`Copy TOTP`).
 3. Để đăng nhập vào web/ứng dụng khác, hãy nhấn **`Copy Mật khẩu (Ctrl+C)`** hoặc **`Copy Username (Ctrl+Shift+C)`**.
 4. **Bảo vệ tự động sau khi Copy:**
+   * Ngay khi bấm xem hoặc copy mật khẩu khi dùng **Mở khóa nhanh (Quick Unlock)**, hộp thoại **Xác thực Master Password** sẽ hiện ở lần đầu tiên và mỗi **5 phút** để bảo vệ bí mật tài khoản nếu có người khác ngồi vào máy của bạn.
    * Ngay khi copy mật khẩu, thanh màu xanh lá phía trên sẽ hiện bộ đếm ngược **20 giây** (có thể đổi từ `10–60` giây trong Cài đặt). Hết thời gian, SAP **tự động xóa mật khẩu khỏi Clipboard** *(chỉ xóa khi Clipboard vẫn đang giữ đúng mật khẩu đó — nếu bạn đã copy văn bản khác, SAP sẽ không xóa nhầm)*.
    * Trên Windows 10/11, dữ liệu copy từ SAP được đánh dấu **không lưu vào Lịch sử Clipboard (`Win + V`)** và không đồng bộ lên Cloud.
 

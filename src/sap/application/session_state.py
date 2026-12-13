@@ -1,17 +1,22 @@
-"""Unlocked vault session state managing DEK lifetime and in-memory entry cache."""
+"""Unlocked vault session state managing DEK lifetime, quick-unlock reauth, and cache."""
 
 from __future__ import annotations
 
+import math
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from sap.core.crypto import zero_bytearray
 from sap.core.exceptions import CryptoError
 from sap.core.interfaces import MemoryWiperPort
-from sap.core.models import VaultEntry, VaultMeta
+from sap.core.models import EntryCategory, VaultEntry, VaultMeta, normalize_category
+
+DEFAULT_SENSITIVE_REAUTH_SECONDS = 300
 
 
 class UnlockedSession:
-    """Holds the active session's DEK bytearray and decrypted vault entries."""
+    """Holds the active session's DEK bytearray, custom categories, and decrypted entries."""
 
     def __init__(
         self,
@@ -22,6 +27,9 @@ class UnlockedSession:
         entries: dict[str, VaultEntry],
         wiper: MemoryWiperPort | None = None,
         requires_password_reset: bool = False,
+        unlocked_via_quick_unlock: bool = False,
+        sensitive_reauth_ttl_seconds: int = DEFAULT_SENSITIVE_REAUTH_SECONDS,
+        time_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self.vault_path = vault_path.resolve()
         self.meta = meta
@@ -29,7 +37,15 @@ class UnlockedSession:
         self._entries = entries
         self._wiper = wiper
         self.requires_password_reset = requires_password_reset
+        self._unlocked_via_quick_unlock = unlocked_via_quick_unlock
+        self._sensitive_reauth_ttl_seconds = max(1, sensitive_reauth_ttl_seconds)
+        self._time_fn = time_fn
+        self._sensitive_verified_at: float | None = None
+        self._custom_categories: list[str] = []
         self._locked = False
+
+        for entry in entries.values():
+            self.register_custom_category(entry.category)
 
     @property
     def vault_id(self) -> str:
@@ -40,6 +56,67 @@ class UnlockedSession:
     def is_locked(self) -> bool:
         """Return True once the session has been locked and DEK wiped."""
         return self._locked
+
+    @property
+    def unlocked_via_quick_unlock(self) -> bool:
+        """Return True if this session was opened via Quick Unlock rather than Master Key."""
+        return self._unlocked_via_quick_unlock
+
+    @property
+    def sensitive_reauth_ttl_seconds(self) -> int:
+        """Duration in seconds before Master Password must be re-entered after Quick Unlock."""
+        return self._sensitive_reauth_ttl_seconds
+
+    def requires_sensitive_reauth(self) -> bool:
+        """Return True when revealing/copying secrets must prompt for Master Password."""
+        if self._locked:
+            return True
+        if not self._unlocked_via_quick_unlock:
+            return False
+        if self._sensitive_verified_at is None:
+            return True
+        return (self._time_fn() - self._sensitive_verified_at) >= self._sensitive_reauth_ttl_seconds
+
+    def remaining_sensitive_auth_seconds(self) -> int:
+        """Return whole seconds remaining in the current sensitive-action window, or 0."""
+        if (
+            self._locked
+            or not self._unlocked_via_quick_unlock
+            or self._sensitive_verified_at is None
+        ):
+            return 0
+        remaining = self._sensitive_reauth_ttl_seconds - (
+            self._time_fn() - self._sensitive_verified_at
+        )
+        if remaining <= 0:
+            return 0
+        return max(0, math.ceil(remaining))
+
+    def mark_sensitive_reauthenticated(self) -> None:
+        """Record successful Master Password verification for the configured grace window."""
+        if self._locked:
+            raise CryptoError("Vault session is locked")
+        self._sensitive_verified_at = self._time_fn()
+
+    def invalidate_sensitive_reauth(self) -> None:
+        """Force the next sensitive secret access to prompt for Master Password again."""
+        self._sensitive_verified_at = None
+
+    def register_custom_category(self, category: EntryCategory | str) -> EntryCategory | str:
+        """Normalize and register a custom category label in session scope."""
+        normalized = normalize_category(category)
+        if isinstance(normalized, EntryCategory):
+            return normalized
+        folded = normalized.casefold()
+        for existing in self._custom_categories:
+            if existing.casefold() == folded:
+                return existing
+        self._custom_categories.append(normalized)
+        return normalized
+
+    def list_custom_categories(self) -> list[str]:
+        """Return deduplicated custom category labels available in this session."""
+        return list(self._custom_categories)
 
     def require_dek(self) -> bytearray:
         """Return the live DEK bytearray if session is unlocked."""
@@ -72,6 +149,7 @@ class UnlockedSession:
         """Insert or update a decrypted entry in the session cache."""
         if self._locked:
             raise CryptoError("Vault session is locked")
+        self.register_custom_category(entry.category)
         self._entries[entry.entry_id] = entry
 
     def remove_entry(self, entry_id: str) -> None:
@@ -81,7 +159,7 @@ class UnlockedSession:
         self._entries.pop(entry_id, None)
 
     def lock(self) -> None:
-        """Clear decrypted entries and zero the DEK buffer in RAM."""
+        """Clear decrypted entries, zero the DEK buffer in RAM, and clear reauth state."""
         if self._locked:
             return
         for entry in self._entries.values():
@@ -89,5 +167,7 @@ class UnlockedSession:
             entry.notes = ""
             entry.totp_secret = ""
         self._entries.clear()
+        self._custom_categories.clear()
+        self._sensitive_verified_at = None
         zero_bytearray(self._dek, wiper=self._wiper)
         self._locked = True

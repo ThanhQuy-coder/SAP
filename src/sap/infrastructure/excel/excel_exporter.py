@@ -12,7 +12,7 @@ from msoffcrypto.format.ooxml import OOXMLFile
 from openpyxl import Workbook
 
 from sap.core.exceptions import ExportError
-from sap.core.models.entry import VaultEntry
+from sap.core.models.entry import VaultEntry, category_slug
 
 _HEADERS = (
     "Entry ID",
@@ -71,7 +71,7 @@ class MsOffCryptoExcelExporter:
                 row_values: list[str] = [
                     entry.entry_id,
                     entry.title,
-                    entry.category.value,
+                    category_slug(entry.category),
                     ", ".join(entry.tags),
                     entry.username,
                     entry.password,

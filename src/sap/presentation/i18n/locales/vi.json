@@ -105,6 +105,11 @@
     "totp_label": "Mã 2FA (TOTP):",
     "toast_copied": "Đã sao chép an toàn (ẩn khỏi Win+V). Tự xóa sau {seconds}s.",
     "toast_cleared": "Đã tự động xóa mật khẩu khỏi Clipboard.",
+    "add_category_tooltip": "Thêm phân loại tùy chỉnh mới...",
+    "add_category_title": "Thêm phân loại mới",
+    "add_category_prompt": "Nhập tên phân loại mới (ví dụ: Ví điện tử, Cloud, Mạng xã hội):",
+    "custom_category_invalid": "Tên phân loại không hợp lệ (cần 1–40 ký tự).",
+    "quick_reauth_hint": "Phiên Mở khóa nhanh: cần xác thực Master Password mỗi 5 phút khi xem hoặc sao chép mật khẩu.",
     "category": {
       "web": "Web",
       "banking": "Ngân hàng",
@@ -210,6 +215,14 @@
     "excel_warning_body": "Xuất mật khẩu ra tệp Excel (.xlsx) làm tăng nguy cơ lộ dữ liệu nếu chia sẻ nhầm tệp hoặc mở trên máy không an toàn. SAP sẽ mã hóa tệp trong RAM bằng AES-256 và không tạo tệp tạm %TEMP%. Bạn có chắc muốn tiếp tục?",
     "reauth_prompt": "Nhập lại Master Password để xác thực:",
     "export_pw_prompt": "Đặt mật khẩu bảo vệ tệp .xlsx:"
+  },
+  "sensitive_auth": {
+    "title": "Xác thực Master Password",
+    "prompt_banner": "Bạn đang dùng phiên Mở khóa nhanh. Vui lòng nhập Master Password để xem hoặc sao chép mật khẩu (hiệu lực trong 5 phút).",
+    "password_label": "Master Password:",
+    "keyfile_label": "Tệp khóa (Keyfile 2FA):",
+    "verify_btn": "Xác nhận",
+    "keyfile_required": "Vault này đang bật Keyfile 2FA. Vui lòng chọn tệp khóa."
   },
   "audit": {
     "title": "Kiểm tra sức khỏe mật khẩu (Security Dashboard)",

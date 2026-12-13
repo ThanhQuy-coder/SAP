@@ -25,6 +25,7 @@ from sap.presentation.views.audit_dialog import AuditDialog
 from sap.presentation.views.entry_dialog import EntryDialog
 from sap.presentation.views.generator_dialog import GeneratorDialog
 from sap.presentation.views.main_vault_view import MainVaultView
+from sap.presentation.views.sensitive_auth_dialog import SensitiveAuthDialog
 from sap.presentation.views.settings_dialog import SettingsDialog
 from sap.presentation.views.unlock_view import UnlockView
 
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
             translator,
             entry_service,
             theme_name=self._settings.theme,
+            authorize_sensitive_cb=self.authorize_sensitive_access,
             parent=self.stack,
         )
         self.stack.addWidget(self.unlock_view)
@@ -94,6 +96,10 @@ class MainWindow(QMainWindow):
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
         self._idle_timer.timeout.connect(self.lock_vault)
+
+        self._sensitive_timer = QTimer(self)
+        self._sensitive_timer.setSingleShot(True)
+        self._sensitive_timer.timeout.connect(self._on_sensitive_window_expired)
 
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setInterval(1000)
@@ -194,15 +200,51 @@ class MainWindow(QMainWindow):
         )
         self._track_and_exec_dialog(dlg)
 
+    def _on_sensitive_window_expired(self) -> None:
+        """Automatically re-mask revealed password fields when the 5-minute window expires."""
+        self.vault_view.mask_sensitive_fields()
+        for dlg in list(self._open_dialogs):
+            if hasattr(dlg, "mask_sensitive_ui"):
+                dlg.mask_sensitive_ui()
+
+    def authorize_sensitive_access(self) -> bool:
+        """Require Master Password re-auth every 5 minutes after Quick Unlock."""
+        if self._session is None or self._session.is_locked:
+            return False
+        if not self._session.requires_sensitive_reauth():
+            return True
+
+        dlg = SensitiveAuthDialog(
+            self._translator,
+            self._auth,
+            self._session,
+            theme_name=self._settings.theme,
+            parent=self,
+        )
+        if (
+            self._track_and_exec_dialog(dlg) == QDialog.DialogCode.Accepted
+            and not self._session.requires_sensitive_reauth()
+        ):
+            remaining_ms = max(1000, self._session.remaining_sensitive_auth_seconds() * 1000)
+            self._sensitive_timer.start(remaining_ms)
+            return True
+        return False
+
     def _on_open_entry_editor(self, entry: object) -> None:
         if self._session is None:
             return
         existing = entry if isinstance(entry, VaultEntry) else None
+        initial_category = (
+            None if existing is not None else self.vault_view.current_category_filter()
+        )
         dlg = EntryDialog(
             self._translator,
             self._clipboard,
             theme_name=self._settings.theme,
             existing=existing,
+            categories=self._entries.list_categories(self._session),
+            initial_category=initial_category,
+            authorize_sensitive_cb=self.authorize_sensitive_access,
             parent=self,
         )
         if (
@@ -278,6 +320,7 @@ class MainWindow(QMainWindow):
     def lock_vault(self) -> None:
         """Close open modals, clear UI/clipboard, zero DEK, and return to UnlockView."""
         self._idle_timer.stop()
+        self._sensitive_timer.stop()
         self._clipboard_timer.stop()
         self._clipboard.clear_if_matches()
 

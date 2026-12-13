@@ -168,6 +168,7 @@ class AuthService:
         secret: str | bytes | bytearray,
         *,
         requires_password_reset: bool = False,
+        unlocked_via_quick_unlock: bool = False,
     ) -> UnlockedSession:
         dek: bytearray | None = None
         try:
@@ -202,6 +203,7 @@ class AuthService:
                 entries=entries,
                 wiper=self._wiper,
                 requires_password_reset=requires_password_reset,
+                unlocked_via_quick_unlock=unlocked_via_quick_unlock,
             )
         except Exception:
             if dek is not None:
@@ -326,7 +328,12 @@ class AuthService:
         try:
             meta = self._repo.load_vault_meta()
             quick_secret = quick_port.unprotect_secret(meta.vault_id)
-            return self._unlock_from_open_repo(path, SlotType.QUICK_UNLOCK, quick_secret)
+            return self._unlock_from_open_repo(
+                path,
+                SlotType.QUICK_UNLOCK,
+                quick_secret,
+                unlocked_via_quick_unlock=True,
+            )
         except Exception:
             self._repo.close()
             raise
@@ -381,6 +388,19 @@ class AuthService:
                 zero_bytearray(kek, wiper=self._wiper)
             if test_dek is not None:
                 zero_bytearray(test_dek, wiper=self._wiper)
+
+    def reauthenticate_sensitive_session(
+        self,
+        session: UnlockedSession,
+        master_password: str,
+        *,
+        keyfile_bytes: bytes | None = None,
+    ) -> None:
+        """Verify Master Password (and Keyfile if enabled) and grant the 5-minute access window."""
+        session.require_dek()
+        if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
+            raise InvalidCredentialsError("Master Password verification failed")
+        session.mark_sensitive_reauthenticated()
 
     def enable_keyfile_2fa(
         self,

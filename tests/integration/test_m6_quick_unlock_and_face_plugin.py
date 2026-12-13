@@ -153,3 +153,68 @@ def test_face_auth_plugin_remains_isolated_from_core_bundle() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert "plugins" not in node.module
                 assert "onnxruntime" not in node.module
+
+
+def test_quick_unlock_requires_master_password_reauth_with_5_minute_ttl(tmp_path: Path) -> None:
+    """Quick Unlock forces Master Password verification on first secret access and after 300s."""
+    vault_path = tmp_path / "quick_ttl.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    quick_port = InMemoryQuickUnlockStore()
+
+    master_pw = "Orchid-Lantern-Compass-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    auth.enable_quick_unlock(created.session, quick_port)
+    auth.lock(created.session)
+
+    # Normal Master Password unlock does not trigger extra sensitive re-auth prompt
+    pw_session = auth.unlock_with_password(vault_path, master_pw)
+    assert pw_session.unlocked_via_quick_unlock is False
+    assert pw_session.requires_sensitive_reauth() is False
+    auth.lock(pw_session)
+
+    # Quick Unlock starts with re-auth required and 300s (5-minute) grace TTL
+    fake_now = [1000.0]
+    quick_session = auth.unlock_with_quick_unlock(vault_path, quick_port)
+    try:
+        assert quick_session.unlocked_via_quick_unlock is True
+        assert quick_session.sensitive_reauth_ttl_seconds == 300
+        assert quick_session.requires_sensitive_reauth() is True
+        assert quick_session.remaining_sensitive_auth_seconds() == 0
+
+        # Inject deterministic clock to test exact 5-minute expiration cleanly
+        quick_session._time_fn = lambda: fake_now[0]
+
+        with pytest.raises(InvalidCredentialsError):
+            auth.reauthenticate_sensitive_session(quick_session, "WrongMasterPassword!")
+        assert quick_session.requires_sensitive_reauth() is True
+
+        # Verify Master Password -> grants 300 seconds
+        auth.reauthenticate_sensitive_session(quick_session, master_pw)
+        assert quick_session.requires_sensitive_reauth() is False
+        assert quick_session.remaining_sensitive_auth_seconds() == 300
+
+        # Still valid at 4m59s (299s elapsed)
+        fake_now[0] += 299.0
+        assert quick_session.requires_sensitive_reauth() is False
+        assert quick_session.remaining_sensitive_auth_seconds() == 1
+
+        # Expires cleanly at 5m00s (300s elapsed) -> must re-enter Master Password
+        fake_now[0] += 1.0
+        assert quick_session.requires_sensitive_reauth() is True
+        assert quick_session.remaining_sensitive_auth_seconds() == 0
+
+        # Keyfile 2FA + Quick Unlock enforces keyfile during re-authentication too
+        keyfile_bytes = b"keyfile-entropy-block-2026-32bytes"
+        auth.enable_keyfile_2fa(quick_session, master_pw, keyfile_bytes)
+        with pytest.raises(InvalidCredentialsError):
+            auth.reauthenticate_sensitive_session(quick_session, master_pw, keyfile_bytes=None)
+        auth.reauthenticate_sensitive_session(
+            quick_session,
+            master_pw,
+            keyfile_bytes=keyfile_bytes,
+        )
+        assert quick_session.requires_sensitive_reauth() is False
+    finally:
+        auth.lock(quick_session)
+    assert quick_session.requires_sensitive_reauth() is True

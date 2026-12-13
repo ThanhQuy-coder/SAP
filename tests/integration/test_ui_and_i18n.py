@@ -6,6 +6,7 @@ import json
 import threading
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
@@ -26,7 +27,11 @@ from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.resources import resource_path
-from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
+from sap.infrastructure.security import (
+    CtypesMemoryWiper,
+    InMemoryQuickUnlockStore,
+    Win32SessionMonitor,
+)
 from sap.presentation.components import CopyToast, FlowLayout, PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet, themed_icon
@@ -37,8 +42,10 @@ from sap.presentation.views import (
     GeneratorDialog,
     MainWindow,
     RecoveryDialog,
+    SensitiveAuthDialog,
     SettingsDialog,
 )
+from sap.presentation.views.category_helpers import resolve_category_input
 from sap.presentation.workers import map_error_to_i18n_key, run_in_background
 
 
@@ -649,3 +656,251 @@ def test_all_dialogs_combobox_text_icons_and_retranslation(
         _ = AuditService()
     finally:
         auth.lock(session)
+
+
+def test_ui_custom_categories_entry_dialog_sidebar_and_retranslation(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Custom categories appear in EntryDialog & Sidebar, filter cleanly, and survive i18n."""
+    vault_path = tmp_path / "ui_custom_cat.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    entries_svc = EntryService(repo)
+    clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
+    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    translator = Translator("vi")
+    session_mon = Win32SessionMonitor()
+
+    master_pw = "Cobalt-Horizon-Custom-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    entries_svc.create_entry(
+        created.session,
+        title="MetaMask Vault",
+        category="Ví điện tử",
+        username="wallet-1",
+        password="WalletPassword!99",
+    )
+    entries_svc.create_entry(
+        created.session,
+        title="Vietcombank",
+        category=EntryCategory.BANKING,
+        username="bank-user",
+        password="BankPassword!99",
+    )
+    auth.lock(created.session)
+
+    # Category resolution helper rejects blanks / >40 chars and maps built-ins cleanly
+    assert resolve_category_input("   ", translator) is None
+    assert resolve_category_input("X" * 41, translator) is None
+    assert resolve_category_input("Ngân hàng", translator) is EntryCategory.BANKING
+    assert resolve_category_input("  Ví   điện tử ", translator) == "Ví điện tử"
+
+    window = MainWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        auth_service=auth,
+        entry_service=entries_svc,
+        clipboard_service=clipboard_svc,
+        backup_service=backup_svc,
+        session_monitor=session_mon,
+    )
+    qtbot.addWidget(window)
+    window.show()
+
+    try:
+        window.unlock_view.path_edit.setText(str(vault_path))
+        window.unlock_view.pw_field.set_text(master_pw)
+        window.unlock_view.unlock_btn.click()
+        qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
+        QApplication.processEvents()
+
+        vv = window.vault_view
+        assert not vv.add_category_btn.icon().isNull()
+
+        # Sidebar includes built-ins AND persisted custom category "Ví điện tử"
+        sidebar_labels = [vv.sidebar_list.item(i).text() for i in range(vv.sidebar_list.count())]
+        assert "Ví điện tử" in sidebar_labels
+        custom_row = sidebar_labels.index("Ví điện tử")
+        assert not vv.sidebar_list.item(custom_row).icon().isNull()
+
+        # Filtering sidebar by custom category shows only the custom-category entry
+        vv.sidebar_list.setCurrentRow(custom_row)
+        QApplication.processEvents()
+        assert vv.table.rowCount() == 1
+        cat_cell = vv.table.item(0, 1)
+        assert cat_cell is not None
+        assert cat_cell.text() == "Ví điện tử"
+        assert vv.detail_cat_val.text() == "Ví điện tử"
+
+        # Registering another custom category in session updates sidebar & EntryDialog combo
+        assert window._session is not None
+        window._session.register_custom_category("Cloud Server")
+        vv.refresh_entries()
+        assert any(
+            vv.sidebar_list.item(i).text() == "Cloud Server" for i in range(vv.sidebar_list.count())
+        )
+
+        # Switching to English translates built-ins while preserving custom category verbatim
+        window._on_quick_language("en")
+        en_labels = [vv.sidebar_list.item(i).text() for i in range(vv.sidebar_list.count())]
+        assert "Banking" in en_labels
+        assert "Ví điện tử" in en_labels
+
+        # EntryDialog accepts & preserves custom categories seamlessly
+        entry_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            categories=entries_svc.list_categories(window._session),
+            initial_category="Ví điện tử",
+            parent=window,
+        )
+        qtbot.addWidget(entry_dlg)
+        assert not entry_dlg.add_category_btn.icon().isNull()
+        assert entry_dlg.category_combo.currentData() == "Ví điện tử"
+        entry_dlg.title_edit.setText("Phantom Wallet")
+        entry_dlg._on_save()
+        assert entry_dlg.form_data is not None
+        assert entry_dlg.form_data.category == "Ví điện tử"
+    finally:
+        window.close()
+
+
+def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Quick Unlock gates secret reveal/copy on Master Password with 5-minute expiry."""
+    vault_path = tmp_path / "ui_quick_reauth.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    entries_svc = EntryService(repo)
+    clipboard_port = InMemoryClipboardAdapter()
+    clipboard_svc = ClipboardService(clipboard_port)
+    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    quick_store = InMemoryQuickUnlockStore()
+    translator = Translator("vi")
+    session_mon = Win32SessionMonitor()
+
+    master_pw = "Emerald-Shield-Quick-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    entries_svc.create_entry(
+        created.session,
+        title="Production Root",
+        category=EntryCategory.WORK,
+        username="root@prod.local",
+        password="TopSecretQuickPw#99",
+        totp_secret="JBSWY3DPEHPK3PXP",
+    )
+    auth.enable_quick_unlock(created.session, quick_store)
+    auth.lock(created.session)
+
+    window = MainWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        auth_service=auth,
+        entry_service=entries_svc,
+        clipboard_service=clipboard_svc,
+        backup_service=backup_svc,
+        session_monitor=session_mon,
+        quick_unlock=quick_store,
+    )
+    qtbot.addWidget(window)
+    window.show()
+
+    def _handle_open_sensitive_dialog(*, accept_with: str | None) -> None:
+        for top in QApplication.topLevelWidgets():
+            if isinstance(top, SensitiveAuthDialog) and top.isVisible():
+                if accept_with is None:
+                    top.reject()
+                else:
+                    top.pw_field.set_text(accept_with)
+                    top.verify_btn.click()
+                return
+
+    try:
+        window.unlock_view.path_edit.setText(str(vault_path))
+        QApplication.processEvents()
+        assert window.unlock_view.quick_unlock_btn.isVisible()
+
+        window.unlock_view.quick_unlock_btn.click()
+        qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
+        QApplication.processEvents()
+
+        session = window._session
+        assert session is not None
+        assert session.unlocked_via_quick_unlock is True
+        assert session.requires_sensitive_reauth() is True
+
+        fake_now = [5000.0]
+        session._time_fn = lambda: fake_now[0]
+
+        vv = window.vault_view
+        assert vv.detail_reauth_hint_lbl.isVisible() is True
+        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+
+        # 1. Canceling SensitiveAuthDialog keeps password masked & blocks clipboard copy
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        vv.detail_pw_field.toggle_btn.click()
+        QApplication.processEvents()
+        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        vv.copy_pw_btn.click()
+        QApplication.processEvents()
+        assert clipboard_port.read_text() == ""
+
+        # 2. Providing Master Password authorizes reveal immediately & opens 5-minute window
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
+        vv.detail_pw_field.toggle_btn.click()
+        qtbot.waitUntil(lambda: not session.requires_sensitive_reauth(), timeout=5000)
+        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Normal
+
+        # 3. Within 5 minutes (e.g. +240s), Copy Password & Copy TOTP succeed without prompting
+        fake_now[0] += 240.0
+        vv.copy_pw_btn.click()
+        assert clipboard_port.read_text() == "TopSecretQuickPw#99"
+        vv.copy_totp_btn.click()
+        assert len(clipboard_port.read_text()) == 6
+
+        # 4. At 5 minutes (total +300s elapsed), window expires -> auto re-masks & blocks copy
+        fake_now[0] += 60.0
+        assert session.requires_sensitive_reauth() is True
+        window._on_sensitive_window_expired()
+        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+
+        clipboard_port.clear()
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        vv.copy_pw_btn.click()
+        QApplication.processEvents()
+        assert clipboard_port.read_text() == ""
+
+        # Editing an existing entry after 5-min expiry also protects password reveal
+        entry = entries_svc.get_entry(session, vv._summaries[0].entry_id)
+        edit_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            existing=entry,
+            authorize_sensitive_cb=window.authorize_sensitive_access,
+            parent=window,
+        )
+        qtbot.addWidget(edit_dlg)
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        edit_dlg.password_field.toggle_btn.click()
+        QApplication.processEvents()
+        assert edit_dlg.password_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+
+        # 5. Re-entering Master Password unlocks another 5-minute window cleanly
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
+        vv.copy_pw_btn.click()
+        qtbot.waitUntil(
+            lambda: clipboard_port.read_text() == "TopSecretQuickPw#99",
+            timeout=5000,
+        )
+        assert session.requires_sensitive_reauth() is False
+    finally:
+        window.close()

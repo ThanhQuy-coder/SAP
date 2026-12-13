@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QWidget
 
@@ -29,6 +31,7 @@ class PasswordField(QWidget):
         self._translator = translator
         self._placeholder_key = placeholder_key
         self._theme_name = theme_name
+        self._before_reveal_guard: Callable[[], bool] | None = None
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -58,7 +61,24 @@ class PasswordField(QWidget):
         self._theme_name = theme_name
         self._update_toggle_appearance()
 
+    def set_before_reveal_guard(self, guard: Callable[[], bool] | None) -> None:
+        """Install an optional authorization check called before unmasking the secret."""
+        self._before_reveal_guard = guard
+
+    def set_masked(self, masked: bool) -> None:
+        """Force the field back to masked or unmasked state without re-triggering guards."""
+        self.toggle_btn.blockSignals(True)
+        self.toggle_btn.setChecked(not masked)
+        self.toggle_btn.blockSignals(False)
+        self.line_edit.setEchoMode(
+            QLineEdit.EchoMode.Password if masked else QLineEdit.EchoMode.Normal
+        )
+        self._update_toggle_appearance()
+
     def _on_toggle_visibility(self, visible: bool) -> None:
+        if visible and self._before_reveal_guard is not None and not self._before_reveal_guard():
+            self.set_masked(True)
+            return
         self.line_edit.setEchoMode(
             QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
         )

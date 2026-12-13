@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt
@@ -23,10 +24,15 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import ClipboardService
-from sap.core.models import EntryCategory, VaultEntry
+from sap.core.models import EntryCategory, VaultEntry, normalize_category
 from sap.presentation.components import PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
+from sap.presentation.views.category_helpers import (
+    category_item_data,
+    format_category_label,
+    prompt_custom_category,
+)
 from sap.presentation.views.generator_dialog import GeneratorDialog
 
 
@@ -35,7 +41,7 @@ class EntryFormData:
     """Validated values captured from EntryDialog."""
 
     title: str
-    category: EntryCategory
+    category: EntryCategory | str
     tags: list[str]
     username: str
     password: str
@@ -54,6 +60,9 @@ class EntryDialog(QDialog):
         clipboard_service: ClipboardService,
         theme_name: str = "dark",
         existing: VaultEntry | None = None,
+        categories: Sequence[EntryCategory | str] | None = None,
+        initial_category: EntryCategory | str | None = None,
+        authorize_sensitive_cb: Callable[[], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -81,9 +90,35 @@ class EntryDialog(QDialog):
         form.setVerticalSpacing(10)
 
         self.title_edit = QLineEdit(form_host)
-        self.category_combo = QComboBox(form_host)
-        for cat in EntryCategory:
-            self.category_combo.addItem("", cat.value)
+        cat_container = QWidget(form_host)
+        cat_container.setObjectName("TransparentRow")
+        cat_row = QHBoxLayout(cat_container)
+        cat_row.setContentsMargins(0, 0, 0, 0)
+        cat_row.setSpacing(8)
+        self.category_combo = QComboBox(cat_container)
+        all_cats: list[EntryCategory | str] = list(
+            categories if categories is not None else EntryCategory
+        )
+        if existing is not None and all(
+            category_item_data(c).casefold() != category_item_data(existing.category).casefold()
+            for c in all_cats
+        ):
+            all_cats.append(existing.category)
+        if initial_category is not None and all(
+            category_item_data(c).casefold() != category_item_data(initial_category).casefold()
+            for c in all_cats
+        ):
+            all_cats.append(initial_category)
+        for cat in all_cats:
+            self.category_combo.addItem("", category_item_data(cat))
+        self.add_category_btn = QPushButton(cat_container)
+        self.add_category_btn.setObjectName("IconButton")
+        self.add_category_btn.setIcon(themed_icon("plus", theme_name, size=16))
+        self.add_category_btn.setIconSize(QSize(16, 16))
+        self.add_category_btn.setFixedWidth(38)
+        self.add_category_btn.setMinimumHeight(34)
+        cat_row.addWidget(self.category_combo, stretch=1)
+        cat_row.addWidget(self.add_category_btn)
         self.tags_edit = QLineEdit(form_host)
         self.username_edit = QLineEdit(form_host)
 
@@ -97,6 +132,8 @@ class EntryDialog(QDialog):
             theme_name=theme_name,
             parent=pw_container,
         )
+        if existing is not None and existing.password and authorize_sensitive_cb is not None:
+            self.password_field.set_before_reveal_guard(authorize_sensitive_cb)
         self.generate_btn = QPushButton(pw_container)
         self.generate_btn.setIcon(themed_icon("key", theme_name, size=15))
         self.generate_btn.setIconSize(QSize(15, 15))
@@ -122,7 +159,7 @@ class EntryDialog(QDialog):
         self.notes_lbl = QLabel(form_host)
 
         form.addRow(self.title_lbl, self.title_edit)
-        form.addRow(self.category_lbl, self.category_combo)
+        form.addRow(self.category_lbl, cat_container)
         form.addRow(self.tags_lbl, self.tags_edit)
         form.addRow(self.username_lbl, self.username_edit)
         form.addRow(self.password_lbl, pw_container)
@@ -152,9 +189,7 @@ class EntryDialog(QDialog):
 
         if existing is not None:
             self.title_edit.setText(existing.title)
-            idx = self.category_combo.findData(existing.category.value)
-            if idx >= 0:
-                self.category_combo.setCurrentIndex(idx)
+            self._select_category(existing.category)
             self.tags_edit.setText(", ".join(existing.tags))
             self.username_edit.setText(existing.username)
             self.password_field.set_text(existing.password)
@@ -163,7 +198,10 @@ class EntryDialog(QDialog):
             self.notes_edit.setPlainText(existing.notes)
             self.favorite_chk.setChecked(existing.favorite)
             self.strength_meter.update_for_password(existing.password)
+        elif initial_category is not None:
+            self._select_category(initial_category)
 
+        self.add_category_btn.clicked.connect(self._on_add_custom_category)
         self.password_field.text_changed.connect(self.strength_meter.update_for_password)
         self.generate_btn.clicked.connect(self._open_generator)
         self.cancel_btn.clicked.connect(self.reject)
@@ -172,12 +210,43 @@ class EntryDialog(QDialog):
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
+    def _select_category(self, category: EntryCategory | str) -> None:
+        target = category_item_data(normalize_category(category)).casefold()
+        for idx in range(self.category_combo.count()):
+            data = self.category_combo.itemData(idx)
+            if isinstance(data, str) and data.casefold() == target:
+                self.category_combo.setCurrentIndex(idx)
+                return
+
+    def _on_add_custom_category(self) -> None:
+        resolved = prompt_custom_category(self, self._translator)
+        if resolved is None:
+            return
+        slug = category_item_data(resolved)
+        for idx in range(self.category_combo.count()):
+            existing = self.category_combo.itemData(idx)
+            if isinstance(existing, str) and existing.casefold() == slug.casefold():
+                self.category_combo.setCurrentIndex(idx)
+                return
+        self.category_combo.addItem(format_category_label(resolved, self._translator.t), slug)
+        self.category_combo.setCurrentIndex(self.category_combo.count() - 1)
+
+    def mask_sensitive_ui(self) -> None:
+        """Re-mask the entry password field cleanly when the re-auth window expires."""
+        self.password_field.set_masked(True)
+
+    def clear_sensitive_ui(self) -> None:
+        """Clear sensitive widgets when closing on vault lock."""
+        self.password_field.clear_secret()
+
     def retranslate_ui(self) -> None:
         """Update labels and category item text."""
         t = self._translator.t
         self.setWindowTitle(t("entry.edit_title" if self._is_edit else "entry.create_title"))
         self.title_lbl.setText(t("entry.title_label"))
         self.category_lbl.setText(t("entry.category_label"))
+        self.add_category_btn.setToolTip(t("vault.add_category_tooltip"))
+        self.add_category_btn.setAccessibleName(t("vault.add_category_title"))
         self.tags_lbl.setText(t("entry.tags_label"))
         self.tags_edit.setPlaceholderText(t("entry.tags_placeholder"))
         self.username_lbl.setText(t("entry.username_label"))
@@ -193,7 +262,7 @@ class EntryDialog(QDialog):
         for idx in range(self.category_combo.count()):
             cat_raw = self.category_combo.itemData(idx)
             if isinstance(cat_raw, str) and cat_raw:
-                self.category_combo.setItemText(idx, t(f"vault.category.{cat_raw}"))
+                self.category_combo.setItemText(idx, format_category_label(cat_raw, t))
 
     def _open_generator(self) -> None:
         dlg = GeneratorDialog(
@@ -217,10 +286,7 @@ class EntryDialog(QDialog):
             return
 
         cat_raw = self.category_combo.currentData()
-        try:
-            category = EntryCategory(str(cat_raw))
-        except ValueError:
-            category = EntryCategory.WEB
+        category = normalize_category(str(cat_raw)) if cat_raw is not None else EntryCategory.WEB
         tags = [t.strip() for t in self.tags_edit.text().split(",") if t.strip()]
         self.form_data = EntryFormData(
             title=title,

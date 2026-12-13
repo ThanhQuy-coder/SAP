@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -28,11 +30,16 @@ from PySide6.QtWidgets import (
 
 from sap.application import EntryService, UnlockedSession
 from sap.core.exceptions import CryptoError
-from sap.core.models import EntryCategory, EntrySummary, VaultEntry
+from sap.core.models import EntryCategory, EntrySummary, VaultEntry, normalize_category
 from sap.core.password import generate_totp
 from sap.presentation.components import CopyToast, FlowLayout, PasswordField
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
+from sap.presentation.views.category_helpers import (
+    category_item_data,
+    format_category_label,
+    prompt_custom_category,
+)
 
 
 def _format_display_timestamp(raw: str) -> str:
@@ -56,15 +63,18 @@ class MainVaultView(QWidget):
         translator: Translator,
         entry_service: EntryService,
         theme_name: str = "dark",
+        authorize_sensitive_cb: Callable[[], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._entries = entry_service
         self._theme_name = theme_name
+        self._authorize_sensitive_cb = authorize_sensitive_cb
         self._session: UnlockedSession | None = None
         self._summaries: list[EntrySummary] = []
         self._selected_entry_id: str | None = None
+        self._sidebar_cat_keys: tuple[str, ...] = ()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 14)
@@ -113,11 +123,28 @@ class MainVaultView(QWidget):
 
         # Left sidebar
         left_panel = QWidget(splitter)
-        left_panel.setMinimumWidth(170)
-        left_panel.setMaximumWidth(240)
+        left_panel.setMinimumWidth(175)
+        left_panel.setMaximumWidth(250)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(8)
+        left_layout.setSpacing(6)
+
+        sidebar_header = QWidget(left_panel)
+        sidebar_header.setObjectName("TransparentRow")
+        sh_row = QHBoxLayout(sidebar_header)
+        sh_row.setContentsMargins(6, 2, 2, 2)
+        sh_row.setSpacing(6)
+        self.categories_hdr_lbl = QLabel(sidebar_header)
+        self.categories_hdr_lbl.setObjectName("MutedLabel")
+        self.categories_hdr_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        self.add_category_btn = QPushButton(sidebar_header)
+        self.add_category_btn.setObjectName("IconButton")
+        self.add_category_btn.setFixedSize(28, 28)
+        self.add_category_btn.setIconSize(QSize(15, 15))
+        sh_row.addWidget(self.categories_hdr_lbl, stretch=1)
+        sh_row.addWidget(self.add_category_btn)
+        left_layout.addWidget(sidebar_header)
+
         self.sidebar_list = QListWidget(left_panel)
         self.sidebar_list.setIconSize(QSize(16, 16))
         self._populate_sidebar_items()
@@ -182,6 +209,12 @@ class MainVaultView(QWidget):
             theme_name=theme_name,
             parent=detail_content,
         )
+        self.detail_pw_field.set_before_reveal_guard(self._authorize_sensitive_access)
+        self.detail_reauth_hint_lbl = QLabel(detail_content)
+        self.detail_reauth_hint_lbl.setObjectName("MutedLabel")
+        self.detail_reauth_hint_lbl.setWordWrap(True)
+        self.detail_reauth_hint_lbl.setStyleSheet("font-size: 11px;")
+        self.detail_reauth_hint_lbl.hide()
 
         self.detail_totp_widget = QWidget(detail_content)
         self.detail_totp_widget.setObjectName("TransparentRow")
@@ -234,6 +267,7 @@ class MainVaultView(QWidget):
         detail_layout.addWidget(self.detail_cat_val)
         detail_layout.addWidget(self.detail_user_val)
         detail_layout.addWidget(self.detail_pw_field)
+        detail_layout.addWidget(self.detail_reauth_hint_lbl)
         detail_layout.addWidget(self.detail_totp_widget)
         detail_layout.addWidget(self.detail_url_val)
         detail_layout.addWidget(self.detail_notes_val)
@@ -263,6 +297,7 @@ class MainVaultView(QWidget):
         # Signals
         self.search_edit.textChanged.connect(lambda _: self.refresh_entries())
         self.sidebar_list.currentRowChanged.connect(self._on_filter_changed)
+        self.add_category_btn.clicked.connect(self._on_add_custom_category)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
         self.table.itemDoubleClicked.connect(lambda _: self._on_edit_clicked())
         self.new_btn.clicked.connect(self._on_new_clicked)
@@ -307,6 +342,7 @@ class MainVaultView(QWidget):
         self.trash_btn.setIcon(themed_icon("trash", theme, size=16))
         self.restore_btn.setIcon(themed_icon("restore", theme, size=16))
         self.delete_perm_btn.setIcon(themed_icon("trash", theme, on_accent=True, size=16))
+        self.add_category_btn.setIcon(themed_icon("plus", theme, size=15))
 
         icon_map = {
             "all": "folder",
@@ -319,26 +355,87 @@ class MainVaultView(QWidget):
             icon_key = icon_map.get(code, "key")
             item.setIcon(themed_icon(icon_key, theme, size=15))
 
-    def _populate_sidebar_items(self) -> None:
-        self.sidebar_list.clear()
-        for key in (
-            "all",
-            "favorites",
-            *(f"cat:{cat.value}" for cat in EntryCategory),
-            "trash",
-        ):
-            item = QListWidgetItem(self.sidebar_list)
-            item.setData(Qt.ItemDataRole.UserRole, key)
-        self.sidebar_list.setCurrentRow(0)
+    def _populate_sidebar_items(self, *, select_code: str | None = None) -> None:
+        previous_code = select_code
+        if previous_code is None and self.sidebar_list.currentItem() is not None:
+            previous_code = str(self.sidebar_list.currentItem().data(Qt.ItemDataRole.UserRole))
+
+        categories: list[EntryCategory | str] = (
+            self._entries.list_categories(self._session)
+            if self._session is not None and not self._session.is_locked
+            else list(EntryCategory)
+        )
+        cat_keys = tuple(f"cat:{category_item_data(cat)}" for cat in categories)
+        self._sidebar_cat_keys = cat_keys
+
+        self.sidebar_list.blockSignals(True)
+        try:
+            self.sidebar_list.clear()
+            selected_row = 0
+            for idx, key in enumerate(("all", "favorites", *cat_keys, "trash")):
+                item = QListWidgetItem(self.sidebar_list)
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                if previous_code is not None and key.casefold() == previous_code.casefold():
+                    selected_row = idx
+            self.sidebar_list.setCurrentRow(selected_row)
+        finally:
+            self.sidebar_list.blockSignals(False)
+
+    def _sync_sidebar_categories(self) -> None:
+        if self._session is None or self._session.is_locked:
+            return
+        expected = tuple(
+            f"cat:{category_item_data(cat)}" for cat in self._entries.list_categories(self._session)
+        )
+        if expected != self._sidebar_cat_keys:
+            self._populate_sidebar_items()
+            self._apply_sidebar_labels()
+            self._apply_icons()
 
     def set_session(self, session: UnlockedSession | None) -> None:
         """Bind an unlocked session or clear sensitive UI when locked."""
         self._session = session
         if session is None:
             self.clear_sensitive_ui()
+            self._populate_sidebar_items(select_code="all")
+            self._apply_sidebar_labels()
+            self._apply_icons()
             return
-        self.sidebar_list.setCurrentRow(0)
+        self._populate_sidebar_items(select_code="all")
+        self._apply_sidebar_labels()
+        self._apply_icons()
         self.refresh_entries()
+
+    def current_category_filter(self) -> EntryCategory | str | None:
+        """Return currently selected sidebar category, or None if viewing All/Favorites/Trash."""
+        category, _fav, _trash = self._current_filter()
+        return category
+
+    def mask_sensitive_fields(self) -> None:
+        """Force the detail password field back to masked state cleanly."""
+        self.detail_pw_field.set_masked(True)
+
+    def _authorize_sensitive_access(self) -> bool:
+        if self._session is None or self._session.is_locked:
+            return False
+        if not self._session.requires_sensitive_reauth():
+            return True
+        if self._authorize_sensitive_cb is None:
+            return False
+        return bool(self._authorize_sensitive_cb())
+
+    def _on_add_custom_category(self) -> None:
+        if self._session is None or self._session.is_locked:
+            return
+        resolved = prompt_custom_category(self, self._translator)
+        if resolved is None:
+            return
+        registered = self._session.register_custom_category(resolved)
+        code = f"cat:{category_item_data(registered)}"
+        self._populate_sidebar_items(select_code=code)
+        self._apply_sidebar_labels()
+        self._apply_icons()
+        self._on_filter_changed(self.sidebar_list.currentRow())
 
     def focus_search(self) -> None:
         """Focus and select search input via Ctrl+F."""
@@ -378,7 +475,17 @@ class MainVaultView(QWidget):
         self.trash_btn.setText(t("vault.trash_btn"))
         self.restore_btn.setText(t("vault.restore_btn"))
         self.delete_perm_btn.setText(t("vault.delete_perm_btn"))
+        self.categories_hdr_lbl.setText(t("vault.categories_header"))
+        self.add_category_btn.setToolTip(t("vault.add_category_tooltip"))
+        self.add_category_btn.setAccessibleName(t("vault.add_category_title"))
+        self.detail_reauth_hint_lbl.setText(t("vault.quick_reauth_hint"))
+        self._apply_sidebar_labels()
 
+        if self._session is not None:
+            self.refresh_entries()
+
+    def _apply_sidebar_labels(self) -> None:
+        t = self._translator.t
         for row in range(self.sidebar_list.count()):
             item = self.sidebar_list.item(row)
             code = str(item.data(Qt.ItemDataRole.UserRole))
@@ -390,12 +497,9 @@ class MainVaultView(QWidget):
                 item.setText(t("vault.trash"))
             elif code.startswith("cat:"):
                 cat_slug = code.split(":", 1)[1]
-                item.setText(t(f"vault.category.{cat_slug}"))
+                item.setText(format_category_label(cat_slug, t))
 
-        if self._session is not None:
-            self.refresh_entries()
-
-    def _current_filter(self) -> tuple[EntryCategory | None, bool, bool]:
+    def _current_filter(self) -> tuple[EntryCategory | str | None, bool, bool]:
         item = self.sidebar_list.currentItem()
         if item is None:
             return None, False, False
@@ -405,7 +509,7 @@ class MainVaultView(QWidget):
         if code == "trash":
             return None, False, True
         if code.startswith("cat:"):
-            return EntryCategory(code.split(":", 1)[1]), False, False
+            return normalize_category(code.split(":", 1)[1]), False, False
         return None, False, False
 
     def _on_filter_changed(self, _row: int) -> None:
@@ -417,6 +521,7 @@ class MainVaultView(QWidget):
         """Query EntryService in-memory and repopulate the table safely."""
         if self._session is None or self._session.is_locked:
             return
+        self._sync_sidebar_categories()
         category, fav_only, only_trash = self._current_filter()
         self._summaries = self._entries.search_entries(
             self._session,
@@ -428,7 +533,7 @@ class MainVaultView(QWidget):
         self.table.setRowCount(len(self._summaries))
         for row_idx, summary in enumerate(self._summaries):
             star = "★ " if summary.favorite else ""
-            cat_text = self._translator.t(f"vault.category.{summary.category.value}")
+            cat_text = format_category_label(summary.category, self._translator.t)
             vals = (
                 f"{star}{summary.title}",
                 cat_text,
@@ -469,6 +574,13 @@ class MainVaultView(QWidget):
 
     def _set_detail_visible(self, visible: bool) -> None:
         self.detail_empty_lbl.setVisible(not visible)
+        show_reauth_hint = (
+            visible
+            and self._session is not None
+            and not self._session.is_locked
+            and self._session.unlocked_via_quick_unlock
+        )
+        self.detail_reauth_hint_lbl.setVisible(show_reauth_hint)
         for widget in (
             self.detail_title_val,
             self.detail_cat_val,
@@ -485,7 +597,7 @@ class MainVaultView(QWidget):
     def _populate_detail(self, entry: VaultEntry) -> None:
         self._set_detail_visible(True)
         self.detail_title_val.setText(entry.title)
-        self.detail_cat_val.setText(self._translator.t(f"vault.category.{entry.category.value}"))
+        self.detail_cat_val.setText(format_category_label(entry.category, self._translator.t))
         self.detail_user_val.setText(entry.username)
         self.detail_pw_field.set_text(entry.password)
         self.detail_url_val.setText(entry.url)
@@ -527,6 +639,8 @@ class MainVaultView(QWidget):
         entry = self._selected_entry()
         if entry is None or not entry.totp_secret:
             return
+        if not self._authorize_sensitive_access():
+            return
         try:
             totp = generate_totp(entry.totp_secret)
             self.copy_secret_requested.emit(totp.code)
@@ -535,8 +649,11 @@ class MainVaultView(QWidget):
 
     def _on_copy_password(self) -> None:
         entry = self._selected_entry()
-        if entry is not None and entry.password:
-            self.copy_secret_requested.emit(entry.password)
+        if entry is None or not entry.password:
+            return
+        if not self._authorize_sensitive_access():
+            return
+        self.copy_secret_requested.emit(entry.password)
 
     def _on_copy_username(self) -> None:
         entry = self._selected_entry()

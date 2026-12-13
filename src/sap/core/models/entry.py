@@ -17,7 +17,7 @@ def utc_now_iso() -> str:
 
 
 class EntryCategory(StrEnum):
-    """Language-independent category slugs translated by presentation i18n."""
+    """Language-independent built-in category slugs translated by presentation i18n."""
 
     WEB = "web"
     BANKING = "banking"
@@ -26,13 +26,31 @@ class EntryCategory(StrEnum):
     SECURE_NOTE = "secure_note"
 
 
+def category_slug(value: EntryCategory | str) -> str:
+    """Return canonical string representation for built-in or custom categories."""
+    return value.value if isinstance(value, EntryCategory) else str(value)
+
+
+def normalize_category(raw: EntryCategory | str) -> EntryCategory | str:
+    """Normalize a built-in Enum category or custom category label safely."""
+    if isinstance(raw, EntryCategory):
+        return raw
+    cleaned = " ".join(str(raw).split())
+    if not cleaned:
+        return EntryCategory.WEB
+    try:
+        return EntryCategory(cleaned)
+    except ValueError:
+        return cleaned
+
+
 @dataclass(slots=True)
 class VaultEntry:
     """Decrypted account entry stored inside encrypted_blob."""
 
     entry_id: str
     title: str
-    category: EntryCategory = EntryCategory.WEB
+    category: EntryCategory | str = EntryCategory.WEB
     tags: list[str] = field(default_factory=list)
     username: str = ""
     password: str = ""
@@ -53,7 +71,7 @@ class VaultEntry:
         payload: dict[str, object] = {
             "schema_version": self.schema_version,
             "title": self.title,
-            "category": self.category.value,
+            "category": category_slug(self.category),
             "tags": list(self.tags),
             "username": self.username,
             "password": self.password,
@@ -87,7 +105,7 @@ class VaultEntry:
             raise VaultCorruptedError("Entry payload must be a JSON object")
 
         try:
-            category = EntryCategory(str(data.get("category", EntryCategory.WEB.value)))
+            category = normalize_category(str(data.get("category", EntryCategory.WEB.value)))
             raw_tags = data.get("tags", [])
             if not isinstance(raw_tags, list):
                 raise VaultCorruptedError("Entry tags must be a list")
@@ -142,7 +160,7 @@ class EntrySummary:
 
     entry_id: str
     title: str
-    category: EntryCategory
+    category: EntryCategory | str
     tags: tuple[str, ...]
     username: str
     url: str

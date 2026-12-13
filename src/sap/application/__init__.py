@@ -5,7 +5,10 @@ from sap.application.auth_service import AuthService, CreateVaultResult
 from sap.application.backup_service import BackupService
 from sap.application.clipboard_service import ClipboardService
 from sap.application.entry_service import EntryService, normalize_search_text
-from sap.application.session_state import UnlockedSession
+from sap.application.session_state import (
+    DEFAULT_SENSITIVE_REAUTH_SECONDS,
+    UnlockedSession,
+)
 from sap.application.settings_service import (
     AppSettings,
     SettingsService,
@@ -22,6 +25,7 @@ from sap.application.sync_service import (
 )
 
 __all__ = [
+    "DEFAULT_SENSITIVE_REAUTH_SECONDS",
     "MAX_ROTATED_VERSIONS",
     "AppSettings",
     "AuditFinding",
