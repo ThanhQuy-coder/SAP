@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -34,8 +36,9 @@ from sap.application import (
 from sap.core.interfaces import QuickUnlockPort
 from sap.core.models import CipherAlgorithm
 from sap.core.password import analyze_password_strength
-from sap.presentation.components import PasswordField, StrengthMeter
+from sap.presentation.components import FlowLayout, PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_in_background
 
 
@@ -65,72 +68,118 @@ class SettingsDialog(QDialog):
         self._session = session
         self._quick_unlock = quick_unlock
         self._worker: WorkerRunnable | None = None
+        theme_name = current_settings.theme
 
-        self.setMinimumWidth(560)
+        self.setMinimumSize(540, 480)
+        self.resize(640, 620)
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
         self.tabs = QTabWidget(self)
-        root.addWidget(self.tabs)
+        root.addWidget(self.tabs, stretch=1)
 
         # Tab 0: Appearance & Locking
         self.general_tab = QWidget(self.tabs)
-        g_form = QFormLayout(self.general_tab)
-        self.lang_combo = QComboBox(self.general_tab)
+        g_outer = QVBoxLayout(self.general_tab)
+        g_outer.setContentsMargins(0, 0, 0, 0)
+        g_scroll = QScrollArea(self.general_tab)
+        g_scroll.setWidgetResizable(True)
+        g_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        g_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        g_host = QWidget(g_scroll)
+        g_form = QFormLayout(g_host)
+        g_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        g_form.setContentsMargins(14, 14, 14, 14)
+        g_form.setHorizontalSpacing(14)
+        g_form.setVerticalSpacing(12)
+
+        self.lang_combo = QComboBox(g_host)
         self.lang_combo.addItem("Tiếng Việt", "vi")
         self.lang_combo.addItem("English", "en")
         self.lang_combo.setCurrentIndex(0 if current_settings.language == "vi" else 1)
 
-        self.theme_combo = QComboBox(self.general_tab)
+        self.theme_combo = QComboBox(g_host)
         self.theme_combo.addItem("", "dark")
         self.theme_combo.addItem("", "light")
         self.theme_combo.setCurrentIndex(0 if current_settings.theme == "dark" else 1)
 
-        self.auto_lock_spin = QSpinBox(self.general_tab)
+        self.auto_lock_spin = QSpinBox(g_host)
         self.auto_lock_spin.setRange(1, 30)
         self.auto_lock_spin.setValue(current_settings.auto_lock_minutes)
 
-        self.clip_clear_spin = QSpinBox(self.general_tab)
+        self.clip_clear_spin = QSpinBox(g_host)
         self.clip_clear_spin.setRange(10, 60)
         self.clip_clear_spin.setValue(current_settings.clipboard_clear_seconds)
 
-        self.lock_min_chk = QCheckBox(self.general_tab)
+        self.lock_min_chk = QCheckBox(g_host)
         self.lock_min_chk.setChecked(current_settings.lock_on_minimize)
 
-        self.lang_lbl = QLabel(self.general_tab)
-        self.theme_lbl = QLabel(self.general_tab)
-        self.auto_lock_lbl = QLabel(self.general_tab)
-        self.clip_clear_lbl = QLabel(self.general_tab)
+        self.lang_lbl = QLabel(g_host)
+        self.theme_lbl = QLabel(g_host)
+        self.auto_lock_lbl = QLabel(g_host)
+        self.clip_clear_lbl = QLabel(g_host)
 
         g_form.addRow(self.lang_lbl, self.lang_combo)
         g_form.addRow(self.theme_lbl, self.theme_combo)
         g_form.addRow(self.auto_lock_lbl, self.auto_lock_spin)
         g_form.addRow(self.clip_clear_lbl, self.clip_clear_spin)
         g_form.addRow("", self.lock_min_chk)
+        g_scroll.setWidget(g_host)
+        g_outer.addWidget(g_scroll)
 
         # Tab 1: Cryptography & Backup
         self.sec_tab = QWidget(self.tabs)
-        sec_layout = QVBoxLayout(self.sec_tab)
+        sec_outer = QVBoxLayout(self.sec_tab)
+        sec_outer.setContentsMargins(0, 0, 0, 0)
+        sec_scroll = QScrollArea(self.sec_tab)
+        sec_scroll.setWidgetResizable(True)
+        sec_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sec_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        sec_host = QWidget(sec_scroll)
+        sec_layout = QVBoxLayout(sec_host)
+        sec_layout.setContentsMargins(14, 14, 14, 14)
+        sec_layout.setSpacing(14)
 
+        cipher_block = QVBoxLayout()
+        cipher_block.setSpacing(8)
         cipher_row = QHBoxLayout()
-        self.cipher_lbl = QLabel(self.sec_tab)
-        self.cipher_combo = QComboBox(self.sec_tab)
-        self.cipher_combo.addItem("AES-256-GCM", CipherAlgorithm.AES_256_GCM)
-        self.cipher_combo.addItem("ChaCha20-Poly1305", CipherAlgorithm.CHACHA20_POLY1305)
-        self.reencrypt_btn = QPushButton(self.sec_tab)
+        cipher_row.setSpacing(10)
+        self.cipher_lbl = QLabel(sec_host)
+        self.cipher_combo = QComboBox(sec_host)
+        self.cipher_combo.addItem("AES-256-GCM", CipherAlgorithm.AES_256_GCM.value)
+        self.cipher_combo.addItem("ChaCha20-Poly1305", CipherAlgorithm.CHACHA20_POLY1305.value)
+        self.reencrypt_btn = QPushButton(sec_host)
+        self.reencrypt_btn.setIcon(themed_icon("refresh", theme_name, size=16))
+        self.reencrypt_btn.setIconSize(QSize(16, 16))
+        self.reencrypt_btn.setMinimumHeight(34)
         cipher_row.addWidget(self.cipher_lbl)
-        cipher_row.addWidget(self.cipher_combo)
-        cipher_row.addWidget(self.reencrypt_btn)
-        sec_layout.addLayout(cipher_row)
+        cipher_row.addWidget(self.cipher_combo, stretch=1)
+        cipher_block.addLayout(cipher_row)
+        cipher_block.addWidget(self.reencrypt_btn)
+        sec_layout.addLayout(cipher_block)
 
         # Change Master Password Group
-        self.pw_group = QGroupBox(self.sec_tab)
+        self.pw_group = QGroupBox(sec_host)
         pw_form = QFormLayout(self.pw_group)
-        self.cur_pw_field = PasswordField(translator, parent=self.pw_group)
-        self.new_pw_field = PasswordField(translator, parent=self.pw_group)
-        self.pw_meter = StrengthMeter(
-            translator, theme_name=current_settings.theme, parent=self.pw_group
+        pw_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        pw_form.setHorizontalSpacing(14)
+        pw_form.setVerticalSpacing(10)
+        self.cur_pw_field = PasswordField(
+            translator,
+            theme_name=theme_name,
+            parent=self.pw_group,
         )
+        self.new_pw_field = PasswordField(
+            translator,
+            theme_name=theme_name,
+            parent=self.pw_group,
+        )
+        self.pw_meter = StrengthMeter(translator, theme_name=theme_name, parent=self.pw_group)
         self.rotate_dek_chk = QCheckBox(self.pw_group)
         self.change_pw_btn = QPushButton(self.pw_group)
+        self.change_pw_btn.setIcon(themed_icon("key", theme_name, size=16))
+        self.change_pw_btn.setIconSize(QSize(16, 16))
+        self.change_pw_btn.setMinimumHeight(34)
         self.cur_pw_lbl = QLabel(self.pw_group)
         self.new_pw_lbl = QLabel(self.pw_group)
         pw_form.addRow(self.cur_pw_lbl, self.cur_pw_field)
@@ -141,38 +190,62 @@ class SettingsDialog(QDialog):
         sec_layout.addWidget(self.pw_group)
 
         # Backup & Export Group
-        self.backup_group = QGroupBox(self.sec_tab)
-        b_layout = QHBoxLayout(self.backup_group)
+        self.backup_group = QGroupBox(sec_host)
+        b_flow = FlowLayout(self.backup_group, margin=12, h_spacing=10, v_spacing=8)
         self.export_vault_btn = QPushButton(self.backup_group)
+        self.export_vault_btn.setIcon(themed_icon("upload", theme_name, size=16))
+        self.export_vault_btn.setIconSize(QSize(16, 16))
+        self.export_vault_btn.setMinimumHeight(34)
         self.export_excel_btn = QPushButton(self.backup_group)
         self.export_excel_btn.setObjectName("DangerButton")
-        b_layout.addWidget(self.export_vault_btn)
-        b_layout.addWidget(self.export_excel_btn)
+        self.export_excel_btn.setIcon(themed_icon("download", theme_name, on_accent=True, size=16))
+        self.export_excel_btn.setIconSize(QSize(16, 16))
+        self.export_excel_btn.setMinimumHeight(34)
+        b_flow.addWidget(self.export_vault_btn)
+        b_flow.addWidget(self.export_excel_btn)
         sec_layout.addWidget(self.backup_group)
 
         # Quick Unlock (Windows DPAPI) Group
-        self.quick_group = QGroupBox(self.sec_tab)
-        q_layout = QHBoxLayout(self.quick_group)
+        self.quick_group = QGroupBox(sec_host)
+        q_flow = FlowLayout(self.quick_group, margin=12, h_spacing=10, v_spacing=8)
         self.enable_quick_btn = QPushButton(self.quick_group)
+        self.enable_quick_btn.setIcon(themed_icon("shield_check", theme_name, size=16))
+        self.enable_quick_btn.setIconSize(QSize(16, 16))
+        self.enable_quick_btn.setMinimumHeight(34)
         self.disable_quick_btn = QPushButton(self.quick_group)
-        q_layout.addWidget(self.enable_quick_btn)
-        q_layout.addWidget(self.disable_quick_btn)
+        self.disable_quick_btn.setIcon(themed_icon("lock", theme_name, size=16))
+        self.disable_quick_btn.setIconSize(QSize(16, 16))
+        self.disable_quick_btn.setMinimumHeight(34)
+        q_flow.addWidget(self.enable_quick_btn)
+        q_flow.addWidget(self.disable_quick_btn)
         sec_layout.addWidget(self.quick_group)
         self.quick_group.setVisible(quick_unlock is not None and quick_unlock.is_available())
 
-        self.status_lbl = QLabel(self.sec_tab)
+        self.status_lbl = QLabel(sec_host)
         self.status_lbl.setObjectName("MutedLabel")
+        self.status_lbl.setWordWrap(True)
         sec_layout.addWidget(self.status_lbl)
+        sec_layout.addStretch()
+
+        sec_scroll.setWidget(sec_host)
+        sec_outer.addWidget(sec_scroll)
 
         self.tabs.addTab(self.general_tab, "")
         self.tabs.addTab(self.sec_tab, "")
 
         # Bottom buttons
         bottom = QHBoxLayout()
+        bottom.setSpacing(10)
         bottom.addStretch()
         self.close_btn = QPushButton(self)
+        self.close_btn.setIcon(themed_icon("x", theme_name, size=16))
+        self.close_btn.setIconSize(QSize(16, 16))
+        self.close_btn.setMinimumHeight(36)
         self.save_btn = QPushButton(self)
         self.save_btn.setObjectName("PrimaryButton")
+        self.save_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.save_btn.setIconSize(QSize(16, 16))
+        self.save_btn.setMinimumHeight(36)
         bottom.addWidget(self.close_btn)
         bottom.addWidget(self.save_btn)
         root.addLayout(bottom)
@@ -180,7 +253,7 @@ class SettingsDialog(QDialog):
         if session is None:
             self.sec_tab.setEnabled(False)
         else:
-            idx = self.cipher_combo.findData(session.meta.default_cipher_id)
+            idx = self.cipher_combo.findData(session.meta.default_cipher_id.value)
             if idx >= 0:
                 self.cipher_combo.setCurrentIndex(idx)
 
@@ -243,22 +316,22 @@ class SettingsDialog(QDialog):
         self._settings = updated
         self._settings_svc.save(updated)
         if self._session is not None:
-            cipher = self.cipher_combo.currentData()
-            if (
-                isinstance(cipher, CipherAlgorithm)
-                and cipher is not self._session.meta.default_cipher_id
-            ):
-                self._auth.switch_default_cipher(self._session, cipher, reencrypt_all=False)
-                self.vault_mutated.emit()
+            cipher_raw = self.cipher_combo.currentData()
+            if cipher_raw is not None:
+                cipher = CipherAlgorithm.from_str(str(cipher_raw))
+                if cipher is not self._session.meta.default_cipher_id:
+                    self._auth.switch_default_cipher(self._session, cipher, reencrypt_all=False)
+                    self.vault_mutated.emit()
         self.settings_applied.emit(updated)
         self.accept()
 
     def _on_reencrypt_all(self) -> None:
         if self._session is None:
             return
-        cipher = self.cipher_combo.currentData()
-        if not isinstance(cipher, CipherAlgorithm):
+        cipher_raw = self.cipher_combo.currentData()
+        if cipher_raw is None:
             return
+        cipher = CipherAlgorithm.from_str(str(cipher_raw))
         self._set_busy(True)
         self._worker = run_in_background(
             self._auth.switch_default_cipher,

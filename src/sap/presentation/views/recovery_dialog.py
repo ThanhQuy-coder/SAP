@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -23,6 +26,7 @@ from sap.application import AuthService, ClipboardService, UnlockedSession
 from sap.core.password import analyze_password_strength
 from sap.presentation.components import PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_in_background
 
 
@@ -42,74 +46,122 @@ class RecoveryDialog(QDialog):
         self._translator = translator
         self._auth = auth_service
         self._clipboard = clipboard_service
+        self._theme_name = theme_name
         self._worker: WorkerRunnable | None = None
         self.recovered_session: UnlockedSession | None = None
 
-        self.setMinimumWidth(520)
+        self.setMinimumSize(520, 400)
+        self.resize(600, 480)
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
         self.stack = QStackedWidget(self)
         root.addWidget(self.stack)
 
         # Page 0: Verify Recovery Key
         self.verify_page = QWidget(self.stack)
-        v_form = QFormLayout(self.verify_page)
-        path_row = QHBoxLayout()
-        self.vault_edit = QLineEdit(initial_vault_path, self.verify_page)
-        self.browse_btn = QPushButton(self.verify_page)
+        v_outer = QVBoxLayout(self.verify_page)
+        v_outer.setContentsMargins(0, 0, 0, 0)
+        v_outer.setSpacing(12)
+        v_scroll = QScrollArea(self.verify_page)
+        v_scroll.setWidgetResizable(True)
+        v_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        v_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        v_host = QWidget(v_scroll)
+        v_form = QFormLayout(v_host)
+        v_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        v_form.setContentsMargins(2, 2, 6, 2)
+        v_form.setHorizontalSpacing(14)
+        v_form.setVerticalSpacing(10)
+
+        path_box = QWidget(v_host)
+        path_box.setObjectName("TransparentRow")
+        path_row = QHBoxLayout(path_box)
+        path_row.setContentsMargins(0, 0, 0, 0)
+        path_row.setSpacing(8)
+        self.vault_edit = QLineEdit(initial_vault_path, path_box)
+        self.browse_btn = QPushButton(path_box)
+        self.browse_btn.setIcon(themed_icon("folder", theme_name, size=16))
+        self.browse_btn.setIconSize(QSize(16, 16))
+        self.browse_btn.setMinimumHeight(34)
         path_row.addWidget(self.vault_edit, stretch=1)
         path_row.addWidget(self.browse_btn)
-        path_box = QWidget(self.verify_page)
-        path_box.setLayout(path_row)
 
-        self.recovery_edit = QLineEdit(self.verify_page)
-        self.verify_status = QLabel(self.verify_page)
+        self.recovery_edit = QLineEdit(v_host)
+        self.verify_status = QLabel(v_host)
         self.verify_status.setObjectName("MutedLabel")
+        self.verify_status.setWordWrap(True)
 
-        self.vault_lbl = QLabel(self.verify_page)
-        self.key_lbl = QLabel(self.verify_page)
+        self.vault_lbl = QLabel(v_host)
+        self.key_lbl = QLabel(v_host)
         v_form.addRow(self.vault_lbl, path_box)
         v_form.addRow(self.key_lbl, self.recovery_edit)
         v_form.addRow("", self.verify_status)
+        v_scroll.setWidget(v_host)
+        v_outer.addWidget(v_scroll, stretch=1)
 
         v_btns = QHBoxLayout()
+        v_btns.setSpacing(10)
         v_btns.addStretch()
         self.cancel_btn = QPushButton(self.verify_page)
+        self.cancel_btn.setIcon(themed_icon("x", theme_name, size=16))
+        self.cancel_btn.setIconSize(QSize(16, 16))
+        self.cancel_btn.setMinimumHeight(36)
         self.verify_btn = QPushButton(self.verify_page)
         self.verify_btn.setObjectName("PrimaryButton")
+        self.verify_btn.setIcon(themed_icon("key", theme_name, on_accent=True, size=16))
+        self.verify_btn.setIconSize(QSize(16, 16))
+        self.verify_btn.setMinimumHeight(36)
         v_btns.addWidget(self.cancel_btn)
         v_btns.addWidget(self.verify_btn)
-        v_form.addRow(v_btns)
+        v_outer.addLayout(v_btns)
 
         # Page 1: Reset Master Password
         self.reset_page = QWidget(self.stack)
-        r_form = QFormLayout(self.reset_page)
-        self.new_pw_field = PasswordField(translator, parent=self.reset_page)
-        self.confirm_pw_field = PasswordField(translator, parent=self.reset_page)
-        self.strength_meter = StrengthMeter(
-            translator, theme_name=theme_name, parent=self.reset_page
-        )
-        self.ack_score2_chk = QCheckBox(self.reset_page)
-        self.ack_score2_chk.hide()
-        self.rotate_dek_chk = QCheckBox(self.reset_page)
-        self.rotate_dek_chk.setChecked(True)
-        self.reset_status = QLabel(self.reset_page)
-        self.reset_status.setObjectName("MutedLabel")
+        r_outer = QVBoxLayout(self.reset_page)
+        r_outer.setContentsMargins(0, 0, 0, 0)
+        r_outer.setSpacing(12)
+        r_scroll = QScrollArea(self.reset_page)
+        r_scroll.setWidgetResizable(True)
+        r_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        r_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        r_host = QWidget(r_scroll)
+        r_form = QFormLayout(r_host)
+        r_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        r_form.setContentsMargins(2, 2, 6, 2)
+        r_form.setHorizontalSpacing(14)
+        r_form.setVerticalSpacing(10)
 
-        self.new_pw_lbl = QLabel(self.reset_page)
-        self.confirm_pw_lbl = QLabel(self.reset_page)
+        self.new_pw_field = PasswordField(translator, theme_name=theme_name, parent=r_host)
+        self.confirm_pw_field = PasswordField(translator, theme_name=theme_name, parent=r_host)
+        self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=r_host)
+        self.ack_score2_chk = QCheckBox(r_host)
+        self.ack_score2_chk.hide()
+        self.rotate_dek_chk = QCheckBox(r_host)
+        self.rotate_dek_chk.setChecked(True)
+        self.reset_status = QLabel(r_host)
+        self.reset_status.setObjectName("MutedLabel")
+        self.reset_status.setWordWrap(True)
+
+        self.new_pw_lbl = QLabel(r_host)
+        self.confirm_pw_lbl = QLabel(r_host)
         r_form.addRow(self.new_pw_lbl, self.new_pw_field)
         r_form.addRow("", self.strength_meter)
         r_form.addRow("", self.ack_score2_chk)
         r_form.addRow(self.confirm_pw_lbl, self.confirm_pw_field)
         r_form.addRow("", self.rotate_dek_chk)
         r_form.addRow("", self.reset_status)
+        r_scroll.setWidget(r_host)
+        r_outer.addWidget(r_scroll, stretch=1)
 
         r_btns = QHBoxLayout()
         r_btns.addStretch()
         self.apply_btn = QPushButton(self.reset_page)
         self.apply_btn.setObjectName("PrimaryButton")
+        self.apply_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.apply_btn.setIconSize(QSize(16, 16))
+        self.apply_btn.setMinimumHeight(36)
         r_btns.addWidget(self.apply_btn)
-        r_form.addRow(r_btns)
+        r_outer.addLayout(r_btns)
 
         self.stack.addWidget(self.verify_page)
         self.stack.addWidget(self.reset_page)

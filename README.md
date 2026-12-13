@@ -10,7 +10,18 @@
 
 **SAP** là ứng dụng desktop giúp bạn lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu một cách an toàn ngay trên máy tính cá nhân (tối ưu cho **Windows 10/11**, kiến trúc mở rộng sang macOS/Linux). Toàn bộ dữ liệu nằm hoàn toàn trong các tệp `.vault` do chính bạn nắm giữ — không bắt buộc tạo tài khoản đám mây, không gửi mật khẩu thô ra ngoài máy.
 
+<p align="center">
+  <a href="#huong-dan-su-dung">Hướng dẫn sử dụng (Không cần biết lập trình)</a> •
+  <a href="#giao-dien">Giao diện thực tế</a> •
+  <a href="#tinh-nang">Tính năng nổi bật</a> •
+  <a href="#phim-tat">Phím tắt &amp; Dữ liệu</a> •
+  <a href="#kien-truc">Kiến trúc</a> •
+  <a href="#lap-trinh-vien">Dành cho lập trình viên</a>
+</p>
+
 ---
+
+<a id="giao-dien"></a>
 
 ## Giao diện ứng dụng thực tế
 
@@ -26,6 +37,8 @@
 </details>
 
 ---
+
+<a id="tinh-nang"></a>
 
 ## Tính năng nổi bật
 
@@ -46,6 +59,171 @@
 * **Sao lưu linh hoạt & Export Excel không tệp tạm:** Hỗ trợ Export/Import `.vault` mã hóa, tính năng phụ Export Excel `.xlsx` (cảnh báo đỏ, xác thực lại Master Password, dựng file trong `io.BytesIO()` và mã hóa OOXML Agile AES-256 bằng `msoffcrypto-tool` không chạm `%TEMP%`), đồng bộ Google Drive (`drive.file`, xoay vòng 5 phiên bản) và mở rộng **Keyfile 2FA** / **Windows DPAPI Quick Unlock** (kèm plugin tùy chọn Face Liveness tách rời khỏi bundle chính).
 
 ---
+
+<a id="huong-dan-su-dung"></a>
+
+## Hướng dẫn sử dụng đầy đủ (Dành cho người dùng không cần biết lập trình)
+
+Bạn **không cần cài Python hay gõ bất kỳ dòng lệnh nào** để sử dụng SAP hàng ngày. Chỉ cần dùng bản đóng gói sẵn (`SAP.exe`) và làm theo các bước bên dưới.
+
+### Bước 0: Mở ứng dụng & Hiểu nhanh 3 khái niệm cốt lõi
+
+1. **Cách chạy ứng dụng (Windows 10/11):**
+   * Tải gói nén **`SAP-win64-portable.zip`** (hoặc nhận thư mục **`SAP/`** đã đóng gói).
+   * Nhấp chuột phải vào tệp `.zip` → chọn **Extract All... (Giải nén)** vào một thư mục cố định (ví dụ `D:\Tools\SAP\`).
+   * Mở thư mục vừa giải nén và nhấp đúp **`SAP.exe`** để mở ứng dụng ngay (*không cần cài đặt*).
+   * *(Nếu Windows hiện thông báo xanh **"Windows protected your PC"** vì app chưa ký chứng chỉ thương mại)*: bấm **More info** → chọn **Run anyway** (chỉ thực hiện khi bạn tải từ nguồn chính thức).
+2. **Đổi ngôn ngữ & Giao diện:** Ở góc trên bên phải màn hình mở khóa, nhấn **`EN`** / **`VI`** để chuyển đổi **Tiếng Việt / English**, nhấn **`Sáng (Light)`** / **`Tối (Dark)`** để đổi nền sáng/tối tùy thích.
+3. **3 khái niệm bạn cần nhớ (chỉ mất 30 giây):**
+   * **Tệp Vault (`.vault`):** Giống như một chiếc **két sắt kỹ thuật số** nằm trên máy tính của bạn. Toàn bộ mật khẩu được khóa bên trong tệp này. Bạn có thể tạo nhiều tệp `.vault` riêng (ví dụ `personal.vault`, `congviec.vault`).
+   * **Master Password:** Chiếc **chìa khóa mở két hàng ngày**. Hãy đặt thật chắc và dễ nhớ với riêng bạn (*tối thiểu 12 ký tự*).
+   * **Recovery Key:** **Chìa khóa dự phòng khẩn cấp** gồm 32 ký tự dùng để mở két sắt nếu bạn chẳng may quên Master Password.
+
+---
+
+### Bước 1: Tạo Vault (két sắt) lần đầu & Cất kỹ Recovery Key
+
+Khi mới dùng lần đầu và chưa có tệp `.vault`:
+
+1. Trên màn hình mở khóa, bấm nút **`+ Tạo Vault mới`**.
+2. Điền thông tin tạo Vault:
+   * **Tên Vault:** Đặt tên dễ nhớ (mặc định là `personal`).
+   * **Thư mục lưu:** Giữ nguyên đường dẫn gợi ý hoặc bấm **`Chọn tệp...`** nếu muốn lưu thẳng vào ổ đĩa `D:\`, `OneDrive`, hay `USB`.
+   * **Thuật toán AEAD:** Nên giữ nguyên **`AES-256-GCM (Recommended)`**.
+   * **Master Password:** Nhập mật khẩu chính **ít nhất 12 ký tự**. Thanh đo độ mạnh bên dưới sẽ hiển thị điểm từ `0/4` đến `4/4` và ước tính thời gian bẻ khóa:
+     * Nên đặt để thanh đạt màu xanh (**Mạnh `3/4`** hoặc **Rất mạnh `4/4`**), ví dụ một câu riêng tư có chữ hoa, số và ký tự đặc biệt.
+     * Nếu mật khẩu chỉ ở mức **Trung bình (`2/4`)**, ứng dụng sẽ hiện thêm ô xác nhận bạn tự chịu rủi ro mới cho phép tạo; mật khẩu **Rất yếu / Yếu (`0/4`–`1/4`)** sẽ bị từ chối để bảo vệ dữ liệu cho bạn.
+   * **Xác nhận Master Password:** Nhập lại đúng mật khẩu vừa đặt bên trên.
+3. Bấm **`Khởi tạo Vault`**.
+4. **QUAN TRỌNG NHẤT — Lưu Recovery Key ngay lập tức:**
+   * Màn hình cảnh báo màu đỏ sẽ hiện ra chuỗi **Recovery Key** 32 ký tự dạng `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`.
+   * **Đây là lần duy nhất chuỗi này được hiển thị.** Hãy bấm **`Sao chép`**, in/viết ra giấy hoặc cất vào nơi an toàn tách biệt với máy tính.
+   * Tích vào ô **`Tôi xác nhận đã lưu Recovery Key ở nơi an toàn`** rồi nhấn **`Hoàn tất và Vào Vault`**.
+
+> [!CAUTION]
+> **Nguyên tắc sống còn:** SAP chạy hoàn toàn ngoại tuyến trên máy bạn, không có máy chủ trung tâm nên **không có nút "Gửi email đặt lại mật khẩu"**. Nếu làm mất **cả Master Password lẫn Recovery Key**, dữ liệu bên trong sẽ không thể khôi phục được.
+
+---
+
+### Bước 2: Mở khóa Vault hàng ngày
+
+1. Mở **`SAP.exe`**.
+2. Tại mục **`Vault gần đây:`**, chọn tên tệp `.vault` bạn hay dùng (hoặc bấm **`Chọn tệp...`** để trỏ tới tệp `.vault` ở thư mục khác / trên USB).
+3. Nhập **Master Password**. Bạn có thể bấm biểu tượng **con mắt (👁)** bên cạnh ô mật khẩu để hiện chữ kiểm tra xem mình có gõ nhầm phím hay quên tắt `Caps Lock` / bộ gõ tiếng Việt (`Unikey`) hay không.
+4. Nhấn nút **`Mở khóa Vault`** (hoặc bấm phím `Enter`).
+5. *(Tùy chọn mở nhanh trên máy cá nhân)*: Nếu bạn đã bật **Quick Unlock (Windows DPAPI)** trong phần Cài đặt trên chính máy Windows này, nút **`Mở khóa nhanh (Windows DPAPI)`** sẽ hiện lên cho phép mở khóa một chạm mà không cần gõ lại Master Password dài mỗi lần.
+
+---
+
+### Bước 3: Thêm, Tìm kiếm & Sao chép mật khẩu an toàn
+
+Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mục bên trái** — **Bảng tài khoản ở giữa** — **Chi tiết tài khoản bên phải**.
+
+#### 1. Thêm tài khoản mới
+1. Nhấn nút **`+ Thêm mới (Ctrl+N)`** trên thanh công cụ (hoặc nhấn phím `Ctrl + N`).
+2. Điền thông tin tài khoản:
+   * **Tiêu đề \*:** Tên dịch vụ để bạn dễ tìm (bắt buộc, ví dụ: *Vietcombank*, *Gmail cá nhân*, *Tài khoản công ty*).
+   * **Phân loại:** Chọn nhóm phù hợp (`Web`, `Ngân hàng`, `Game`, `Công việc`, `Ghi chú bảo mật`).
+   * **Tags:** Nhập từ khóa phụ cách nhau bằng dấu phẩy (ví dụ: `ngan hang, quan trong`).
+   * **Tên đăng nhập / Email** & **Mật khẩu:** Nếu muốn tạo mật khẩu mạnh tự động, bấm **`Tạo ngẫu nhiên...`** ngay cạnh ô mật khẩu.
+   * **Địa chỉ URL** & **TOTP Secret *(tùy chọn)*:** Nếu tài khoản có bật bảo mật 2 lớp (2FA Authenticator), bạn có thể dán mã bí mật `Base32` vào ô **TOTP Secret** để SAP hiển thị luôn mã 6 số mỗi khi cần đăng nhập.
+   * **Ghi chú bảo mật & Đánh dấu yêu thích:** Ghi chú thêm mã PIN, câu trả lời phụ... hoặc tích yêu thích để ghim lên mục riêng.
+3. Nhấn **`Lưu`**.
+
+#### 2. Tìm kiếm & Lọc cực nhanh
+* Gõ trực tiếp vào thanh tìm kiếm phía trên (hoặc nhấn `Ctrl + F`) theo tên tài khoản, username, địa chỉ web hoặc tag.
+* **Hỗ trợ tìm tiếng Việt không dấu:** Gõ `ngan hang` hoặc `cong viec` vẫn tìm thấy chính xác `Ngân hàng` hoặc `Công việc`.
+* Nhấn vào các mục bên trái (**Tất cả tài khoản**, **Yêu thích**, từng **Phân loại**, hoặc **Thùng rác**) để lọc danh sách tức thì.
+
+#### 3. Xem chi tiết & Sao chép an toàn (Ẩn khỏi Win + V)
+1. Bấm vào một tài khoản trong bảng ở giữa để xem ở khung **Chi tiết tài khoản** bên phải.
+2. Mật khẩu luôn mặc định bị che dạng dấu chấm (`••••••`) để tránh người đứng cạnh nhìn trộm. Khi cần đối chiếu trực tiếp bằng mắt, nhấn biểu tượng **con mắt (👁)**. Nếu tài khoản có cài 2FA, mục **Mã 2FA (TOTP)** sẽ hiện sẵn mã 6 số kèm số giây còn hiệu lực (`Copy TOTP`).
+3. Để đăng nhập vào web/ứng dụng khác, hãy nhấn **`Copy Mật khẩu (Ctrl+C)`** hoặc **`Copy Username (Ctrl+Shift+C)`**.
+4. **Bảo vệ tự động sau khi Copy:**
+   * Ngay khi copy mật khẩu, thanh màu xanh lá phía trên sẽ hiện bộ đếm ngược **20 giây** (có thể đổi từ `10–60` giây trong Cài đặt). Hết thời gian, SAP **tự động xóa mật khẩu khỏi Clipboard** *(chỉ xóa khi Clipboard vẫn đang giữ đúng mật khẩu đó — nếu bạn đã copy văn bản khác, SAP sẽ không xóa nhầm)*.
+   * Trên Windows 10/11, dữ liệu copy từ SAP được đánh dấu **không lưu vào Lịch sử Clipboard (`Win + V`)** và không đồng bộ lên Cloud.
+
+#### 4. Chỉnh sửa & Xóa tài khoản
+* **Sửa:** Nhấp đúp trực tiếp vào dòng tài khoản trong bảng hoặc bấm **`Chỉnh sửa`** ở khung bên phải.
+* **Xóa tạm thời:** Bấm **`Chuyển vào Thùng rác`** — dữ liệu được chuyển sang mục **Thùng rác** bên trái; nếu xóa nhầm, vào **Thùng rác** và bấm **`Khôi phục`**.
+* **Xóa hẳn:** Khi mở mục **Thùng rác**, nút **`Xóa vĩnh viễn`** hoặc **`Dọn sạch Thùng rác`** sẽ xóa sạch dữ liệu hoàn toàn và không thể hoàn tác.
+
+---
+
+### Bước 4: Sinh mật khẩu mạnh & Kiểm tra sức khỏe mật khẩu
+
+* **Bộ sinh mật khẩu (`Sinh mật khẩu`):**
+  * **Tab `Ký tự ngẫu nhiên`:** Điều chỉnh độ dài (`8–128` ký tự), chọn chữ hoa, chữ thường, số, ký tự đặc biệt, hoặc tích **Loại bỏ ký tự dễ nhầm (`0, O, I, l, 1`)** để dễ đọc khi gõ sang điện thoại.
+  * **Tab `Cụm từ dễ nhớ (Diceware)`:** Ghép `4–10` từ tiếng Anh ngẫu nhiên, chọn dấu ngăn cách (`-`, `_`, khoảng trắng, `.`) và viết hoa đầu từ — vừa cực khó bị dò ra vừa dễ nhớ.
+  * Nhấn **`Sinh lại`** để đổi phương án khác hoặc **`Sao chép`** để sử dụng.
+* **Kiểm tra sức khỏe (`Kiểm tra sức khỏe`):**
+  * Rà soát toàn bộ tài khoản đang hoạt động (trừ Thùng rác) để chỉ ra mật khẩu **yếu (`WEAK`)**, **dùng trùng nhau ở nhiều dịch vụ (`REUSED`)**, hoặc **đã quá `365` ngày chưa đổi (`OLD>365D`)** để bạn chủ động thay đổi.
+
+---
+
+### Bước 5: Khóa Vault, Tùy chỉnh Cài đặt & Sao lưu dữ liệu
+
+#### Tự động khóa & Khóa khẩn cấp
+* Bất cứ lúc nào rời khỏi máy tính, hãy nhấn **`Khóa (Ctrl+L)`** hoặc bấm tổ hợp **`Ctrl + L`**.
+* Ngoài ra, SAP mặc định tự khóa sau **5 phút** không có thao tác chuột/phím, và tự khóa ngay khi bạn khóa màn hình Windows (`Win + L`) hoặc gập máy vào chế độ Sleep.
+
+#### Tùy chỉnh & Sao lưu trong `Cài đặt`
+* **Tab `Giao diện · Khóa`:**
+  * Đổi **Ngôn ngữ** (`Tiếng Việt` / `English`) và **Giao diện** (`Tối (Dark)` / `Sáng (Light)`).
+  * Điều chỉnh **Tự động khóa khi rảnh** (`1–30` phút), **Tự xóa Clipboard** (`10–60` giây), và bật/tắt tùy chọn **Khóa Vault khi thu nhỏ cửa sổ**.
+* **Tab `Mật mã · Sao lưu`:**
+  * **Đổi Master Password:** Nhập mật khẩu hiện tại & mật khẩu mới. Nên giữ hoặc tích **`Xoay vòng DEK mới + cấp lại Recovery Key`** nếu bạn nghi máy tính từng bị người khác truy cập *(hãy nhớ lưu lại **Recovery Key mới** hiện lên sau khi đổi!)*.
+  * **Sao lưu định kỳ (Khuyên dùng):** Bấm **`Xuất tệp .vault mã hóa`** để lưu bản dự phòng sang USB, ổ cứng ngoài hoặc tải tệp `.vault` này lên Google Drive / OneDrive cá nhân. Tệp `.vault` đã được mã hóa toàn bộ bên trong nên an toàn ngay cả khi lưu trên đám mây. Khi đổi máy mới, bạn chỉ cần mở SAP ở máy mới → bấm **`Nhập tệp .vault`** → mở bằng Master Password như bình thường.
+  * **Xuất Excel (`.xlsx`) được bảo vệ *(chỉ dùng khi thật sự cần)*:** SAP sẽ hiện cảnh báo đỏ và bắt bạn xác nhận lại Master Password + đặt mật khẩu bảo vệ cho tệp `.xlsx` (tệp Excel được mã hóa hoàn toàn trong bộ nhớ, không lưu tệp tạm trên máy). *Không gửi mật khẩu mở tệp Excel qua tin nhắn/email chung với tệp Excel.*
+  * **Quick Unlock (Windows DPAPI):** Cho phép bật hoặc tắt mở khóa nhanh trên chính máy Windows hiện tại. Không nên bật nếu bạn dùng chung máy tính hoặc dùng chung tài khoản Windows với người khác.
+
+---
+
+### Bước 6: Khôi phục khi lỡ quên Master Password
+
+1. Tại màn hình mở khóa ban đầu, bấm dòng chữ **`Quên mật khẩu? Khôi phục bằng Recovery Key`**.
+2. Kiểm tra đúng đường dẫn **`Tệp Vault (.vault)`** (bấm **`Chọn tệp...`** nếu chưa đúng).
+3. Dán hoặc gõ chuỗi **Recovery Key 32 ký tự** bạn đã lưu lúc tạo Vault *(hệ thống không phân biệt chữ hoa/thường và cho phép bỏ dấu gạch ngang `-`)*.
+4. Bấm **`Xác minh Recovery Key`**.
+5. Khi xác minh thành công, nhập **Master Password mới** (tối thiểu 12 ký tự) và xác nhận lại:
+   * Giữ dấu tích **`Xoay vòng khóa mới (Rotate DEK + Recovery Key)`** *(khuyên dùng)* để cấp một bộ khóa và Recovery Key mới an toàn.
+6. Bấm **`Đặt lại Master Password`** — nếu có xoay vòng khóa, hãy ghi lại **Recovery Key mới** hiển thị trên màn hình!
+
+---
+
+### Câu hỏi thường gặp (FAQ)
+
+* **Tôi có thể sao chép tệp `.vault` sang máy tính khác để dùng tiếp không?**
+  Có. Bạn chỉ cần bấm **Xuất tệp .vault mã hóa** (hoặc copy thẳng tệp `.vault`), mang sang máy mới mở SAP và bấm **Nhập tệp .vault**, sau đó đăng nhập bằng đúng Master Password (hoặc Recovery Key). *Lưu ý: Quick Unlock DPAPI gắn riêng với phần cứng/tài khoản Windows máy cũ nên cần bật lại trên máy mới.*
+* **Tải tệp `.vault` lên Google Drive hoặc gửi sang USB có sợ lộ mật khẩu không?**
+  Không, miễn là bạn giữ bí mật Master Password và Recovery Key đủ mạnh. Tệp `.vault` mã hóa toàn bộ cả tiêu đề dịch vụ, tên đăng nhập, URL lẫn ghi chú — không ai đọc được nội dung bên trong nếu không có khóa giải mã.
+* **Vì sao tôi bấm `Copy Mật khẩu` xong rồi nhấn `Win + V` lại không thấy mật khẩu?**
+  Đó là cơ chế bảo mật chủ động của SAP nhằm ngăn Windows 10/11 lưu mật khẩu nhạy cảm vào lịch sử Clipboard và đồng bộ lên Cloud. Bạn chỉ cần dán (`Ctrl + V`) trực tiếp vào ô đăng nhập trong vòng `20` giây trước khi Clipboard tự xóa.
+* **Làm mất cả Master Password lẫn Recovery Key thì có cách nào lấy lại không?**
+  Không. Vì SAP bảo vệ quyền riêng tư tuyệt đối (Zero-Knowledge cục bộ), không lưu bản sao mật khẩu trên bất kỳ máy chủ nào nên không thể khôi phục nếu thiếu cả hai khóa trên.
+
+---
+
+<a id="phim-tat"></a>
+
+## Phím tắt & Đường dẫn dữ liệu
+
+| Phím tắt | Chức năng |
+| :--- | :--- |
+| `Ctrl + F` | Focus thanh tìm kiếm real-time |
+| `Ctrl + N` | Tạo tài khoản mới |
+| `Ctrl + C` | Sao chép mật khẩu tài khoản đang chọn (kèm Smart Auto-Clear) |
+| `Ctrl + Shift + C` | Sao chép tên đăng nhập |
+| `Ctrl + L` | Khóa Vault khẩn cấp và xóa sạch `DEK` khỏi RAM |
+
+* **Vault gợi ý mặc định:** `%LOCALAPPDATA%\SAP\vaults\` (hỗ trợ Multi-Vault tại bất kỳ vị trí nào trên đĩa)
+* **Cấu hình không nhạy cảm:** `%LOCALAPPDATA%\SAP\config\settings.json`
+* **Log đã lọc secret:** `%LOCALAPPDATA%\SAP\logs\sap.log`
+* **DPAPI Quick Unlock blobs:** `%LOCALAPPDATA%\SAP\quick_unlock\`
+
+---
+
+<a id="kien-truc"></a>
 
 ## Kiến trúc hệ thống
 
@@ -96,14 +274,18 @@ flowchart TB
 
 ---
 
-## Cài đặt & Khởi chạy (`uv`)
+<a id="lap-trinh-vien"></a>
 
-### Yêu cầu
+## Dành cho lập trình viên (Cài đặt từ mã nguồn, Kiểm định & Đóng gói)
+
+### Cài đặt & Khởi chạy (`uv`)
+
+#### Yêu cầu
 * **Python 3.12+**
 * **`uv`** (công cụ quản lý môi trường chuẩn của dự án)
 * Windows 10/11 (hỗ trợ đầy đủ Win32 Clipboard, Session Lock Monitor và DPAPI; có fallback POSIX cho macOS/Linux)
 
-### Chạy từ mã nguồn
+#### Chạy từ mã nguồn
 
 ```powershell
 # Cài đặt dependencies lõi + dev tools
@@ -119,9 +301,7 @@ uv run sap --check
 uv sync --extra face-auth
 ```
 
----
-
-## Kiểm định chất lượng & Bảo mật
+### Kiểm định chất lượng & Bảo mật
 
 ```powershell
 uv run ruff check .
@@ -137,9 +317,7 @@ uv run pytest --cov=src/sap/core/crypto --cov-fail-under=95 --cov-report=term-mi
 uv run pytest --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
 ```
 
----
-
-## Đóng gói bản phát hành Windows (`< 60 MB`)
+### Đóng gói bản phát hành Windows (`< 60 MB`)
 
 Dự án dùng `PySide6-Essentials` và `PyInstaller --onedir` (khởi động nhanh, không giải nén ra `%TEMP%`, giảm cảnh báo nhầm từ AV), tạo gói phân phối portable:
 
@@ -151,23 +329,6 @@ uv run python packaging/build.py
 * `dist/SAP/SAP.exe` — thư mục chạy độc lập (`~76.4 MB` giải nén).
 * `dist/SAP-win64-portable.zip` — gói nén phân phối (`~31.3 MB`, dưới ngưỡng mục tiêu `60 MB`).
 * Tự động chạy kiểm thử `--smoke` trực tiếp trên `SAP.exe` để xác minh resource, crypto, SQLite, Excel export và khởi tạo GUI.
-
----
-
-## Phím tắt & Đường dẫn dữ liệu
-
-| Phím tắt | Chức năng |
-| :--- | :--- |
-| `Ctrl + F` | Focus thanh tìm kiếm real-time |
-| `Ctrl + N` | Tạo tài khoản mới |
-| `Ctrl + C` | Sao chép mật khẩu tài khoản đang chọn (kèm Smart Auto-Clear) |
-| `Ctrl + Shift + C` | Sao chép tên đăng nhập |
-| `Ctrl + L` | Khóa Vault khẩn cấp và xóa sạch `DEK` khỏi RAM |
-
-* **Vault gợi ý mặc định:** `%LOCALAPPDATA%\SAP\vaults\` (hỗ trợ Multi-Vault tại bất kỳ vị trí nào trên đĩa)
-* **Cấu hình không nhạy cảm:** `%LOCALAPPDATA%\SAP\config\settings.json`
-* **Log đã lọc secret:** `%LOCALAPPDATA%\SAP\logs\sap.log`
-* **DPAPI Quick Unlock blobs:** `%LOCALAPPDATA%\SAP\quick_unlock\`
 
 ---
 

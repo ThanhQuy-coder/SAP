@@ -6,27 +6,39 @@ import json
 import threading
 from pathlib import Path
 
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
 from sap.application import (
+    AppSettings,
+    AuditFinding,
+    AuditService,
     AuthService,
     BackupService,
     ClipboardService,
     EntryService,
+    SecurityAuditReport,
     SettingsService,
 )
 from sap.core.exceptions import InvalidCredentialsError
-from sap.core.models import EntryCategory
+from sap.core.models import CipherAlgorithm, EntryCategory, EntrySummary, VaultEntry
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.resources import resource_path
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
-from sap.presentation.components import CopyToast, PasswordField, StrengthMeter
+from sap.presentation.components import CopyToast, FlowLayout, PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
-from sap.presentation.themes import load_stylesheet
-from sap.presentation.views import GeneratorDialog, MainWindow
+from sap.presentation.themes import load_stylesheet, themed_icon
+from sap.presentation.views import (
+    AuditDialog,
+    CreateVaultDialog,
+    EntryDialog,
+    GeneratorDialog,
+    MainWindow,
+    RecoveryDialog,
+    SettingsDialog,
+)
 from sap.presentation.workers import map_error_to_i18n_key, run_in_background
 
 
@@ -225,3 +237,415 @@ def test_main_window_unlock_search_copy_and_lock_flow(
         assert dek_ref == bytearray(len(dek_ref))
     finally:
         window.close()
+
+
+def test_qss_resolves_icons_and_combobox_popup_contrast(qtbot: QtBot) -> None:
+    """Both QSS themes resolve SVG placeholders, style ComboBox popups, and load all icons."""
+    _ = qtbot
+    import re
+
+    for theme in ("dark", "light"):
+        qss = load_stylesheet(theme)
+        assert "{{" not in qss
+        assert "QComboBox QAbstractItemView" in qss
+        assert "QComboBox::down-arrow" in qss
+        assert "QSpinBox::up-arrow" in qss
+        assert "QSpinBox::down-arrow" in qss
+        assert "QPushButton#IconButton" in qss
+        assert "QScrollArea" in qss
+        for url_match in re.findall(r"url\(([^)]+)\)", qss):
+            clean_path = url_match.strip().strip("\"'")
+            assert Path(clean_path).is_file(), f"Missing QSS asset: {clean_path}"
+
+    icons_dir = resource_path("assets/icons")
+    svg_files = sorted(icons_dir.glob("*.svg"))
+    assert len(svg_files) >= 20
+    for svg_path in svg_files:
+        for theme in ("dark", "light"):
+            icon = themed_icon(svg_path.stem, theme, size=16)
+            assert not icon.isNull()
+            assert not icon.pixmap(16, 16).isNull()
+            accent_icon = themed_icon(svg_path.stem, theme, on_accent=True, size=16)
+            assert not accent_icon.isNull()
+
+
+def test_password_field_icon_tooltip_and_no_clipped_text(qtbot: QtBot) -> None:
+    """PasswordField uses crisp eye/eye_off icons with tooltip and zero label truncation."""
+    translator = Translator("vi")
+    field = PasswordField(
+        translator,
+        placeholder_key="unlock.password_placeholder",
+        theme_name="dark",
+    )
+    qtbot.addWidget(field)
+    field.resize(340, 42)
+    field.show()
+    QApplication.processEvents()
+
+    assert field.toggle_btn.text() == ""
+    assert not field.toggle_btn.icon().isNull()
+    assert field.toggle_btn.width() >= 34
+    assert field.toggle_btn.toolTip() == translator.t("app.show_password")
+
+    field.toggle_btn.click()
+    assert field.line_edit.echoMode() == QLineEdit.EchoMode.Normal
+    assert not field.toggle_btn.icon().isNull()
+    assert field.toggle_btn.toolTip() == translator.t("app.hide_password")
+
+    translator.set_language("en")
+    assert field.toggle_btn.toolTip() == translator.t("app.hide_password")
+
+    field.set_theme("light")
+    assert not field.toggle_btn.icon().isNull()
+
+
+def test_responsive_flowlayout_wraps_cleanly_without_overlap(qtbot: QtBot) -> None:
+    """FlowLayout places buttons in one row when wide and wraps neatly when narrow."""
+    host = QWidget()
+    host.setMinimumWidth(180)
+    flow = FlowLayout(host, margin=4, h_spacing=8, v_spacing=8)
+    buttons: list[QPushButton] = []
+    for idx in range(5):
+        btn = QPushButton(f"Action Button {idx}", host)
+        btn.setMinimumHeight(34)
+        flow.addWidget(btn)
+        buttons.append(btn)
+
+    qtbot.addWidget(host)
+    host.resize(900, 140)
+    host.show()
+    QApplication.processEvents()
+
+    wide_ys = {btn.y() for btn in buttons}
+    assert len(wide_ys) == 1
+
+    host.resize(260, 260)
+    QApplication.processEvents()
+    narrow_ys = {btn.y() for btn in buttons}
+    assert len(narrow_ys) > 1
+    assert flow.heightForWidth(260) > flow.heightForWidth(900)
+    for i, a in enumerate(buttons):
+        assert a.width() >= a.minimumSizeHint().width() - 2
+        for b in buttons[i + 1 :]:
+            assert not a.geometry().intersects(b.geometry())
+
+
+def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """All buttons across UnlockView & MainVaultView carry icons and fit compact viewports."""
+    vault_path = tmp_path / "responsive.vault"
+    repo = SqliteVaultRepository()
+    wiper = CtypesMemoryWiper()
+    auth = AuthService(repo, wiper=wiper)
+    entries_svc = EntryService(repo)
+    clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
+    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    translator = Translator("vi")
+    session_mon = Win32SessionMonitor()
+
+    master_pw = "Mountain-River-Falcon-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    entries_svc.create_entry(
+        created.session,
+        title="GitHub Enterprise Workspace",
+        category=EntryCategory.WORK,
+        username="dev@company.example",
+        password="VeryStrongEntryPassword#42",
+        url="https://github.com/org/sap",
+        totp_secret="JBSWY3DPEHPK3PXP",
+    )
+    auth.lock(created.session)
+
+    window = MainWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        auth_service=auth,
+        entry_service=entries_svc,
+        clipboard_service=clipboard_svc,
+        backup_service=backup_svc,
+        session_monitor=session_mon,
+    )
+    qtbot.addWidget(window)
+    window.resize(880, 580)
+    window.show()
+    QApplication.processEvents()
+
+    try:
+        # UnlockView buttons all carry non-null SVG icons and non-clipped widths
+        uv = window.unlock_view
+        for btn in (
+            uv.theme_btn,
+            uv.browse_btn,
+            uv.unlock_btn,
+            uv.quick_unlock_btn,
+            uv.create_btn,
+            uv.import_btn,
+            uv.recover_btn,
+        ):
+            assert not btn.icon().isNull()
+
+        assert uv.card.width() >= 360
+        assert uv.unlock_btn.width() >= uv.unlock_btn.minimumSizeHint().width() - 2
+
+        # Unlock and inspect MainVaultView at compact 880x580
+        uv.path_edit.setText(str(vault_path))
+        uv.pw_field.set_text(master_pw)
+        uv.unlock_btn.click()
+        qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
+        QApplication.processEvents()
+
+        vv = window.vault_view
+        for btn in (
+            vv.new_btn,
+            vv.generator_btn,
+            vv.audit_btn,
+            vv.settings_btn,
+            vv.lock_btn,
+            vv.empty_trash_btn,
+            vv.copy_pw_btn,
+            vv.copy_user_btn,
+            vv.copy_totp_btn,
+            vv.edit_btn,
+            vv.trash_btn,
+            vv.restore_btn,
+            vv.delete_perm_btn,
+        ):
+            assert not btn.icon().isNull()
+
+        assert len(vv.search_edit.actions()) >= 1
+        assert not vv.search_edit.actions()[0].icon().isNull()
+        for row in range(vv.sidebar_list.count()):
+            item = vv.sidebar_list.item(row)
+            assert item.text().strip() != ""
+            assert not item.icon().isNull()
+
+        # Table renders clean formatted timestamp without +00:00 and readable columns
+        assert vv.search_edit.width() >= 200
+        assert vv.table.width() >= 300
+        assert vv.detail_card.width() >= 280
+        updated_cell = vv.table.item(0, 4)
+        assert updated_cell is not None
+        assert "+00:00" not in updated_cell.text()
+
+        # Visible toolbar buttons inside FlowLayout never overlap or clip below minimum
+        visible_toolbar_btns = [
+            b
+            for b in (vv.new_btn, vv.generator_btn, vv.audit_btn, vv.settings_btn, vv.lock_btn)
+            if b.isVisible()
+        ]
+        for i, a in enumerate(visible_toolbar_btns):
+            assert a.width() >= a.minimumSizeHint().width() - 2
+            for b in visible_toolbar_btns[i + 1 :]:
+                assert not a.geometry().intersects(b.geometry())
+
+        # Resize up to desktop width cleanly: all toolbar buttons sit on 1 row & refresh icons
+        window.resize(1240, 740)
+        QApplication.processEvents()
+        desktop_ys = {
+            b.y()
+            for b in (vv.new_btn, vv.generator_btn, vv.audit_btn, vv.settings_btn, vv.lock_btn)
+            if b.isVisible()
+        }
+        assert len(desktop_ys) == 1
+        window._on_quick_theme("light")
+        assert not vv.new_btn.icon().isNull()
+        assert not vv.lock_btn.icon().isNull()
+        assert not uv.unlock_btn.icon().isNull()
+    finally:
+        window.close()
+
+
+def test_all_dialogs_combobox_text_icons_and_retranslation(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Every modal dialog has icons, non-empty ComboBox labels in VI & EN, and retranslates live."""
+    vault_path = tmp_path / "dialogs.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
+    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    translator = Translator("vi")
+
+    created = auth.create_vault(vault_path, "Dialog-Strong-Passphrase-2026!")
+    session = created.session
+    try:
+        # 1. EntryDialog category ComboBox non-empty across locales + button icons
+        entry_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            existing=VaultEntry(
+                entry_id="id-1",
+                title="Sample Bank",
+                category=EntryCategory.BANKING,
+                username="user@bank.vn",
+                password="Secret#Password99",
+            ),
+        )
+        qtbot.addWidget(entry_dlg)
+        entry_dlg.show()
+        QApplication.processEvents()
+
+        assert entry_dlg.category_combo.count() == len(EntryCategory)
+        vi_cats = [
+            entry_dlg.category_combo.itemText(i) for i in range(entry_dlg.category_combo.count())
+        ]
+        assert all(text.strip() != "" for text in vi_cats)
+        assert "Ngân hàng" in vi_cats
+        assert entry_dlg.category_combo.view().model().rowCount() == len(EntryCategory)
+
+        translator.set_language("en")
+        en_cats = [
+            entry_dlg.category_combo.itemText(i) for i in range(entry_dlg.category_combo.count())
+        ]
+        assert "Banking" in en_cats
+        assert en_cats != vi_cats
+        for btn in (entry_dlg.generate_btn, entry_dlg.cancel_btn, entry_dlg.save_btn):
+            assert not btn.icon().isNull()
+
+        # Verify StrEnum category survives Qt QVariant serialization on save
+        entry_dlg._on_save()
+        assert entry_dlg.form_data is not None
+        assert entry_dlg.form_data.category is EntryCategory.BANKING
+
+        # 2. GeneratorDialog tabs, separator combo, and button icons
+        translator.set_language("vi")
+        gen_dlg = GeneratorDialog(translator, clipboard_svc, theme_name="dark")
+        qtbot.addWidget(gen_dlg)
+        gen_dlg.show()
+        QApplication.processEvents()
+        assert gen_dlg.sep_combo.count() == 4
+        assert gen_dlg.tabs.tabText(0) == translator.t("generator.mode_random")
+        for btn in (gen_dlg.regen_btn, gen_dlg.copy_btn, gen_dlg.use_btn, gen_dlg.close_btn):
+            assert not btn.icon().isNull()
+
+        # 3. CreateVaultDialog cipher combo (StrEnum round-trip) & button icons
+        create_dlg = CreateVaultDialog(translator, auth, clipboard_svc, theme_name="light")
+        qtbot.addWidget(create_dlg)
+        create_dlg.show()
+        QApplication.processEvents()
+        assert create_dlg.cipher_combo.count() == 2
+        assert all(
+            create_dlg.cipher_combo.itemText(i).strip() != ""
+            for i in range(create_dlg.cipher_combo.count())
+        )
+        chacha_idx = create_dlg.cipher_combo.findData(CipherAlgorithm.CHACHA20_POLY1305.value)
+        assert chacha_idx >= 0
+        create_dlg.cipher_combo.setCurrentIndex(chacha_idx)
+        assert (
+            CipherAlgorithm.from_str(str(create_dlg.cipher_combo.currentData()))
+            is CipherAlgorithm.CHACHA20_POLY1305
+        )
+        assert " & " not in create_dlg.finish_btn.text()
+        for btn in (
+            create_dlg.browse_btn,
+            create_dlg.cancel_btn,
+            create_dlg.submit_btn,
+            create_dlg.copy_rec_btn,
+            create_dlg.finish_btn,
+        ):
+            assert not btn.icon().isNull()
+
+        # 4. RecoveryDialog button icons, no mnemonic ampersands & retranslation
+        rec_dlg = RecoveryDialog(
+            translator,
+            auth,
+            clipboard_svc,
+            initial_vault_path=str(vault_path),
+            theme_name="dark",
+        )
+        qtbot.addWidget(rec_dlg)
+        rec_dlg.show()
+        QApplication.processEvents()
+        assert " & " not in rec_dlg.rotate_dek_chk.text()
+        for btn in (rec_dlg.browse_btn, rec_dlg.cancel_btn, rec_dlg.verify_btn, rec_dlg.apply_btn):
+            assert not btn.icon().isNull()
+
+        # 5. SettingsDialog ComboBoxes, cipher round-trip, zero Qt mnemonic '&', & icons
+        settings_dlg = SettingsDialog(
+            translator,
+            settings_svc,
+            AppSettings(language="vi", theme="dark"),
+            auth,
+            backup_svc,
+            session=session,
+        )
+        qtbot.addWidget(settings_dlg)
+        settings_dlg.show()
+        QApplication.processEvents()
+
+        for combo in (settings_dlg.lang_combo, settings_dlg.theme_combo, settings_dlg.cipher_combo):
+            assert isinstance(combo, QComboBox)
+            assert combo.count() >= 2
+            assert all(combo.itemText(i).strip() != "" for i in range(combo.count()))
+
+        assert settings_dlg.cipher_combo.findData(CipherAlgorithm.CHACHA20_POLY1305.value) >= 0
+        assert " & " not in settings_dlg.tabs.tabText(0)
+        assert " & " not in settings_dlg.tabs.tabText(1)
+        assert " & " not in settings_dlg.backup_group.title()
+        assert " & " not in settings_dlg.rotate_dek_chk.text()
+
+        translator.set_language("en")
+        assert settings_dlg.theme_combo.itemText(0) == "Dark"
+        assert settings_dlg.theme_combo.itemText(1) == "Light"
+
+        for btn in (
+            settings_dlg.reencrypt_btn,
+            settings_dlg.change_pw_btn,
+            settings_dlg.export_vault_btn,
+            settings_dlg.export_excel_btn,
+            settings_dlg.enable_quick_btn,
+            settings_dlg.disable_quick_btn,
+            settings_dlg.close_btn,
+            settings_dlg.save_btn,
+        ):
+            assert not btn.icon().isNull()
+
+        # 6. AuditDialog column translations, findings & close icon
+        sample_summary = EntrySummary(
+            entry_id="e1",
+            title="Legacy Account",
+            category=EntryCategory.WEB,
+            tags=(),
+            username="user@site.test",
+            url="https://site.test",
+            favorite=False,
+            created_at="2025-01-01T00:00:00Z",
+            updated_at="2025-01-01T00:00:00+00:00",
+            password_updated_at="2025-01-01T00:00:00Z",
+            deleted_at=None,
+            cipher_id=CipherAlgorithm.AES_256_GCM,
+        )
+        report = SecurityAuditReport(
+            total_active=1,
+            weak_count=1,
+            reused_count=0,
+            stale_count=1,
+            findings=(
+                AuditFinding(
+                    summary=sample_summary,
+                    score=1,
+                    is_weak=True,
+                    is_reused=False,
+                    is_stale=True,
+                ),
+            ),
+        )
+        audit_dlg = AuditDialog(translator, report, theme_name="dark")
+        qtbot.addWidget(audit_dlg)
+        audit_dlg.show()
+        QApplication.processEvents()
+        assert not audit_dlg.close_btn.icon().isNull()
+        score_hdr = audit_dlg.table.horizontalHeaderItem(2)
+        assert score_hdr is not None
+        assert score_hdr.text() == "Score"
+        translator.set_language("vi")
+        assert score_hdr.text() == "Điểm mạnh"
+        _ = AuditService()
+    finally:
+        auth.lock(session)

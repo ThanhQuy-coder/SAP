@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
-    QHBoxLayout,
+    QFrame,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -26,8 +28,9 @@ from sap.core.password import (
     parse_wordlist,
 )
 from sap.infrastructure.resources import resource_path
-from sap.presentation.components import StrengthMeter
+from sap.presentation.components import FlowLayout, StrengthMeter
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 
 
 class GeneratorDialog(QDialog):
@@ -43,20 +46,36 @@ class GeneratorDialog(QDialog):
         super().__init__(parent)
         self._translator = translator
         self._clipboard = clipboard_service
+        self._theme_name = theme_name
         self._wordlist = parse_wordlist(
             resource_path("assets/wordlists/diceware_en.txt").read_text(encoding="utf-8")
         )
         self.selected_password: str = ""
 
-        self.setMinimumWidth(460)
+        self.setMinimumSize(460, 440)
+        self.resize(520, 510)
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
 
-        self.tabs = QTabWidget(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget(scroll)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 4, 0)
+        content_layout.setSpacing(10)
+
+        self.tabs = QTabWidget(content)
         self.random_tab = QWidget(self.tabs)
         self.phrase_tab = QWidget(self.tabs)
 
         # Random tab
         rand_form = QFormLayout(self.random_tab)
+        rand_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        rand_form.setContentsMargins(14, 14, 14, 14)
+        rand_form.setHorizontalSpacing(14)
+        rand_form.setVerticalSpacing(8)
         self.length_spin = QSpinBox(self.random_tab)
         self.length_spin.setRange(8, 128)
         self.length_spin.setValue(16)
@@ -80,6 +99,10 @@ class GeneratorDialog(QDialog):
 
         # Passphrase tab
         phrase_form = QFormLayout(self.phrase_tab)
+        phrase_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        phrase_form.setContentsMargins(14, 14, 14, 14)
+        phrase_form.setHorizontalSpacing(14)
+        phrase_form.setVerticalSpacing(10)
         self.words_spin = QSpinBox(self.phrase_tab)
         self.words_spin.setRange(4, 10)
         self.words_spin.setValue(5)
@@ -94,31 +117,40 @@ class GeneratorDialog(QDialog):
 
         self.tabs.addTab(self.random_tab, "")
         self.tabs.addTab(self.phrase_tab, "")
-        root.addWidget(self.tabs)
+        content_layout.addWidget(self.tabs)
 
         # Output & strength
-        self.result_label = QLabel(self)
-        self.result_edit = QLineEdit(self)
+        self.result_label = QLabel(content)
+        self.result_edit = QLineEdit(content)
         self.result_edit.setReadOnly(True)
-        self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=self)
+        self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=content)
 
-        root.addWidget(self.result_label)
-        root.addWidget(self.result_edit)
-        root.addWidget(self.strength_meter)
+        content_layout.addWidget(self.result_label)
+        content_layout.addWidget(self.result_edit)
+        content_layout.addWidget(self.strength_meter)
+        content_layout.addStretch()
 
-        btn_row = QHBoxLayout()
-        self.regen_btn = QPushButton(self)
-        self.copy_btn = QPushButton(self)
-        self.use_btn = QPushButton(self)
+        scroll.setWidget(content)
+        root.addWidget(scroll, stretch=1)
+
+        btn_host = QWidget(self)
+        btn_host.setObjectName("TransparentRow")
+        btn_flow = FlowLayout(btn_host, margin=0, h_spacing=8, v_spacing=8)
+        self.regen_btn = QPushButton(btn_host)
+        self.regen_btn.setIcon(themed_icon("refresh", theme_name, size=16))
+        self.copy_btn = QPushButton(btn_host)
+        self.copy_btn.setIcon(themed_icon("copy", theme_name, size=16))
+        self.use_btn = QPushButton(btn_host)
         self.use_btn.setObjectName("PrimaryButton")
-        self.close_btn = QPushButton(self)
+        self.use_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.close_btn = QPushButton(btn_host)
+        self.close_btn.setIcon(themed_icon("x", theme_name, size=16))
 
-        btn_row.addWidget(self.regen_btn)
-        btn_row.addWidget(self.copy_btn)
-        btn_row.addStretch()
-        btn_row.addWidget(self.use_btn)
-        btn_row.addWidget(self.close_btn)
-        root.addLayout(btn_row)
+        for btn in (self.regen_btn, self.copy_btn, self.use_btn, self.close_btn):
+            btn.setIconSize(QSize(16, 16))
+            btn.setMinimumHeight(34)
+            btn_flow.addWidget(btn)
+        root.addWidget(btn_host)
 
         # Wiring
         self.tabs.currentChanged.connect(lambda _: self.regenerate())

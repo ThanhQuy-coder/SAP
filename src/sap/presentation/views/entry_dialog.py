@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -23,6 +26,7 @@ from sap.application import ClipboardService
 from sap.core.models import EntryCategory, VaultEntry
 from sap.presentation.components import PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 from sap.presentation.views.generator_dialog import GeneratorDialog
 
 
@@ -59,40 +63,63 @@ class EntryDialog(QDialog):
         self._is_edit = existing is not None
         self.form_data: EntryFormData | None = None
 
-        self.setMinimumWidth(480)
+        self.setMinimumSize(500, 480)
+        self.resize(580, 640)
         root = QVBoxLayout(self)
-        form = QFormLayout()
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
 
-        self.title_edit = QLineEdit(self)
-        self.category_combo = QComboBox(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        form_host = QWidget(scroll)
+        form = QFormLayout(form_host)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form.setContentsMargins(2, 2, 6, 2)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+
+        self.title_edit = QLineEdit(form_host)
+        self.category_combo = QComboBox(form_host)
         for cat in EntryCategory:
-            self.category_combo.addItem("", cat)
-        self.tags_edit = QLineEdit(self)
-        self.username_edit = QLineEdit(self)
+            self.category_combo.addItem("", cat.value)
+        self.tags_edit = QLineEdit(form_host)
+        self.username_edit = QLineEdit(form_host)
 
-        pw_row = QHBoxLayout()
-        self.password_field = PasswordField(translator, parent=self)
-        self.generate_btn = QPushButton(self)
+        pw_container = QWidget(form_host)
+        pw_container.setObjectName("TransparentRow")
+        pw_row = QHBoxLayout(pw_container)
+        pw_row.setContentsMargins(0, 0, 0, 0)
+        pw_row.setSpacing(8)
+        self.password_field = PasswordField(
+            translator,
+            theme_name=theme_name,
+            parent=pw_container,
+        )
+        self.generate_btn = QPushButton(pw_container)
+        self.generate_btn.setIcon(themed_icon("key", theme_name, size=15))
+        self.generate_btn.setIconSize(QSize(15, 15))
+        self.generate_btn.setMinimumHeight(34)
         pw_row.addWidget(self.password_field, stretch=1)
         pw_row.addWidget(self.generate_btn)
-        pw_container = QWidget(self)
-        pw_container.setLayout(pw_row)
 
-        self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=self)
-        self.url_edit = QLineEdit(self)
-        self.totp_edit = QLineEdit(self)
-        self.notes_edit = QPlainTextEdit(self)
-        self.notes_edit.setMaximumHeight(90)
-        self.favorite_chk = QCheckBox(self)
+        self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=form_host)
+        self.url_edit = QLineEdit(form_host)
+        self.totp_edit = QLineEdit(form_host)
+        self.notes_edit = QPlainTextEdit(form_host)
+        self.notes_edit.setMinimumHeight(80)
+        self.notes_edit.setMaximumHeight(110)
+        self.favorite_chk = QCheckBox(form_host)
 
-        self.title_lbl = QLabel(self)
-        self.category_lbl = QLabel(self)
-        self.tags_lbl = QLabel(self)
-        self.username_lbl = QLabel(self)
-        self.password_lbl = QLabel(self)
-        self.url_lbl = QLabel(self)
-        self.totp_lbl = QLabel(self)
-        self.notes_lbl = QLabel(self)
+        self.title_lbl = QLabel(form_host)
+        self.category_lbl = QLabel(form_host)
+        self.tags_lbl = QLabel(form_host)
+        self.username_lbl = QLabel(form_host)
+        self.password_lbl = QLabel(form_host)
+        self.url_lbl = QLabel(form_host)
+        self.totp_lbl = QLabel(form_host)
+        self.notes_lbl = QLabel(form_host)
 
         form.addRow(self.title_lbl, self.title_edit)
         form.addRow(self.category_lbl, self.category_combo)
@@ -104,20 +131,28 @@ class EntryDialog(QDialog):
         form.addRow(self.totp_lbl, self.totp_edit)
         form.addRow(self.notes_lbl, self.notes_edit)
         form.addRow("", self.favorite_chk)
-        root.addLayout(form)
+        scroll.setWidget(form_host)
+        root.addWidget(scroll, stretch=1)
 
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
         btn_row.addStretch()
         self.cancel_btn = QPushButton(self)
+        self.cancel_btn.setIcon(themed_icon("x", theme_name, size=16))
+        self.cancel_btn.setIconSize(QSize(16, 16))
+        self.cancel_btn.setMinimumHeight(36)
         self.save_btn = QPushButton(self)
         self.save_btn.setObjectName("PrimaryButton")
+        self.save_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.save_btn.setIconSize(QSize(16, 16))
+        self.save_btn.setMinimumHeight(36)
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.save_btn)
         root.addLayout(btn_row)
 
         if existing is not None:
             self.title_edit.setText(existing.title)
-            idx = self.category_combo.findData(existing.category)
+            idx = self.category_combo.findData(existing.category.value)
             if idx >= 0:
                 self.category_combo.setCurrentIndex(idx)
             self.tags_edit.setText(", ".join(existing.tags))
@@ -144,19 +179,21 @@ class EntryDialog(QDialog):
         self.title_lbl.setText(t("entry.title_label"))
         self.category_lbl.setText(t("entry.category_label"))
         self.tags_lbl.setText(t("entry.tags_label"))
+        self.tags_edit.setPlaceholderText(t("entry.tags_placeholder"))
         self.username_lbl.setText(t("entry.username_label"))
         self.password_lbl.setText(t("entry.password_label"))
         self.generate_btn.setText(t("entry.generate_btn"))
         self.url_lbl.setText(t("entry.url_label"))
         self.totp_lbl.setText(t("entry.totp_label"))
+        self.totp_edit.setPlaceholderText(t("entry.totp_placeholder"))
         self.notes_lbl.setText(t("entry.notes_label"))
         self.favorite_chk.setText(t("entry.favorite_label"))
         self.cancel_btn.setText(t("app.cancel"))
         self.save_btn.setText(t("app.save"))
         for idx in range(self.category_combo.count()):
-            cat = self.category_combo.itemData(idx)
-            if isinstance(cat, EntryCategory):
-                self.category_combo.setItemText(idx, t(f"vault.category.{cat.value}"))
+            cat_raw = self.category_combo.itemData(idx)
+            if isinstance(cat_raw, str) and cat_raw:
+                self.category_combo.setItemText(idx, t(f"vault.category.{cat_raw}"))
 
     def _open_generator(self) -> None:
         dlg = GeneratorDialog(
@@ -179,8 +216,11 @@ class EntryDialog(QDialog):
             )
             return
 
-        cat = self.category_combo.currentData()
-        category = cat if isinstance(cat, EntryCategory) else EntryCategory.WEB
+        cat_raw = self.category_combo.currentData()
+        try:
+            category = EntryCategory(str(cat_raw))
+        except ValueError:
+            category = EntryCategory.WEB
         tags = [t.strip() for t in self.tags_edit.text().split(",") if t.strip()]
         self.form_data = EntryFormData(
             title=title,

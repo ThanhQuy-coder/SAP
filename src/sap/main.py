@@ -136,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_frozen_smoke_suite()
 
     app = QApplication(args)
+    app.setStyle("Fusion")
     app.setApplicationName("SAP")
     app.setApplicationVersion(__version__)
 

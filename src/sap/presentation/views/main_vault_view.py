@@ -1,9 +1,9 @@
-"""Unlocked main vault dashboard with in-memory search, filters, details, and shortcuts."""
+"""Unlocked main vault dashboard with responsive FlowLayout, SVG icons, and shortcuts."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -28,8 +30,15 @@ from sap.application import EntryService, UnlockedSession
 from sap.core.exceptions import CryptoError
 from sap.core.models import EntryCategory, EntrySummary, VaultEntry
 from sap.core.password import generate_totp
-from sap.presentation.components import CopyToast, PasswordField
+from sap.presentation.components import CopyToast, FlowLayout, PasswordField
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
+
+
+def _format_display_timestamp(raw: str) -> str:
+    if len(raw) >= 16 and "T" in raw:
+        return raw[:16].replace("T", " ")
+    return raw
 
 
 class MainVaultView(QWidget):
@@ -46,119 +55,178 @@ class MainVaultView(QWidget):
         self,
         translator: Translator,
         entry_service: EntryService,
+        theme_name: str = "dark",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._entries = entry_service
+        self._theme_name = theme_name
         self._session: UnlockedSession | None = None
         self._summaries: list[EntrySummary] = []
         self._selected_entry_id: str | None = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
+        root.setContentsMargins(14, 12, 14, 14)
         root.setSpacing(10)
 
-        # Top toolbar
-        toolbar = QHBoxLayout()
-        self.search_edit = QLineEdit(self)
-        self.new_btn = QPushButton(self)
+        # Responsive 2-row header: FlowLayout toolbar buttons on top + expanding search bar below
+        actions_host = QWidget(self)
+        actions_host.setObjectName("TransparentRow")
+        actions_flow = FlowLayout(actions_host, margin=0, h_spacing=8, v_spacing=6)
+        self.new_btn = QPushButton(actions_host)
         self.new_btn.setObjectName("PrimaryButton")
-        self.generator_btn = QPushButton(self)
-        self.audit_btn = QPushButton(self)
-        self.settings_btn = QPushButton(self)
-        self.lock_btn = QPushButton(self)
+        self.generator_btn = QPushButton(actions_host)
+        self.audit_btn = QPushButton(actions_host)
+        self.settings_btn = QPushButton(actions_host)
+        self.lock_btn = QPushButton(actions_host)
         self.lock_btn.setObjectName("DangerButton")
 
-        toolbar.addWidget(self.search_edit, stretch=1)
-        toolbar.addWidget(self.new_btn)
-        toolbar.addWidget(self.generator_btn)
-        toolbar.addWidget(self.audit_btn)
-        toolbar.addWidget(self.settings_btn)
-        toolbar.addWidget(self.lock_btn)
-        root.addLayout(toolbar)
+        for btn in (
+            self.new_btn,
+            self.generator_btn,
+            self.audit_btn,
+            self.settings_btn,
+            self.lock_btn,
+        ):
+            btn.setIconSize(QSize(16, 16))
+            btn.setMinimumHeight(34)
+            actions_flow.addWidget(btn)
 
-        self.copy_toast = CopyToast(translator, parent=self)
+        self.search_edit = QLineEdit(self)
+        self.search_edit.setMinimumWidth(240)
+        self.search_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._search_action: QAction = self.search_edit.addAction(
+            themed_icon("search", theme_name, size=16),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
+
+        root.addWidget(actions_host)
+        root.addWidget(self.search_edit)
+
+        self.copy_toast = CopyToast(translator, theme_name=theme_name, parent=self)
         root.addWidget(self.copy_toast)
 
         # Main 3-pane splitter: Sidebar | Table | Details
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        splitter.setChildrenCollapsible(False)
 
         # Left sidebar
         left_panel = QWidget(splitter)
+        left_panel.setMinimumWidth(170)
+        left_panel.setMaximumWidth(240)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
         self.sidebar_list = QListWidget(left_panel)
+        self.sidebar_list.setIconSize(QSize(16, 16))
         self._populate_sidebar_items()
         self.empty_trash_btn = QPushButton(left_panel)
         self.empty_trash_btn.setObjectName("DangerButton")
+        self.empty_trash_btn.setIconSize(QSize(16, 16))
         self.empty_trash_btn.hide()
         left_layout.addWidget(self.sidebar_list, stretch=1)
         left_layout.addWidget(self.empty_trash_btn)
 
         # Center table (renders EntrySummary only — never plaintext passwords!)
         self.table = QTableWidget(0, 5, splitter)
+        self.table.setMinimumWidth(360)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(34)
 
-        # Right detail pane
+        header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(80)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+
+        # Right detail pane wrapped in QScrollArea for responsive small-height screens
         self.detail_card = QFrame(splitter)
         self.detail_card.setObjectName("Card")
-        detail_layout = QVBoxLayout(self.detail_card)
-        detail_layout.setContentsMargins(14, 14, 14, 14)
-        detail_layout.setSpacing(8)
+        self.detail_card.setMinimumWidth(300)
+        detail_outer = QVBoxLayout(self.detail_card)
+        detail_outer.setContentsMargins(0, 0, 0, 0)
 
-        self.detail_header_lbl = QLabel(self.detail_card)
+        detail_scroll = QScrollArea(self.detail_card)
+        detail_scroll.setWidgetResizable(True)
+        detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        detail_content = QWidget(detail_scroll)
+        detail_layout = QVBoxLayout(detail_content)
+        detail_layout.setContentsMargins(16, 14, 16, 14)
+        detail_layout.setSpacing(10)
+
+        self.detail_header_lbl = QLabel(detail_content)
         self.detail_header_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
-        self.detail_empty_lbl = QLabel(self.detail_card)
+        self.detail_empty_lbl = QLabel(detail_content)
         self.detail_empty_lbl.setObjectName("MutedLabel")
+        self.detail_empty_lbl.setWordWrap(True)
 
-        self.detail_title_val = QLabel(self.detail_card)
+        self.detail_title_val = QLabel(detail_content)
         self.detail_title_val.setStyleSheet("font-size: 15px; font-weight: 600;")
-        self.detail_cat_val = QLabel(self.detail_card)
+        self.detail_title_val.setWordWrap(True)
+        self.detail_cat_val = QLabel(detail_content)
         self.detail_cat_val.setObjectName("MutedLabel")
-        self.detail_user_val = QLineEdit(self.detail_card)
+
+        self.detail_user_val = QLineEdit(detail_content)
         self.detail_user_val.setReadOnly(True)
-        self.detail_pw_field = PasswordField(translator, read_only=True, parent=self.detail_card)
-        self.detail_totp_row = QHBoxLayout()
-        self.detail_totp_lbl = QLabel(self.detail_card)
-        self.detail_totp_val = QLabel(self.detail_card)
+        self.detail_pw_field = PasswordField(
+            translator,
+            read_only=True,
+            theme_name=theme_name,
+            parent=detail_content,
+        )
+
+        self.detail_totp_widget = QWidget(detail_content)
+        self.detail_totp_widget.setObjectName("TransparentRow")
+        self.detail_totp_row = QHBoxLayout(self.detail_totp_widget)
+        self.detail_totp_row.setContentsMargins(0, 2, 0, 2)
+        self.detail_totp_lbl = QLabel(self.detail_totp_widget)
+        self.detail_totp_val = QLabel(self.detail_totp_widget)
         self.detail_totp_val.setStyleSheet("font-weight: 700; font-size: 15px;")
-        self.copy_totp_btn = QPushButton(self.detail_card)
+        self.copy_totp_btn = QPushButton(self.detail_totp_widget)
+        self.copy_totp_btn.setIconSize(QSize(15, 15))
         self.detail_totp_row.addWidget(self.detail_totp_lbl)
         self.detail_totp_row.addWidget(self.detail_totp_val, stretch=1)
         self.detail_totp_row.addWidget(self.copy_totp_btn)
-        self.detail_totp_widget = QWidget(self.detail_card)
-        self.detail_totp_widget.setObjectName("TransparentRow")
-        self.detail_totp_widget.setLayout(self.detail_totp_row)
         self.detail_totp_widget.hide()
 
-        self.detail_url_val = QLineEdit(self.detail_card)
+        self.detail_url_val = QLineEdit(detail_content)
         self.detail_url_val.setReadOnly(True)
-        self.detail_notes_val = QPlainTextEdit(self.detail_card)
+        self.detail_notes_val = QPlainTextEdit(detail_content)
         self.detail_notes_val.setReadOnly(True)
-        self.detail_notes_val.setMaximumHeight(110)
+        self.detail_notes_val.setMinimumHeight(76)
+        self.detail_notes_val.setMaximumHeight(120)
 
-        copy_btns = QHBoxLayout()
-        self.copy_pw_btn = QPushButton(self.detail_card)
+        self.copy_actions_host = QWidget(detail_content)
+        self.copy_actions_host.setObjectName("TransparentRow")
+        copy_btns = FlowLayout(self.copy_actions_host, margin=0, h_spacing=8, v_spacing=8)
+        self.copy_pw_btn = QPushButton(self.copy_actions_host)
         self.copy_pw_btn.setObjectName("PrimaryButton")
-        self.copy_user_btn = QPushButton(self.detail_card)
-        copy_btns.addWidget(self.copy_pw_btn)
-        copy_btns.addWidget(self.copy_user_btn)
+        self.copy_user_btn = QPushButton(self.copy_actions_host)
+        for btn in (self.copy_pw_btn, self.copy_user_btn):
+            btn.setIconSize(QSize(16, 16))
+            btn.setMinimumHeight(34)
+            copy_btns.addWidget(btn)
 
-        crud_btns = QHBoxLayout()
-        self.edit_btn = QPushButton(self.detail_card)
-        self.trash_btn = QPushButton(self.detail_card)
-        self.restore_btn = QPushButton(self.detail_card)
-        self.delete_perm_btn = QPushButton(self.detail_card)
+        self.crud_actions_host = QWidget(detail_content)
+        self.crud_actions_host.setObjectName("TransparentRow")
+        crud_btns = FlowLayout(self.crud_actions_host, margin=0, h_spacing=8, v_spacing=8)
+        self.edit_btn = QPushButton(self.crud_actions_host)
+        self.trash_btn = QPushButton(self.crud_actions_host)
+        self.restore_btn = QPushButton(self.crud_actions_host)
+        self.delete_perm_btn = QPushButton(self.crud_actions_host)
         self.delete_perm_btn.setObjectName("DangerButton")
-        crud_btns.addWidget(self.edit_btn)
-        crud_btns.addWidget(self.trash_btn)
-        crud_btns.addWidget(self.restore_btn)
-        crud_btns.addWidget(self.delete_perm_btn)
+        for btn in (self.edit_btn, self.trash_btn, self.restore_btn, self.delete_perm_btn):
+            btn.setIconSize(QSize(16, 16))
+            btn.setMinimumHeight(34)
+            crud_btns.addWidget(btn)
 
         detail_layout.addWidget(self.detail_header_lbl)
         detail_layout.addWidget(self.detail_empty_lbl)
@@ -169,14 +237,20 @@ class MainVaultView(QWidget):
         detail_layout.addWidget(self.detail_totp_widget)
         detail_layout.addWidget(self.detail_url_val)
         detail_layout.addWidget(self.detail_notes_val)
-        detail_layout.addLayout(copy_btns)
-        detail_layout.addLayout(crud_btns)
+        detail_layout.addWidget(self.copy_actions_host)
+        detail_layout.addWidget(self.crud_actions_host)
         detail_layout.addStretch()
+
+        detail_scroll.setWidget(detail_content)
+        detail_outer.addWidget(detail_scroll)
 
         splitter.addWidget(left_panel)
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail_card)
-        splitter.setSizes([190, 470, 320])
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 3)
+        splitter.setStretchFactor(2, 2)
+        splitter.setSizes([190, 590, 380])
         root.addWidget(splitter, stretch=1)
 
         # Shortcuts: Ctrl+F, Ctrl+N, Ctrl+C, Ctrl+Shift+C, Ctrl+L
@@ -207,7 +281,43 @@ class MainVaultView(QWidget):
 
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
+        self._apply_icons()
         self._set_detail_visible(False)
+
+    def set_theme(self, theme_name: str) -> None:
+        """Refresh all icons and child component themes on Dark/Light toggle."""
+        self._theme_name = theme_name
+        self.detail_pw_field.set_theme(theme_name)
+        self.copy_toast.set_theme(theme_name)
+        self._apply_icons()
+
+    def _apply_icons(self) -> None:
+        theme = self._theme_name
+        self._search_action.setIcon(themed_icon("search", theme, size=16))
+        self.new_btn.setIcon(themed_icon("plus", theme, on_accent=True, size=16))
+        self.generator_btn.setIcon(themed_icon("key", theme, size=16))
+        self.audit_btn.setIcon(themed_icon("shield_check", theme, size=16))
+        self.settings_btn.setIcon(themed_icon("settings", theme, size=16))
+        self.lock_btn.setIcon(themed_icon("lock", theme, on_accent=True, size=16))
+        self.empty_trash_btn.setIcon(themed_icon("trash", theme, on_accent=True, size=16))
+        self.copy_pw_btn.setIcon(themed_icon("copy", theme, on_accent=True, size=16))
+        self.copy_user_btn.setIcon(themed_icon("copy", theme, size=16))
+        self.copy_totp_btn.setIcon(themed_icon("copy", theme, size=15))
+        self.edit_btn.setIcon(themed_icon("edit", theme, size=16))
+        self.trash_btn.setIcon(themed_icon("trash", theme, size=16))
+        self.restore_btn.setIcon(themed_icon("restore", theme, size=16))
+        self.delete_perm_btn.setIcon(themed_icon("trash", theme, on_accent=True, size=16))
+
+        icon_map = {
+            "all": "folder",
+            "favorites": "star",
+            "trash": "trash",
+        }
+        for row in range(self.sidebar_list.count()):
+            item = self.sidebar_list.item(row)
+            code = str(item.data(Qt.ItemDataRole.UserRole))
+            icon_key = icon_map.get(code, "key")
+            item.setIcon(themed_icon(icon_key, theme, size=15))
 
     def _populate_sidebar_items(self) -> None:
         self.sidebar_list.clear()
@@ -236,14 +346,16 @@ class MainVaultView(QWidget):
         self.search_edit.selectAll()
 
     def retranslate_ui(self) -> None:
-        """Update all UI labels, headers, and sidebar items."""
+        """Update all UI labels, tooltips, headers, and sidebar items."""
         t = self._translator.t
         self.search_edit.setPlaceholderText(t("vault.search_placeholder"))
         self.new_btn.setText(t("vault.new_btn"))
+        self.new_btn.setToolTip(t("vault.new_tooltip"))
         self.generator_btn.setText(t("vault.generator_btn"))
         self.audit_btn.setText(t("vault.audit_btn"))
         self.settings_btn.setText(t("vault.settings_btn"))
         self.lock_btn.setText(t("vault.lock_btn"))
+        self.lock_btn.setToolTip(t("vault.lock_tooltip"))
         self.empty_trash_btn.setText(t("vault.empty_trash_btn"))
         self.table.setHorizontalHeaderLabels(
             [
@@ -257,7 +369,9 @@ class MainVaultView(QWidget):
         self.detail_header_lbl.setText(t("vault.detail_title"))
         self.detail_empty_lbl.setText(t("vault.detail_empty"))
         self.copy_pw_btn.setText(t("vault.copy_pw_btn"))
+        self.copy_pw_btn.setToolTip("Ctrl+C")
         self.copy_user_btn.setText(t("vault.copy_user_btn"))
+        self.copy_user_btn.setToolTip("Ctrl+Shift+C")
         self.detail_totp_lbl.setText(t("vault.totp_label"))
         self.copy_totp_btn.setText(t("vault.copy_totp_btn"))
         self.edit_btn.setText(t("vault.edit_btn"))
@@ -320,10 +434,11 @@ class MainVaultView(QWidget):
                 cat_text,
                 summary.username,
                 summary.url,
-                summary.updated_at,
+                _format_display_timestamp(summary.updated_at),
             )
             for col_idx, val in enumerate(vals):
                 cell = QTableWidgetItem(val)
+                cell.setToolTip(val)
                 if col_idx == 0:
                     cell.setData(Qt.ItemDataRole.UserRole, summary.entry_id)
                 self.table.setItem(row_idx, col_idx, cell)
@@ -362,12 +477,8 @@ class MainVaultView(QWidget):
             self.detail_totp_widget,
             self.detail_url_val,
             self.detail_notes_val,
-            self.copy_pw_btn,
-            self.copy_user_btn,
-            self.edit_btn,
-            self.trash_btn,
-            self.restore_btn,
-            self.delete_perm_btn,
+            self.copy_actions_host,
+            self.crud_actions_host,
         ):
             widget.setVisible(visible)
 
@@ -385,6 +496,19 @@ class MainVaultView(QWidget):
         self.restore_btn.setVisible(in_trash)
         self.delete_perm_btn.setVisible(in_trash)
 
+    def _refresh_totp_widget(self, entry: VaultEntry) -> None:
+        if not entry.totp_secret:
+            self.detail_totp_widget.hide()
+            self.detail_totp_val.clear()
+            return
+        try:
+            totp = generate_totp(entry.totp_secret)
+            self.detail_totp_val.setText(f"{totp.code} ({totp.remaining_seconds}s)")
+            self.detail_totp_widget.show()
+        except CryptoError:
+            self.detail_totp_widget.hide()
+            self.detail_totp_val.clear()
+
     def _selected_entry(self) -> VaultEntry | None:
         if self._session is None or self._selected_entry_id is None:
             return None
@@ -398,19 +522,6 @@ class MainVaultView(QWidget):
         entry = self._selected_entry()
         if entry is not None:
             self.open_entry_editor_requested.emit(entry)
-
-    def _refresh_totp_widget(self, entry: VaultEntry) -> None:
-        if not entry.totp_secret:
-            self.detail_totp_widget.hide()
-            self.detail_totp_val.clear()
-            return
-        try:
-            totp = generate_totp(entry.totp_secret)
-            self.detail_totp_val.setText(f"{totp.code} ({totp.remaining_seconds}s)")
-            self.detail_totp_widget.show()
-        except CryptoError:
-            self.detail_totp_widget.hide()
-            self.detail_totp_val.clear()
 
     def _on_copy_totp(self) -> None:
         entry = self._selected_entry()

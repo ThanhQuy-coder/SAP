@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
 
 from sap.core.password import PasswordStrengthReport, analyze_password_strength
 from sap.presentation.i18n import Translator
@@ -33,9 +33,19 @@ class StrengthMeter(QWidget):
         self.progress.setFixedHeight(8)
 
         self.score_label = QLabel(self)
+        self.score_label.setWordWrap(True)
+        self.score_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
         self.feedback_label = QLabel(self)
         self.feedback_label.setObjectName("MutedLabel")
         self.feedback_label.setWordWrap(True)
+        self.feedback_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
+        self.setMinimumWidth(240)
 
         layout.addWidget(self.progress)
         layout.addWidget(self.score_label)
@@ -85,4 +95,6 @@ class StrengthMeter(QWidget):
             hints.append(self._translator.t(f"strength.warning.{report.warning_code}"))
         for code in report.suggestion_codes:
             hints.append(self._translator.t(f"strength.suggestion.{code}"))
-        self.feedback_label.setText(" ".join(hints))
+        feedback_text = " ".join(hints)
+        self.feedback_label.setText(feedback_text)
+        self.feedback_label.setVisible(bool(feedback_text))

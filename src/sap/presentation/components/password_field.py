@@ -1,15 +1,16 @@
-"""Masked password input widget with eye-toggle visibility control."""
+"""Masked password input widget with theme-aware SVG eye-toggle visibility control."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QWidget
 
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 
 
 class PasswordField(QWidget):
-    """Secret text field masked by default with an eye-toggle button."""
+    """Secret text field masked by default with a crisp eye-toggle icon button."""
 
     text_changed = Signal(str)
     return_pressed = Signal()
@@ -20,12 +21,14 @@ class PasswordField(QWidget):
         *,
         read_only: bool = False,
         placeholder_key: str | None = None,
+        theme_name: str = "dark",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("TransparentRow")
         self._translator = translator
         self._placeholder_key = placeholder_key
+        self._theme_name = theme_name
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -38,8 +41,10 @@ class PasswordField(QWidget):
         self.line_edit.returnPressed.connect(self.return_pressed.emit)
 
         self.toggle_btn = QPushButton(self)
+        self.toggle_btn.setObjectName("IconButton")
         self.toggle_btn.setCheckable(True)
-        self.toggle_btn.setMinimumWidth(116)
+        self.toggle_btn.setFixedWidth(38)
+        self.toggle_btn.setIconSize(QSize(18, 18))
         self.toggle_btn.toggled.connect(self._on_toggle_visibility)
 
         layout.addWidget(self.line_edit, stretch=1)
@@ -48,19 +53,29 @@ class PasswordField(QWidget):
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
+    def set_theme(self, theme_name: str) -> None:
+        """Update eye/eye-off icon color when theme toggles."""
+        self._theme_name = theme_name
+        self._update_toggle_appearance()
+
     def _on_toggle_visibility(self, visible: bool) -> None:
         self.line_edit.setEchoMode(
             QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
         )
-        self._update_toggle_label()
+        self._update_toggle_appearance()
 
-    def _update_toggle_label(self) -> None:
-        key = "app.hide_password" if self.toggle_btn.isChecked() else "app.show_password"
-        self.toggle_btn.setText(self._translator.t(key))
+    def _update_toggle_appearance(self) -> None:
+        is_shown = self.toggle_btn.isChecked()
+        icon_name = "eye_off" if is_shown else "eye"
+        tooltip_key = "app.hide_password" if is_shown else "app.show_password"
+        label = self._translator.t(tooltip_key)
+        self.toggle_btn.setIcon(themed_icon(icon_name, self._theme_name, size=18))
+        self.toggle_btn.setToolTip(label)
+        self.toggle_btn.setAccessibleName(label)
 
     def retranslate_ui(self) -> None:
-        """Refresh button text and optional placeholder after language changes."""
-        self._update_toggle_label()
+        """Refresh tooltip, accessibility label, and placeholder after language changes."""
+        self._update_toggle_appearance()
         if self._placeholder_key is not None:
             self.line_edit.setPlaceholderText(self._translator.t(self._placeholder_key))
 

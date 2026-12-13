@@ -60,7 +60,8 @@ class MainWindow(QMainWindow):
         self._open_dialogs: list[QDialog] = []
         self._clip_remaining_s = 0
 
-        self.setMinimumSize(980, 640)
+        self.setMinimumSize(880, 580)
+        self.resize(1180, 720)
         icon_path = resource_path("assets/icons/sap_shield.svg")
         if icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
@@ -80,7 +81,12 @@ class MainWindow(QMainWindow):
             quick_unlock=quick_unlock,
             parent=self.stack,
         )
-        self.vault_view = MainVaultView(translator, entry_service, parent=self.stack)
+        self.vault_view = MainVaultView(
+            translator,
+            entry_service,
+            theme_name=self._settings.theme,
+            parent=self.stack,
+        )
         self.stack.addWidget(self.unlock_view)
         self.stack.addWidget(self.vault_view)
 
@@ -136,6 +142,7 @@ class MainWindow(QMainWindow):
         self._settings_svc.save(self._settings)
         self._apply_theme(theme)
         self.unlock_view.update_settings(self._settings)
+        self.vault_view.set_theme(theme)
 
     def _on_vault_unlocked(self, session: object) -> None:
         if not isinstance(session, UnlockedSession):
@@ -253,13 +260,19 @@ class MainWindow(QMainWindow):
             self._translator.set_language(new_settings.language)
             self._apply_theme(new_settings.theme)
             self.unlock_view.update_settings(new_settings)
+            self.vault_view.set_theme(new_settings.theme)
             self._reset_idle_timer()
 
     def _on_show_audit_placeholder(self) -> None:
         if self._session is None:
             return
         report = AuditService().audit_session(self._session)
-        dlg = AuditDialog(self._translator, report, parent=self)
+        dlg = AuditDialog(
+            self._translator,
+            report,
+            theme_name=self._settings.theme,
+            parent=self,
+        )
         self._track_and_exec_dialog(dlg)
 
     def lock_vault(self) -> None:

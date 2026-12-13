@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 
 
 class CopyToast(QFrame):
@@ -13,22 +14,39 @@ class CopyToast(QFrame):
     def __init__(
         self,
         translator: Translator,
+        theme_name: str = "dark",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("CopyToast")
         self._translator = translator
+        self._theme_name = theme_name
         self._remaining_seconds = 0
         self._mode: str = "hidden"
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(8)
 
+        self.icon_label = QLabel(self)
         self.label = QLabel(self)
-        layout.addWidget(self.label)
+        self.label.setWordWrap(True)
+        layout.addWidget(self.icon_label)
+        layout.addWidget(self.label, stretch=1)
+        self._refresh_icon()
         self.hide()
 
         self._translator.language_changed.connect(self.retranslate_ui)
+
+    def set_theme(self, theme_name: str) -> None:
+        """Update toast icon tint on theme changes."""
+        self._theme_name = theme_name
+        self._refresh_icon()
+
+    def _refresh_icon(self) -> None:
+        self.icon_label.setPixmap(
+            themed_icon("shield_check", self._theme_name, size=16).pixmap(16, 16)
+        )
 
     def show_countdown(self, seconds: int) -> None:
         """Display countdown message for ``seconds`` remaining."""

@@ -29,10 +29,10 @@ class ThemePalette:
 
 DARK_PALETTE = ThemePalette(
     name="dark",
-    bg_primary="#111622",
-    bg_secondary="#171e2e",
-    bg_elevated="#1e273b",
-    border="#2c3752",
+    bg_primary="#0f1420",
+    bg_secondary="#161d2d",
+    bg_elevated="#1e283d",
+    border="#2e3b56",
     text_primary="#e6edf3",
     text_muted="#94a3b8",
     accent="#3b82f6",
@@ -46,9 +46,9 @@ DARK_PALETTE = ThemePalette(
 
 LIGHT_PALETTE = ThemePalette(
     name="light",
-    bg_primary="#f8fafc",
+    bg_primary="#f4f6fa",
     bg_secondary="#ffffff",
-    bg_elevated="#f1f5f9",
+    bg_elevated="#eef2f7",
     border="#cbd5e1",
     text_primary="#0f172a",
     text_muted="#475569",
@@ -68,6 +68,14 @@ def get_palette(theme_name: str) -> ThemePalette:
 
 
 def load_stylesheet(theme_name: str) -> str:
-    """Read QSS stylesheet contents using ``resource_path``."""
+    """Read QSS stylesheet contents and resolve bundled SVG asset URLs."""
     filename = "light.qss" if theme_name == "light" else "dark.qss"
-    return resource_path(f"presentation/themes/{filename}").read_text(encoding="utf-8")
+    raw = resource_path(f"presentation/themes/{filename}").read_text(encoding="utf-8")
+    chevron_url = resource_path("assets/icons/chevron_down.svg").as_posix()
+    chevron_up_url = resource_path("assets/icons/chevron_up.svg").as_posix()
+    check_url = resource_path("assets/icons/check.svg").as_posix()
+    return (
+        raw.replace("{{ICON_CHEVRON_UP}}", chevron_up_url)
+        .replace("{{ICON_CHEVRON}}", chevron_url)
+        .replace("{{ICON_CHECK}}", check_url)
+    )

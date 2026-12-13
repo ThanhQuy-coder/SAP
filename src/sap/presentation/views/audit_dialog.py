@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -16,7 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import SecurityAuditReport
+from sap.presentation.components import FlowLayout
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 
 
 class AuditDialog(QDialog):
@@ -26,39 +29,56 @@ class AuditDialog(QDialog):
         self,
         translator: Translator,
         report: SecurityAuditReport,
+        theme_name: str = "dark",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._report = report
-        self.setMinimumSize(620, 420)
+        self.setMinimumSize(560, 420)
+        self.resize(700, 480)
 
         root = QVBoxLayout(self)
-        summary_row = QHBoxLayout()
-        self.total_lbl = QLabel(self)
-        self.weak_lbl = QLabel(self)
-        self.reused_lbl = QLabel(self)
-        self.stale_lbl = QLabel(self)
-        summary_row.addWidget(self.total_lbl)
-        summary_row.addWidget(self.weak_lbl)
-        summary_row.addWidget(self.reused_lbl)
-        summary_row.addWidget(self.stale_lbl)
-        root.addLayout(summary_row)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
+
+        summary_host = QWidget(self)
+        summary_host.setObjectName("TransparentRow")
+        summary_flow = FlowLayout(summary_host, margin=0, h_spacing=16, v_spacing=6)
+        self.total_lbl = QLabel(summary_host)
+        self.weak_lbl = QLabel(summary_host)
+        self.reused_lbl = QLabel(summary_host)
+        self.stale_lbl = QLabel(summary_host)
+        for lbl in (self.total_lbl, self.weak_lbl, self.reused_lbl, self.stale_lbl):
+            lbl.setStyleSheet("font-weight: 600;")
+            summary_flow.addWidget(lbl)
+        root.addWidget(summary_host)
 
         self.healthy_lbl = QLabel(self)
         self.healthy_lbl.setObjectName("MutedLabel")
+        self.healthy_lbl.setWordWrap(True)
         root.addWidget(self.healthy_lbl)
 
         self.table = QTableWidget(len(report.findings), 4, self)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.table.setWordWrap(False)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
 
         for idx, finding in enumerate(report.findings):
-            self.table.setItem(idx, 0, QTableWidgetItem(finding.summary.title))
-            self.table.setItem(idx, 1, QTableWidgetItem(finding.summary.username))
-            self.table.setItem(idx, 2, QTableWidgetItem(f"{finding.score}/4"))
+            title_item = QTableWidgetItem(finding.summary.title)
+            title_item.setToolTip(finding.summary.title)
+            user_item = QTableWidgetItem(finding.summary.username)
+            user_item.setToolTip(finding.summary.username)
+            score_item = QTableWidgetItem(f"{finding.score}/4")
+            score_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             flags = []
             if finding.is_weak:
                 flags.append("WEAK")
@@ -66,7 +86,14 @@ class AuditDialog(QDialog):
                 flags.append("REUSED")
             if finding.is_stale:
                 flags.append("OLD>365D")
-            self.table.setItem(idx, 3, QTableWidgetItem(", ".join(flags)))
+            flags_text = ", ".join(flags)
+            flags_item = QTableWidgetItem(flags_text)
+            flags_item.setToolTip(flags_text)
+
+            self.table.setItem(idx, 0, title_item)
+            self.table.setItem(idx, 1, user_item)
+            self.table.setItem(idx, 2, score_item)
+            self.table.setItem(idx, 3, flags_item)
 
         self.table.setVisible(bool(report.findings))
         self.healthy_lbl.setVisible(not bool(report.findings))
@@ -76,6 +103,9 @@ class AuditDialog(QDialog):
         btn_row.addStretch()
         self.close_btn = QPushButton(self)
         self.close_btn.setObjectName("PrimaryButton")
+        self.close_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.close_btn.setIconSize(QSize(16, 16))
+        self.close_btn.setMinimumHeight(36)
         self.close_btn.clicked.connect(self.accept)
         btn_row.addWidget(self.close_btn)
         root.addLayout(btn_row)
@@ -94,5 +124,10 @@ class AuditDialog(QDialog):
         self.healthy_lbl.setText(t("audit.healthy"))
         self.close_btn.setText(t("app.close"))
         self.table.setHorizontalHeaderLabels(
-            [t("vault.col_title"), t("vault.col_username"), "Score", "Flags"]
+            [
+                t("vault.col_title"),
+                t("vault.col_username"),
+                t("audit.col_score"),
+                t("audit.col_flags"),
+            ]
         )

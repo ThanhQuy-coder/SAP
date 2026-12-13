@@ -56,7 +56,7 @@
     "recovery_title": "Save Your Recovery Key Now",
     "recovery_warning": "WARNING: This Recovery Key is shown only once. Write it down on paper or store it offline safely. Losing both Master Password and Recovery Key makes recovery impossible.",
     "recovery_ack": "I confirm that I have safely saved my Recovery Key.",
-    "finish_btn": "Finish & Open Vault"
+    "finish_btn": "Finish and Open Vault"
   },
   "recovery": {
     "title": "Recover Vault with Recovery Key",
@@ -66,7 +66,7 @@
     "verify_btn": "Verify Recovery Key",
     "new_pw_label": "New Master Password:",
     "confirm_pw_label": "Confirm New Master Password:",
-    "rotate_dek": "Rotate vault DEK & issue a new Recovery Key (recommended if device compromise suspected)",
+    "rotate_dek": "Rotate vault DEK + issue new Recovery Key",
     "apply_btn": "Reset Master Password",
     "new_recovery_title": "New Recovery Key after DEK Rotation",
     "success": "Master Password recovered and updated successfully."
@@ -78,11 +78,13 @@
     "categories_header": "Categories",
     "search_placeholder": "Search by title, username, URL, tag... (Ctrl+F)",
     "new_btn": "+ New Entry (Ctrl+N)",
+    "new_tooltip": "Add a new account entry (Ctrl+N)",
     "generator_btn": "Generator",
     "settings_btn": "Settings",
     "audit_btn": "Health Audit",
     "sync_btn": "Cloud Sync",
     "lock_btn": "Lock (Ctrl+L)",
+    "lock_tooltip": "Lock Vault now & wipe DEK from RAM (Ctrl+L)",
     "empty_trash_btn": "Empty Trash",
     "confirm_empty_trash": "Permanently delete all entries in Trash? Data will be overwritten with zeros and cannot be undone.",
     "col_title": "Title",
@@ -116,12 +118,14 @@
     "edit_title": "Edit Account",
     "title_label": "Title *:",
     "category_label": "Category:",
-    "tags_label": "Tags (comma-separated):",
+    "tags_label": "Tags:",
+    "tags_placeholder": "banking, work, ... (comma-separated)",
     "username_label": "Username / Email:",
     "password_label": "Password:",
     "generate_btn": "Generate...",
     "url_label": "URL:",
-    "totp_label": "TOTP Secret (Base32, optional):",
+    "totp_label": "TOTP Secret:",
+    "totp_placeholder": "Base32 secret (optional, for 2FA codes)",
     "notes_label": "Secure Notes:",
     "favorite_label": "Mark as Favorite",
     "title_required": "Please enter an account title."
@@ -173,8 +177,8 @@
   },
   "settings": {
     "title": "Vault Settings & Security",
-    "tab_general": "Appearance & Locking",
-    "tab_security": "Cryptography & Backup",
+    "tab_general": "Appearance · Locking",
+    "tab_security": "Crypto · Backup",
     "language_label": "Language:",
     "theme_label": "Theme:",
     "theme_dark": "Dark",
@@ -188,10 +192,10 @@
     "change_pw_group": "Change Master Password",
     "current_pw_label": "Current Master Password:",
     "new_pw_label": "New Master Password:",
-    "rotate_dek_check": "Rotate DEK & issue a new Recovery Key",
+    "rotate_dek_check": "Rotate DEK + issue a new Recovery Key",
     "change_pw_btn": "Update Master Password",
     "change_pw_done": "Master Password updated successfully.",
-    "backup_group": "Backup & Export",
+    "backup_group": "Backup · Export",
     "export_vault_btn": "Export Encrypted .vault",
     "export_excel_btn": "Export Protected Excel (.xlsx)",
     "export_vault_done": "Encrypted .vault exported safely.",
@@ -213,6 +217,8 @@
     "weak": "Weak passwords (score < 3): {count}",
     "reused": "Reused passwords: {count}",
     "old": "Passwords older than 365 days: {count}",
-    "healthy": "All active accounts meet healthy password standards."
+    "healthy": "All active accounts meet healthy password standards.",
+    "col_score": "Score",
+    "col_flags": "Flags"
   }
 }

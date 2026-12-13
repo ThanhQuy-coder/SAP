@@ -1,10 +1,10 @@
-"""Unlock Vault screen with Multi-Vault selection and non-blocking Argon2id unlock."""
+"""Unlock Vault screen with Multi-Vault selection, responsive layout, and SVG icons."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +34,7 @@ from sap.core.interfaces import QuickUnlockPort
 from sap.infrastructure.resources import resource_path
 from sap.presentation.components import PasswordField
 from sap.presentation.i18n import Translator
+from sap.presentation.themes import themed_icon
 from sap.presentation.views.create_vault_dialog import CreateVaultDialog
 from sap.presentation.views.recovery_dialog import RecoveryDialog
 from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_in_background
@@ -63,37 +66,52 @@ class UnlockView(QWidget):
         self._quick_unlock = quick_unlock
         self._worker: WorkerRunnable | None = None
 
-        outer = QVBoxLayout(self)
-        outer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 16, 16)
+        root.setSpacing(8)
 
         # Top utility bar (lang/theme quick toggles)
         top_bar = QHBoxLayout()
         top_bar.addStretch()
         self.lang_btn = QPushButton(self)
         self.theme_btn = QPushButton(self)
+        self.theme_btn.setIconSize(QSize(16, 16))
         top_bar.addWidget(self.lang_btn)
         top_bar.addWidget(self.theme_btn)
-        outer.addLayout(top_bar)
-        outer.addStretch()
+        root.addLayout(top_bar)
 
-        # Center card
-        self.card = QFrame(self)
+        # Responsive scrollable center stage
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        stage = QWidget(scroll)
+        stage_layout = QVBoxLayout(stage)
+        stage_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        stage_layout.addStretch()
+
+        self.card = QFrame(stage)
         self.card.setObjectName("Card")
-        self.card.setFixedWidth(480)
+        self.card.setMinimumWidth(440)
+        self.card.setMaximumWidth(560)
+        self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(24, 24, 24, 24)
+        card_layout.setContentsMargins(28, 26, 28, 26)
         card_layout.setSpacing(10)
 
         logo_row = QHBoxLayout()
+        logo_row.setSpacing(12)
         logo_lbl = QLabel(self.card)
         icon_path = resource_path("assets/icons/sap_shield.svg")
         if icon_path.is_file():
-            logo_lbl.setPixmap(QIcon(str(icon_path)).pixmap(42, 42))
+            logo_lbl.setPixmap(QIcon(str(icon_path)).pixmap(44, 44))
         self.title_lbl = QLabel(self.card)
         self.title_lbl.setStyleSheet("font-size: 20px; font-weight: 700;")
+        self.title_lbl.setWordWrap(True)
         self.subtitle_lbl = QLabel(self.card)
         self.subtitle_lbl.setObjectName("MutedLabel")
+        self.subtitle_lbl.setWordWrap(True)
         title_col = QVBoxLayout()
+        title_col.setSpacing(2)
         title_col.addWidget(self.title_lbl)
         title_col.addWidget(self.subtitle_lbl)
         logo_row.addWidget(logo_lbl)
@@ -107,8 +125,10 @@ class UnlockView(QWidget):
 
         self.path_lbl = QLabel(self.card)
         path_row = QHBoxLayout()
+        path_row.setSpacing(8)
         self.path_edit = QLineEdit(self.card)
         self.browse_btn = QPushButton(self.card)
+        self.browse_btn.setIconSize(QSize(16, 16))
         path_row.addWidget(self.path_edit, stretch=1)
         path_row.addWidget(self.browse_btn)
         card_layout.addWidget(self.path_lbl)
@@ -118,6 +138,7 @@ class UnlockView(QWidget):
         self.pw_field = PasswordField(
             translator,
             placeholder_key="unlock.password_placeholder",
+            theme_name=settings.theme,
             parent=self.card,
         )
         card_layout.addWidget(self.pw_lbl)
@@ -125,29 +146,40 @@ class UnlockView(QWidget):
 
         self.status_lbl = QLabel(self.card)
         self.status_lbl.setObjectName("MutedLabel")
+        self.status_lbl.setWordWrap(True)
         card_layout.addWidget(self.status_lbl)
 
         self.unlock_btn = QPushButton(self.card)
         self.unlock_btn.setObjectName("PrimaryButton")
+        self.unlock_btn.setIconSize(QSize(16, 16))
+        self.unlock_btn.setMinimumHeight(36)
         card_layout.addWidget(self.unlock_btn)
 
         self.quick_unlock_btn = QPushButton(self.card)
+        self.quick_unlock_btn.setIconSize(QSize(16, 16))
+        self.quick_unlock_btn.setMinimumHeight(34)
         self.quick_unlock_btn.hide()
         card_layout.addWidget(self.quick_unlock_btn)
 
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(8)
         self.create_btn = QPushButton(self.card)
+        self.create_btn.setIconSize(QSize(16, 16))
         self.import_btn = QPushButton(self.card)
+        self.import_btn.setIconSize(QSize(16, 16))
         actions_row.addWidget(self.create_btn)
         actions_row.addWidget(self.import_btn)
         card_layout.addLayout(actions_row)
 
         self.recover_btn = QPushButton(self.card)
         self.recover_btn.setObjectName("LinkButton")
+        self.recover_btn.setIconSize(QSize(15, 15))
         card_layout.addWidget(self.recover_btn)
 
-        outer.addWidget(self.card, alignment=Qt.AlignmentFlag.AlignCenter)
-        outer.addStretch()
+        stage_layout.addWidget(self.card, alignment=Qt.AlignmentFlag.AlignCenter)
+        stage_layout.addStretch()
+        scroll.setWidget(stage)
+        root.addWidget(scroll, stretch=1)
 
         self.refresh_recent_vaults(settings)
 
@@ -165,12 +197,25 @@ class UnlockView(QWidget):
 
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
+        self._apply_icons()
 
     def update_settings(self, settings: AppSettings) -> None:
-        """Refresh displayed settings and recent vaults list."""
+        """Refresh displayed settings, theme icons, and recent vaults list."""
         self._settings = settings
+        self.pw_field.set_theme(settings.theme)
         self.refresh_recent_vaults(settings)
         self.retranslate_ui()
+        self._apply_icons()
+
+    def _apply_icons(self) -> None:
+        theme = self._settings.theme
+        self.theme_btn.setIcon(themed_icon("sun" if theme == "dark" else "moon", theme, size=16))
+        self.browse_btn.setIcon(themed_icon("folder", theme, size=16))
+        self.unlock_btn.setIcon(themed_icon("unlock", theme, on_accent=True, size=16))
+        self.quick_unlock_btn.setIcon(themed_icon("shield_check", theme, size=16))
+        self.create_btn.setIcon(themed_icon("plus", theme, size=16))
+        self.import_btn.setIcon(themed_icon("download", theme, size=16))
+        self.recover_btn.setIcon(themed_icon("key", theme, size=15))
 
     def refresh_recent_vaults(self, settings: AppSettings) -> None:
         """Populate recent vaults dropdown without losing current selection."""
