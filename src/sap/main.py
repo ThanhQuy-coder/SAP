@@ -22,6 +22,7 @@ from sap.application import (
 from sap.apps.notepad.core import EncodingKind, LineEnding
 from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
 from sap.apps.notepad.presentation import NotepadModule
+from sap.apps.scratchpad.presentation import ScratchpadModule
 from sap.core.interfaces import ClipboardPort
 from sap.core.models import EntryCategory
 from sap.core.password import generate_password, parse_wordlist
@@ -133,8 +134,14 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
         quick_unlock=quick_unlock,
         parent=shell,
     )
+    scratchpad_module = ScratchpadModule(
+        translator=translator,
+        settings=settings,
+        parent=shell,
+    )
     shell.register_module(notepad_module)
     shell.register_module(vault_module)
+    shell.register_module(scratchpad_module)
     shell.activate_initial_module()
     return shell
 
@@ -149,6 +156,7 @@ def _run_frozen_smoke_suite() -> int:
         "assets/icons/sap_shield.svg",
         "assets/icons/file_text.svg",
         "assets/icons/command.svg",
+        "assets/icons/wrench.svg",
         "assets/wordlists/diceware_en.txt",
     ):
         if not resource_path(rel).is_file():

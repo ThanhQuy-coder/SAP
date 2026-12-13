@@ -64,7 +64,7 @@ class PlatformSettings:
     startup_module: str = "last_used"
     last_active_module: str = "notepad"
     single_instance: bool = True
-    enabled_modules: list[str] = field(default_factory=lambda: ["notepad", "vault"])
+    enabled_modules: list[str] = field(default_factory=lambda: ["notepad", "vault", "scratchpad"])
 
     def __post_init__(self) -> None:
         if self.startup_module not in VALID_STARTUP_MODULES:
@@ -72,7 +72,7 @@ class PlatformSettings:
         if not self.last_active_module.strip():
             self.last_active_module = "notepad"
         if not self.enabled_modules:
-            self.enabled_modules = ["notepad", "vault"]
+            self.enabled_modules = ["notepad", "vault", "scratchpad"]
 
     def to_dict(self) -> dict[str, object]:
         """Serialize platform settings to JSON-compatible dictionary."""
@@ -91,7 +91,7 @@ class PlatformSettings:
             startup_module=str(data.get("startup_module", "last_used")),
             last_active_module=str(data.get("last_active_module", "notepad")),
             single_instance=bool(data.get("single_instance", True)),
-            enabled_modules=enabled or ["notepad", "vault"],
+            enabled_modules=enabled or ["notepad", "vault", "scratchpad"],
         )
 
 

@@ -48,6 +48,7 @@ class MainShellWindow(QMainWindow):
         self._active_module_id: str | None = None
         self._rail_buttons: dict[str, QPushButton] = {}
         self._rail_badges: dict[str, QLabel] = {}
+        self._rail_slots: dict[str, QWidget] = {}
         self._settings_callback: Callable[[], None] | None = None
 
         self.setMinimumSize(880, 580)
@@ -186,6 +187,7 @@ class MainShellWindow(QMainWindow):
         slot_layout.addWidget(badge_lbl)
 
         self._modules_rail_layout.addWidget(slot)
+        self._rail_slots[module.module_id] = slot
 
         badge_sig = getattr(module, "badge_changed", None)
         if badge_sig is not None:
@@ -209,10 +211,33 @@ class MainShellWindow(QMainWindow):
 
         self._retranslate_shell()
         self._refresh_shell_icons()
+        self._refresh_module_visibility()
         self._refresh_module_badge(module.module_id)
 
-        if self._active_module_id is None:
+        if self._active_module_id is None and self._is_module_enabled(module.module_id):
             self.activate_module(module.module_id)
+
+    def _is_module_enabled(self, module_id: str) -> bool:
+        if module_id in {"notepad", "vault"}:
+            return True
+        return module_id in self._settings.platform.enabled_modules
+
+    def _visible_modules(self) -> list[AppModulePort]:
+        return [
+            mod for mod in self._registry.list_modules() if self._is_module_enabled(mod.module_id)
+        ]
+
+    def _refresh_module_visibility(self) -> None:
+        for mod in self._registry.list_modules():
+            slot = self._rail_slots.get(mod.module_id)
+            if slot is not None:
+                slot.setVisible(self._is_module_enabled(mod.module_id))
+        if self._active_module_id is not None and not self._is_module_enabled(
+            self._active_module_id
+        ):
+            visible = self._visible_modules()
+            if visible:
+                self.activate_module(visible[0].module_id)
 
     def activate_module(self, module_id: str) -> None:
         """Switch the central module stack without disturbing background module state."""
@@ -244,12 +269,12 @@ class MainShellWindow(QMainWindow):
         pref = self._settings.platform.startup_module
         candidates = [self._settings.platform.last_active_module] if pref == "last_used" else [pref]
         for mod_id in candidates:
-            if self._registry.get(mod_id) is not None:
+            if self._registry.get(mod_id) is not None and self._is_module_enabled(mod_id):
                 self.activate_module(mod_id)
                 return
-        ids = self._registry.module_ids()
-        if ids:
-            self.activate_module(ids[0])
+        visible = self._visible_modules()
+        if visible:
+            self.activate_module(visible[0].module_id)
 
     def lock_vault_emergency(self) -> None:
         """Emergency global shortcut (Ctrl+Alt+L) locking VaultModule without switching tabs."""
@@ -300,13 +325,14 @@ class MainShellWindow(QMainWindow):
         self._apply_theme_stylesheet(new_settings.theme)
         for mod in self._registry.list_modules():
             mod.on_settings_updated(new_settings)
+        self._refresh_module_visibility()
         self._retranslate_shell()
         self._refresh_shell_icons()
 
     def _activate_by_index(self, index: int) -> None:
-        ids = self._registry.module_ids()
-        if 0 <= index < len(ids):
-            self.activate_module(ids[index])
+        visible = self._visible_modules()
+        if 0 <= index < len(visible):
+            self.activate_module(visible[index].module_id)
 
     def _toggle_language(self) -> None:
         next_lang = "en" if self._settings.language == "vi" else "vi"
@@ -378,7 +404,7 @@ class MainShellWindow(QMainWindow):
         t = self._translator.t
         shell_cat = t("platform.cmd_category_shell")
         actions: list[CommandAction] = []
-        for idx, mod in enumerate(self._registry.list_modules(), start=1):
+        for idx, mod in enumerate(self._visible_modules(), start=1):
             shortcut = f"Ctrl+{idx}" if idx <= 9 else ""
             actions.append(
                 CommandAction(
@@ -412,7 +438,7 @@ class MainShellWindow(QMainWindow):
                 ),
             ]
         )
-        for mod in self._registry.list_modules():
+        for mod in self._visible_modules():
             actions.extend(mod.command_actions())
         return actions
 

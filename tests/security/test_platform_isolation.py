@@ -71,13 +71,13 @@ def test_notepad_core_and_application_layer_purity() -> None:
 
 
 def test_strict_zero_bridge_between_notepad_and_vault() -> None:
-    """Notepad modules must never import Vault crypto, keys, sessions, DB, or clipboard."""
+    """Apps under apps/ must never import Vault crypto, keys, sessions, DB, or clipboard."""
     src_root = Path(__file__).resolve().parents[2] / "src" / "sap"
-    notepad_root = src_root / "apps" / "notepad"
-    notepad_files = list(notepad_root.rglob("*.py"))
-    assert notepad_files
+    app_roots = [src_root / "apps" / "notepad", src_root / "apps" / "scratchpad"]
+    app_files = [py_file for root in app_roots for py_file in root.rglob("*.py")]
+    assert app_files
 
-    for py_file in notepad_files:
+    for py_file in app_files:
         for mod in _iter_imports(py_file):
             assert not mod.startswith(FORBIDDEN_VAULT_BRIDGE_PREFIXES), (
                 f"Zero-Bridge violation: {mod} imported in {py_file}"
@@ -85,6 +85,14 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
             assert not mod.startswith("sap.platform.vault_module"), (
                 f"Zero-Bridge violation: {mod} imported in {py_file}"
             )
+
+    # Pure core layer in scratchpad must also obey Clean Architecture boundaries
+    scratchpad_core = list((src_root / "apps" / "scratchpad" / "core").rglob("*.py"))
+    assert scratchpad_core
+    for py_file in scratchpad_core:
+        for mod in _iter_imports(py_file):
+            top = mod.split(".")[0]
+            assert top not in FORBIDDEN_NOTEPAD_CORE_IMPORTS, f"{mod} in {py_file}"
 
     # Pure platform modules (excluding VaultModule adapter) must never import Vault crypto/DB
     platform_root = src_root / "platform"
@@ -96,7 +104,7 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
                 f"Platform purity violation: {mod} imported in {py_file}"
             )
 
-    # Vault core/application/infrastructure/views must never import apps/notepad either
+    # Vault core/application/infrastructure/views must never import any app under sap.apps
     vault_dirs = (
         src_root / "core",
         src_root / "application",
@@ -106,6 +114,6 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
     for vault_dir in vault_dirs:
         for py_file in vault_dir.rglob("*.py"):
             for mod in _iter_imports(py_file):
-                assert not mod.startswith("sap.apps.notepad"), (
+                assert not mod.startswith("sap.apps"), (
                     f"Reverse bridge violation: {mod} imported in {py_file}"
                 )

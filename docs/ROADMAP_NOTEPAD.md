@@ -50,11 +50,11 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
 
 | Mốc | Phiên bản | Trạng thái | Trọng tâm chính | Cổng kiểm định (Quality Gate) |
 | :--- | :---: | :---: | :--- | :--- |
-| **M7** | **v3.0-alpha** | Kế hoạch | **Platform Shell & Modular Foundation:** `platform/`, `MainShellWindow`, Activity Rail, Command Palette, `Settings v2`, `VaultModule` isolation | 100% test M0–M6 pass; Vault auto-lock không ảnh hưởng shell/module khác |
-| **M8** | **v3.0-beta** | Kế hoạch | **Notepad Core & Multi-Tab Editor:** `apps/notepad/{core,app,infra,pres}`, `.txt`/`.md`, encoding/EOL, Atomic Save, Session Restore, Find/Replace Regex | Round-trip UTF-8/BOM/CRLF-LF, atomic write, crash draft recovery pass |
-| **M9** | **v3.0** | Kế hoạch | **Smart Markdown, Live Preview & OS Integration:** Syntax Highlight, Auto-list/pairing, Toolbar, Split `QTextBrowser` (`markdown-it-py`), CLI + IPC, Release `< 60 MB` | Zero-bridge isolation tests, `ruff`/`mypy`/`pytest` 100%, `.zip < 60 MB` + `--smoke` |
-| **M10** | **v3.1** | Kế hoạch | **Work Workspace Productivity:** Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files (`QThreadPool`), External File Watcher, Export HTML/PDF | Non-blocking search tests, file watcher conflict tests, PDF/HTML export tests |
-| **M11** | **v3.2+** | Kế hoạch | **Ecosystem Extensibility:** Tài liệu chuẩn hóa tạo `apps/<new_app>/`, plugin mẫu mini-app thứ 3, opt-in Windows "Open with SAP", release matrix check | Onboarding template verified + backward compatibility `settings.json` & `.vault` |
+| **M7** | **v3.0-alpha** | Hoàn thành (`49acabc`) | **Platform Shell & Modular Foundation:** `platform/`, `MainShellWindow`, Activity Rail, Command Palette, `Settings v2`, `VaultModule` isolation | 100% test M0–M6 pass; Vault auto-lock không ảnh hưởng shell/module khác |
+| **M8** | **v3.0-beta** | Hoàn thành (`5579094`) | **Notepad Core & Multi-Tab Editor:** `apps/notepad/{core,app,infra,pres}`, `.txt`/`.md`, encoding/EOL, Atomic Save, Session Restore, Find/Replace Regex | Round-trip UTF-8/BOM/CRLF-LF, atomic write, crash draft recovery pass |
+| **M9** | **v3.0** | Hoàn thành (`2c50154`) | **Smart Markdown, Live Preview & OS Integration:** Syntax Highlight, Auto-list/pairing, Toolbar, Split `QTextBrowser` (`markdown-it-py`), CLI + IPC, Release `< 60 MB` | Zero-bridge isolation tests, `ruff`/`mypy`/`pytest` 100%, `.zip < 60 MB` + `--smoke` |
+| **M10** | **v3.1** | Hoàn thành (`93dea8f`) | **Work Workspace Productivity:** Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files (`QThreadPool`), External File Watcher, Export HTML/PDF | Non-blocking search tests, file watcher conflict tests, PDF/HTML export tests |
+| **M11** | **v3.2+** | Hoàn thành | **Ecosystem Extensibility:** `EXTENDING_SAP.md`, module mẫu thứ 3 `ScratchpadModule`, Settings bật/tắt module, opt-in Windows HKCU "Open with SAP", `95.74%` core/DB/app cov, `SAP-win64-portable.zip` `32.26 MB` (`--smoke` pass) | Onboarding verified (0 edits in `Vault`/`Notepad`) + `80 passed` (`QT_QPA_PLATFORM=offscreen`) |
 
 ---
 

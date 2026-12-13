@@ -35,7 +35,8 @@
   * Multi-Tab + tự động khôi phục phiên/draft cục bộ + Drag & Drop + Find/Replace Regex.
   * Tô sáng cú pháp Markdown theo theme Dark/Light, Line Numbers, tự động nối danh sách/task (`- [ ]`), `Ctrl+Enter` đánh dấu hoàn thành, thanh định dạng nhanh và **Split Live Preview (`Edit | Split | Preview`)** thuần Qt6 (`< 60 MB`, không dùng `QtWebEngine`).
   * Mở rộng pha tiếp theo (M10): Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files, File Watcher, Export HTML/PDF.
-* **Xem đặc tả & lộ trình chi tiết:** [Lộ trình Platform & Notepad (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md) • [Đặc tả Notepad (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md).
+* **Kiến trúc đa ứng dụng & Dev Scratchpad (M7–M11 hoàn thiện):** Tích hợp thêm **Dev Scratchpad** (`JSON`, `Base64`, `URL Encode/Decode`, `UUID v4`, `Unix Timestamp`, `SHA-256/512` offline), tùy chọn chuột phải **Mở bằng SAP Notepad** (HKCU không cần quyền Admin) và hướng dẫn mở rộng nền tảng tại [docs/EXTENDING_SAP.md](docs/EXTENDING_SAP.md).
+* **Xem đặc tả & lộ trình chi tiết:** [Lộ trình Platform & Notepad (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md) • [Đặc tả Notepad (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md) • [Hướng dẫn mở rộng App (docs/EXTENDING_SAP.md)](docs/EXTENDING_SAP.md).
 
 ---
 
@@ -67,7 +68,7 @@
 * **Tích hợp sẵn mã xác thực 2FA (TOTP):** Lưu secret 2FA cho từng tài khoản và hiển thị mã OTP 6 số kèm thời gian đếm ngược ngay trong khung chi tiết.
 * **Kiểm tra sức khỏe mật khẩu (Security Audit):** Quét toàn bộ Vault để phát hiện mật khẩu yếu, mật khẩu dùng chung giữa nhiều dịch vụ hoặc đã quá `365` ngày chưa đổi.
 * **Giao diện hiện đại & song ngữ trực tiếp:** Hỗ trợ **Dark / Light Mode** và chuyển đổi tức thì **Tiếng Việt / English**; mọi tác vụ mã hóa nặng chạy ngầm để cửa sổ không bao giờ bị treo (*Not Responding*).
-* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh, gói nén phân phối chỉ **`~31.3 MB`** (vượt xa mục tiêu `< 60 MB`).
+* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh, gói nén phân phối chỉ **`~32.26 MB`** (vượt xa mục tiêu `< 60 MB`).
 
 ### 2. Kiến trúc bảo vệ dữ liệu chuyên sâu (Under the Hood)
 * **Envelope Encryption (`DEK` / `KEK`) & Recovery Key:** Toàn bộ Vault được mã hóa bởi khóa dữ liệu `DEK 256-bit` giữ trong `bytearray` và bị ghi đè `0x00` qua `ctypes.memset` ngay khi khóa. Lớp mở khóa hàng ngày dùng `Argon2id` (`64 MiB`, `time_cost=3`, `parallelism=4`), đi kèm **Recovery Key** 32 ký tự Crockford Base32 để khôi phục khi quên mật khẩu.
@@ -352,8 +353,8 @@ uv run python packaging/build.py
 ```
 
 Đầu ra tại `dist/`:
-* `dist/SAP/SAP.exe` — thư mục chạy độc lập (`~76.4 MB` giải nén).
-* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~31.3 MB`, dưới ngưỡng mục tiêu `60 MB`).
+* `dist/SAP/SAP.exe` — thư mục chạy độc lập (`~77.50 MB` giải nén).
+* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~32.26 MB`, dưới ngưỡng mục tiêu `60 MB`).
 * Tự động chạy kiểm thử `--smoke` trực tiếp trên `SAP.exe` để xác minh resource, crypto, SQLite, Excel export và khởi tạo GUI.
 
 ---
@@ -361,6 +362,7 @@ uv run python packaging/build.py
 ## Tài liệu dự án & AI Agent Rules
 
 * [Lộ trình Platform & Notepad M7–M11 (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md)
+* [Hướng dẫn mở rộng AppModulePort (docs/EXTENDING_SAP.md)](docs/EXTENDING_SAP.md)
 * [Đặc tả Platform Shell & Notepad Markdown (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md)
 * [Chuẩn GitHub Actions & Kiểm thử tự động (docs/CI_CD.md)](docs/CI_CD.md)
 * [Đặc tả kỹ thuật & Threat Model Vault (docs/SPEC.md)](docs/SPEC.md)

@@ -93,6 +93,7 @@ SAP/
 │   ├── ARCHITECTURE.md                   # Kiến trúc Modular Hybrid 4 tầng
 │   ├── ROADMAP.md                        # Lộ trình M0–M6 (Vault MVP -> v2.0, đã xong)
 │   ├── ROADMAP_NOTEPAD.md                # Lộ trình M7–M11 (Multi-App Platform & Notepad)
+│   ├── EXTENDING_SAP.md                  # [M11] Hướng dẫn viết & tích hợp AppModulePort mới
 │   └── CI_CD.md                          # Chuẩn GitHub Actions & Kiểm thử tự động
 ├── src/
 │   └── sap/
@@ -102,15 +103,19 @@ SAP/
 │       │   ├── app_module.py             # AppModulePort Protocol & CommandAction model
 │       │   ├── module_registry.py        # Đăng ký/truy xuất các module app
 │       │   ├── ipc.py                    # Single-Instance IPC thuần Python (zero QtNetwork)
+│       │   ├── win32_assoc.py            # [M11] Opt-in HKCU Windows "Open with SAP" Explorer
 │       │   ├── shell_window.py           # MainShellWindow + ActivityRail + Module Stack
 │       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
 │       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
 │       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt
-│       │   └── notepad/
-│       │       ├── core/                 # Pure Python: TextDocument, Encoding, Outline, Ports
-│       │       ├── application/          # DocumentService, SessionService, SearchService
-│       │       ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, FileWatcher
-│       │       └── presentation/         # NotepadModule, Multi-Tab, Highlighter, Split Preview
+│       │   ├── notepad/
+│       │   │   ├── core/                 # Pure Python: TextDocument, Encoding, Outline, Ports
+│       │   │   ├── application/          # DocumentService, SessionService, SearchService, Workspace
+│       │   │   ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, Exporters
+│       │   │   └── presentation/         # NotepadModule, Multi-Tab, Highlighter, Split Preview
+│       │   └── scratchpad/               # [M11] Module mẫu tối giản (JSON, Base64, UUID, Hash)
+│       │       ├── core/                 # Pure Python transforms
+│       │       └── presentation/         # ScratchpadModule (AppModulePort)
 │       ├── core/
 │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
 │       │   ├── models/

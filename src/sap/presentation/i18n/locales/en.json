@@ -201,6 +201,14 @@
     "notepad_line_numbers": "Show line numbers gutter",
     "notepad_auto_pair": "Auto-close Markdown & bracket pairs",
     "notepad_restore_session": "Restore open tabs and unsaved drafts on restart",
+    "enable_scratchpad": "Enable Dev Scratchpad utility (JSON · Base64 · UUID · Hash)",
+    "open_with_group": "Windows Explorer Context Menu (HKCU · No Admin Required)",
+    "open_with_desc": "Add an opt-in \"Open with SAP Notepad\" action when right-clicking .md or .txt files.",
+    "open_with_register_btn": "Register Open with SAP",
+    "open_with_unregister_btn": "Unregister",
+    "open_with_menu_label": "Open with SAP Notepad",
+    "open_with_registered": "Enabled per-user \"Open with SAP\" context menu for .md and .txt files.",
+    "open_with_unregistered": "Removed \"Open with SAP\" context menu entry from Windows HKCU.",
     "language_label": "Language:",
     "theme_label": "Theme:",
     "theme_dark": "Dark",
@@ -254,6 +262,7 @@
   "platform": {
     "module_vault": "Password Vault",
     "module_notepad": "Markdown Notepad",
+    "module_scratchpad": "Dev Scratchpad",
     "vault_locked_badge": "Lock",
     "vault_unlocked_badge": "Open",
     "vault_locked_tooltip": "Vault is locked — click to unlock",
@@ -269,7 +278,18 @@
     "cmd_lock_vault": "Vault: Lock Immediately (Ctrl+Alt+L)",
     "cmd_category_shell": "Platform",
     "cmd_category_vault": "Vault",
-    "cmd_category_notepad": "Notepad"
+    "cmd_category_notepad": "Notepad",
+    "cmd_category_scratchpad": "Scratchpad"
+  },
+  "scratchpad": {
+    "title": "Offline Work Utilities (Scratchpad)",
+    "json_format": "Format JSON",
+    "json_minify": "Minify JSON",
+    "uuid_gen": "New UUID v4",
+    "timestamp": "Unix Timestamp",
+    "swap": "Use Output as Input",
+    "input_placeholder": "Paste JSON, Base64/URL payload, text for SHA hash, or Unix epoch seconds...",
+    "output_placeholder": "Offline transform output (zero network calls, zero disk persistence)..."
   },
   "notepad": {
     "untitled": "Untitled",

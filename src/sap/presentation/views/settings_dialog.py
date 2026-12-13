@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -38,6 +39,13 @@ from sap.application import (
 from sap.core.interfaces import QuickUnlockPort
 from sap.core.models import CipherAlgorithm
 from sap.core.password import analyze_password_strength
+from sap.platform.win32_assoc import (
+    RegistryBackendPort,
+    Win32HkcuRegistryBackend,
+    is_open_with_registered,
+    register_open_with_sap,
+    unregister_open_with_sap,
+)
 from sap.presentation.components import FlowLayout, PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
@@ -59,6 +67,7 @@ class SettingsDialog(QDialog):
         backup_service: BackupService,
         session: UnlockedSession | None = None,
         quick_unlock: QuickUnlockPort | None = None,
+        registry_backend: RegistryBackendPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -69,6 +78,7 @@ class SettingsDialog(QDialog):
         self._backup = backup_service
         self._session = session
         self._quick_unlock = quick_unlock
+        self._registry_backend: RegistryBackendPort = registry_backend or Win32HkcuRegistryBackend()
         self._worker: WorkerRunnable | None = None
         theme_name = current_settings.theme
 
@@ -124,6 +134,11 @@ class SettingsDialog(QDialog):
         self.lock_min_chk = QCheckBox(g_host)
         self.lock_min_chk.setChecked(current_settings.lock_on_minimize)
 
+        self.enable_scratchpad_chk = QCheckBox(g_host)
+        self.enable_scratchpad_chk.setChecked(
+            "scratchpad" in current_settings.platform.enabled_modules
+        )
+
         self.lang_lbl = QLabel(g_host)
         self.theme_lbl = QLabel(g_host)
         self.startup_lbl = QLabel(g_host)
@@ -136,6 +151,7 @@ class SettingsDialog(QDialog):
         g_form.addRow(self.auto_lock_lbl, self.auto_lock_spin)
         g_form.addRow(self.clip_clear_lbl, self.clip_clear_spin)
         g_form.addRow("", self.lock_min_chk)
+        g_form.addRow("", self.enable_scratchpad_chk)
         g_scroll.setWidget(g_host)
         g_outer.addWidget(g_scroll)
 
@@ -297,6 +313,36 @@ class SettingsDialog(QDialog):
         np_form.addRow("", self.np_line_num_chk)
         np_form.addRow("", self.np_auto_pair_chk)
         np_form.addRow("", self.np_restore_chk)
+
+        self.open_with_group = QGroupBox(np_host)
+        ow_layout = QVBoxLayout(self.open_with_group)
+        ow_layout.setContentsMargins(12, 12, 12, 12)
+        ow_layout.setSpacing(8)
+        self.open_with_desc_lbl = QLabel(self.open_with_group)
+        self.open_with_desc_lbl.setWordWrap(True)
+        self.open_with_desc_lbl.setObjectName("MutedLabel")
+        ow_layout.addWidget(self.open_with_desc_lbl)
+        ow_row_host = QWidget(self.open_with_group)
+        ow_row_host.setObjectName("TransparentRow")
+        ow_row = FlowLayout(ow_row_host, margin=0, h_spacing=10, v_spacing=8)
+        self.open_with_register_btn = QPushButton(ow_row_host)
+        self.open_with_register_btn.setIcon(themed_icon("file_text", theme_name, size=16))
+        self.open_with_register_btn.setIconSize(QSize(16, 16))
+        self.open_with_register_btn.setMinimumHeight(34)
+        self.open_with_unregister_btn = QPushButton(ow_row_host)
+        self.open_with_unregister_btn.setIcon(themed_icon("x", theme_name, size=16))
+        self.open_with_unregister_btn.setIconSize(QSize(16, 16))
+        self.open_with_unregister_btn.setMinimumHeight(34)
+        ow_row.addWidget(self.open_with_register_btn)
+        ow_row.addWidget(self.open_with_unregister_btn)
+        ow_layout.addWidget(ow_row_host)
+        self.open_with_status_lbl = QLabel(self.open_with_group)
+        self.open_with_status_lbl.setWordWrap(True)
+        self.open_with_status_lbl.setObjectName("MutedLabel")
+        ow_layout.addWidget(self.open_with_status_lbl)
+        np_form.addRow(self.open_with_group)
+        self.open_with_group.setVisible(sys.platform == "win32" or registry_backend is not None)
+
         np_scroll.setWidget(np_host)
         np_outer.addWidget(np_scroll)
 
@@ -335,6 +381,8 @@ class SettingsDialog(QDialog):
         self.export_excel_btn.clicked.connect(self._on_export_excel)
         self.enable_quick_btn.clicked.connect(self._on_enable_quick_unlock)
         self.disable_quick_btn.clicked.connect(self._on_disable_quick_unlock)
+        self.open_with_register_btn.clicked.connect(self._on_register_open_with)
+        self.open_with_unregister_btn.clicked.connect(self._on_unregister_open_with)
         self.save_btn.clicked.connect(self._on_save_general)
         self.close_btn.clicked.connect(self.reject)
 
@@ -367,9 +415,15 @@ class SettingsDialog(QDialog):
         self.np_line_num_chk.setText(t("settings.notepad_line_numbers"))
         self.np_auto_pair_chk.setText(t("settings.notepad_auto_pair"))
         self.np_restore_chk.setText(t("settings.notepad_restore_session"))
+        self.open_with_group.setTitle(t("settings.open_with_group"))
+        self.open_with_desc_lbl.setText(t("settings.open_with_desc"))
+        self.open_with_register_btn.setText(t("settings.open_with_register_btn"))
+        self.open_with_unregister_btn.setText(t("settings.open_with_unregister_btn"))
+        self._refresh_open_with_status()
         self.auto_lock_lbl.setText(t("settings.auto_lock_label"))
         self.clip_clear_lbl.setText(t("settings.clipboard_clear_label"))
         self.lock_min_chk.setText(t("settings.lock_on_minimize"))
+        self.enable_scratchpad_chk.setText(t("settings.enable_scratchpad"))
         self.cipher_lbl.setText(t("settings.cipher_label"))
         self.reencrypt_btn.setText(t("settings.reencrypt_all_btn"))
         self.pw_group.setTitle(t("settings.change_pw_group"))
@@ -392,11 +446,21 @@ class SettingsDialog(QDialog):
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
 
     def _on_save_general(self) -> None:
+        extra_modules = [
+            mod_id
+            for mod_id in self._settings.platform.enabled_modules
+            if mod_id not in {"notepad", "vault", "scratchpad"}
+        ]
+        enabled_modules = ["notepad", "vault"]
+        if self.enable_scratchpad_chk.isChecked():
+            enabled_modules.append("scratchpad")
+        enabled_modules.extend(extra_modules)
+
         updated_platform = PlatformSettings(
             startup_module=str(self.startup_combo.currentData()),
             last_active_module=self._settings.platform.last_active_module,
             single_instance=self._settings.platform.single_instance,
-            enabled_modules=list(self._settings.platform.enabled_modules),
+            enabled_modules=enabled_modules,
         )
         updated_notepad = NotepadSettings(
             font_family=self.np_font_edit.text().strip() or "Consolas",
@@ -616,6 +680,26 @@ class SettingsDialog(QDialog):
             self._translator.t("errors.title"),
             self._translator.t(map_error_to_i18n_key(exc)),
         )
+
+    def _refresh_open_with_status(self) -> None:
+        t = self._translator.t
+        registered = is_open_with_registered(backend=self._registry_backend)
+        self.open_with_unregister_btn.setEnabled(registered)
+        self.open_with_status_lbl.setText(t("settings.open_with_registered") if registered else "")
+
+    def _on_register_open_with(self) -> None:
+        t = self._translator.t
+        register_open_with_sap(
+            label=t("settings.open_with_menu_label"),
+            backend=self._registry_backend,
+        )
+        self._refresh_open_with_status()
+        self.open_with_status_lbl.setText(t("settings.open_with_registered"))
+
+    def _on_unregister_open_with(self) -> None:
+        unregister_open_with_sap(backend=self._registry_backend)
+        self._refresh_open_with_status()
+        self.open_with_status_lbl.setText(self._translator.t("settings.open_with_unregistered"))
 
     def clear_sensitive_ui(self) -> None:
         """Clear any typed passwords before dialog closes on lock."""
