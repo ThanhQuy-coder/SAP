@@ -1,0 +1,108 @@
+"""Envelope encryption (DEK/KEK wrapping) and canonical AAD construction."""
+
+from __future__ import annotations
+
+from sap.core.crypto.ciphers import KEY_SIZE, decrypt_aead, encrypt_aead
+from sap.core.exceptions import InvalidCredentialsError, VaultCorruptedError
+from sap.core.models.entry import VaultEntry
+from sap.core.models.vault import CipherAlgorithm, EncryptedEntryRecord, SlotType
+
+
+def build_keyslot_aad(
+    vault_id: str,
+    slot_id: str,
+    slot_type: SlotType,
+    cipher_id: CipherAlgorithm,
+) -> bytes:
+    """Build canonical UTF-8 AAD binding a wrapped DEK to its vault and slot."""
+    return f"sap:v1:keyslot:{vault_id}:{slot_id}:{slot_type.value}:{cipher_id.value}".encode()
+
+
+def build_entry_aad(
+    vault_id: str,
+    entry_id: str,
+    record_version: int,
+    cipher_id: CipherAlgorithm,
+) -> bytes:
+    """Build canonical UTF-8 AAD binding an encrypted entry blob to its identity/version."""
+    return f"sap:v1:entry:{vault_id}:{entry_id}:{record_version}:{cipher_id.value}".encode()
+
+
+def wrap_dek(
+    kek: bytes | bytearray,
+    dek: bytes | bytearray,
+    *,
+    vault_id: str,
+    slot_id: str,
+    slot_type: SlotType,
+    cipher_id: CipherAlgorithm,
+) -> tuple[bytes, bytes]:
+    """Wrap the 256-bit DEK with a KEK and return ``(nonce, wrapped_dek)``."""
+    aad = build_keyslot_aad(vault_id, slot_id, slot_type, cipher_id)
+    return encrypt_aead(cipher_id, kek, bytes(dek), aad)
+
+
+def unwrap_dek(
+    kek: bytes | bytearray,
+    *,
+    nonce: bytes,
+    wrapped_dek: bytes,
+    vault_id: str,
+    slot_id: str,
+    slot_type: SlotType,
+    cipher_id: CipherAlgorithm,
+) -> bytearray:
+    """Unwrap a DEK from a key slot, returning a mutable 32-byte bytearray."""
+    aad = build_keyslot_aad(vault_id, slot_id, slot_type, cipher_id)
+    try:
+        raw_dek = decrypt_aead(cipher_id, kek, nonce, wrapped_dek, aad)
+    except VaultCorruptedError as exc:
+        raise InvalidCredentialsError(
+            "Invalid credentials or key slot verification failed"
+        ) from exc
+    if len(raw_dek) != KEY_SIZE:
+        raise VaultCorruptedError("Unwrapped DEK length mismatch")
+    return bytearray(raw_dek)
+
+
+def encrypt_entry(
+    dek: bytes | bytearray,
+    vault_id: str,
+    entry: VaultEntry,
+    *,
+    cipher_id: CipherAlgorithm | None = None,
+) -> EncryptedEntryRecord:
+    """Serialize and encrypt a ``VaultEntry`` into an ``EncryptedEntryRecord``."""
+    target_cipher = entry.cipher_id if cipher_id is None else cipher_id
+    aad = build_entry_aad(vault_id, entry.entry_id, entry.record_version, target_cipher)
+    payload = entry.to_payload_bytes()
+    nonce, blob = encrypt_aead(target_cipher, dek, payload, aad)
+    return EncryptedEntryRecord(
+        entry_id=entry.entry_id,
+        record_version=entry.record_version,
+        cipher_id=target_cipher,
+        nonce=nonce,
+        encrypted_blob=blob,
+    )
+
+
+def decrypt_entry(
+    dek: bytes | bytearray,
+    vault_id: str,
+    record: EncryptedEntryRecord,
+) -> VaultEntry:
+    """Decrypt and verify an ``EncryptedEntryRecord`` into a ``VaultEntry``."""
+    aad = build_entry_aad(vault_id, record.entry_id, record.record_version, record.cipher_id)
+    plaintext = decrypt_aead(
+        record.cipher_id,
+        dek,
+        record.nonce,
+        record.encrypted_blob,
+        aad,
+    )
+    return VaultEntry.from_payload_bytes(
+        record.entry_id,
+        plaintext,
+        record_version=record.record_version,
+        cipher_id=record.cipher_id,
+    )

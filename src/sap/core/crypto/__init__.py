@@ -1,1 +1,59 @@
-"""Cryptographic primitives, envelope encryption, recovery keys, and RAM hygiene."""
+"""Cryptographic core exports."""
+
+from sap.core.crypto.ciphers import (
+    KEY_SIZE,
+    NONCE_SIZE,
+    TAG_SIZE,
+    decrypt_aead,
+    encrypt_aead,
+    generate_dek,
+    generate_nonce,
+)
+from sap.core.crypto.envelope import (
+    build_entry_aad,
+    build_keyslot_aad,
+    decrypt_entry,
+    encrypt_entry,
+    unwrap_dek,
+    wrap_dek,
+)
+from sap.core.crypto.kdf import DEFAULT_KDF_PARAMS, SALT_LEN, derive_kek, generate_salt
+from sap.core.crypto.memory import SecretBuffer, zero_bytearray
+from sap.core.crypto.recovery import (
+    CROCKFORD_ALPHABET,
+    RECOVERY_CHAR_LENGTH,
+    RECOVERY_ENTROPY_BYTES,
+    encode_crockford_base32,
+    format_recovery_key,
+    generate_recovery_key,
+    normalize_recovery_key,
+)
+
+__all__ = [
+    "CROCKFORD_ALPHABET",
+    "DEFAULT_KDF_PARAMS",
+    "KEY_SIZE",
+    "NONCE_SIZE",
+    "RECOVERY_CHAR_LENGTH",
+    "RECOVERY_ENTROPY_BYTES",
+    "SALT_LEN",
+    "TAG_SIZE",
+    "SecretBuffer",
+    "build_entry_aad",
+    "build_keyslot_aad",
+    "decrypt_aead",
+    "decrypt_entry",
+    "derive_kek",
+    "encode_crockford_base32",
+    "encrypt_aead",
+    "encrypt_entry",
+    "format_recovery_key",
+    "generate_dek",
+    "generate_nonce",
+    "generate_recovery_key",
+    "generate_salt",
+    "normalize_recovery_key",
+    "unwrap_dek",
+    "wrap_dek",
+    "zero_bytearray",
+]
