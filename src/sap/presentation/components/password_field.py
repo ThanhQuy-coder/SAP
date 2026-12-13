@@ -23,6 +23,7 @@ class PasswordField(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("TransparentRow")
         self._translator = translator
         self._placeholder_key = placeholder_key
 
@@ -38,7 +39,7 @@ class PasswordField(QWidget):
 
         self.toggle_btn = QPushButton(self)
         self.toggle_btn.setCheckable(True)
-        self.toggle_btn.setFixedWidth(92)
+        self.toggle_btn.setMinimumWidth(116)
         self.toggle_btn.toggled.connect(self._on_toggle_visibility)
 
         layout.addWidget(self.line_edit, stretch=1)

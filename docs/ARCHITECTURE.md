@@ -32,13 +32,15 @@ flowchart TD
    * **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, hay các module OS-specific.
    * Định nghĩa các `Protocol` (Ports) trong `core/interfaces/` để tầng `infrastructure` triển khai.
 2. **`application/` (Use Cases & Session State):**
-   * Điều phối luồng nghiệp vụ (`AuthService`, `EntryService`, `ClipboardService`, `BackupService`).
+   * Điều phối luồng nghiệp vụ (`AuthService`, `EntryService`, `ClipboardService`, `BackupService`, `AuditService`, `SyncService`, `SettingsService`).
    * Chỉ phụ thuộc vào `core/` (models, crypto, interfaces). **CẤM** import `PySide6.QtWidgets` hoặc `sqlite3`.
 3. **`infrastructure/` (Adapters):**
-   * Cài đặt cụ thể các Ports: `SqliteVaultRepository`, `Win32ClipboardAdapter`, `FallbackClipboardAdapter`, `MsOffCryptoExcelExporter`, `CtypesMemoryWiper`, `Win32SessionMonitor`.
+   * Cài đặt cụ thể các Ports: `SqliteVaultRepository`, `Win32ClipboardAdapter`, `PosixClipboardAdapter`, `InMemoryClipboardAdapter`, `MsOffCryptoExcelExporter`, `CtypesMemoryWiper`, `Win32SessionMonitor`, `Win32DpapiQuickUnlockStore`, `GoogleDriveSyncAdapter`.
 4. **`presentation/` (PySide6 UI):**
    * Quản lý giao diện Qt6, QSS themes (`dark.qss`, `light.qss`), i18n (`vi.json`, `en.json`), keyboard shortcuts, và `QThreadPool` workers để không bao giờ chặn GUI thread.
-5. **`main.py` (Composition Root):**
+5. **`plugins/` (Optional Modules):**
+   * Chứa các phần mở rộng nặng/tùy chọn (như `plugins/face_auth/`), tách rời hoàn toàn khỏi core bundle (`< 60 MB`) và chỉ kết nối qua interface trong `core/interfaces/`.
+6. **`main.py` (Composition Root):**
    * Khởi tạo adapters theo hệ điều hành, tiêm dependencies (manual DI gọn nhẹ) vào application services và mở `MainWindow` / `UnlockView`.
 
 ---
@@ -78,24 +80,29 @@ SAP/
 │       │   │   ├── ciphers.py            # AES-256-GCM, ChaCha20-Poly1305 AEAD registry
 │       │   │   ├── envelope.py           # DEK/KEK wrap/unwrap, AAD canonical builder
 │       │   │   ├── recovery.py           # Crockford Base32 32-char Recovery Key & normalizer
+│       │   │   ├── keyfile.py            # Keyfile 2FA generator & composite secret
 │       │   │   └── memory.py             # Pure-Python slice zeroing + MemoryWiperPort hook
 │       │   ├── password/
 │       │   │   ├── generator.py          # CSPRNG password & Diceware passphrase
 │       │   │   ├── strength.py           # zxcvbn analyzer + localized suggestion codes
-│       │   │   └── wordlist.py           # EFF short Diceware wordlist loader
+│       │   │   ├── totp.py               # Pure-Python RFC 6238 TOTP generator
+│       │   │   └── wordlist.py           # Diceware wordlist parser & validator
 │       │   └── interfaces/
 │       │       ├── repository.py         # VaultRepository Protocol
 │       │       ├── clipboard.py          # ClipboardPort Protocol
 │       │       ├── session.py            # SessionMonitorPort Protocol
 │       │       ├── export.py             # ExcelExporterPort Protocol
 │       │       ├── memory.py             # MemoryWiperPort Protocol
-│       │       └── cloud.py              # CloudSyncPort (Phase 2)
+│       │       ├── cloud.py              # CloudSyncPort (v1.1)
+│       │       └── biometrics.py         # QuickUnlockPort, FaceQuickUnlockPort (v2.0)
 │       ├── application/
 │       │   ├── session_state.py          # Giữ DEK bytearray(32) & unlocked entries cache
-│       │   ├── auth_service.py           # Create, Unlock, Recover, Change Password, Rotate DEK, Lock
+│       │   ├── auth_service.py           # Create, Unlock, 2FA, Quick Unlock, Rotate DEK, Lock
 │       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
 │       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
 │       │   ├── backup_service.py         # Export/Import .vault & Protected Excel orchestration
+│       │   ├── audit_service.py          # Weak / reused / stale password health audit
+│       │   ├── sync_service.py           # Encrypted .vault sync & 5-version rotation
 │       │   └── settings_service.py       # Đọc/ghi settings.json (chỉ cấu hình non-sensitive)
 │       ├── infrastructure/
 │       │   ├── resources.py              # resource_path() hỗ trợ dev & PyInstaller _MEIPASS
@@ -104,15 +111,25 @@ SAP/
 │       │   │   └── migrations.py         # user_version migrations + .vault.bak
 │       │   ├── os_clipboard/
 │       │   │   ├── win32_clipboard.py    # Win32 ctypes + Exclude/CanIncludeInHistory flags
-│       │   │   └── fallback_clipboard.py # Qt/Cross-platform fallback cho test & OS khác
-│       │   ├── os_security/
-│       │   │   ├── ctypes_memory.py      # ctypes.memset (+ best-effort VirtualLock)
+│       │   │   ├── posix_clipboard.py    # macOS/Linux clipboard adapter (pbcopy/wl-copy/xclip)
+│       │   │   └── fallback_clipboard.py # InMemoryClipboardAdapter cho test & headless
+│       │   ├── security/
+│       │   │   ├── ctypes_memory.py      # ctypes.memset RAM zeroing
+│       │   │   ├── logging_config.py     # RotatingFileHandler + SecretRedactionFilter
 │       │   │   └── win32_session.py      # WM_WTSSESSION_CHANGE & WM_POWERBROADCAST hook
+│       │   ├── os_security/
+│       │   │   └── win32_dpapi.py        # Win32DpapiQuickUnlockStore (CryptProtectData)
+│       │   ├── cloud/
+│       │   │   └── gdrive_sync.py        # Google Drive OAuth 2.0 PKCE + drive.file adapter
 │       │   └── excel/
 │       │       └── excel_exporter.py     # openpyxl -> BytesIO -> msoffcrypto-tool -> atomic write
+│       ├── plugins/
+│       │   └── face_auth/                # Optional v2.0 plugin (tách khỏi bundle chính)
+│       │       ├── liveness.py           # Blink & head-pose anti-spoofing liveness check
+│       │       └── face_matcher.py       # Cosine similarity + optional onnxruntime detector
 │       ├── presentation/
 │       │   ├── i18n/
-│       │   │   ├── translator.py         # i18n.t(key, **kwargs) + live language switch signal
+│       │   │   ├── translator.py         # Translator.t(key, **kwargs) + live language switch
 │       │   │   └── locales/
 │       │   │       ├── vi.json
 │       │   │       └── en.json
@@ -127,16 +144,20 @@ SAP/
 │       │   │   ├── strength_meter.py     # Thanh đo độ mạnh zxcvbn + gợi ý i18n
 │       │   │   └── copy_toast.py         # Toast đếm ngược Smart Auto-Clear
 │       │   └── views/
+│       │       ├── main_window.py
 │       │       ├── unlock_view.py
 │       │       ├── create_vault_dialog.py
 │       │       ├── recovery_dialog.py
 │       │       ├── main_vault_view.py
 │       │       ├── entry_dialog.py
 │       │       ├── generator_dialog.py
+│       │       ├── audit_dialog.py
 │       │       └── settings_dialog.py
 │       └── assets/
 │           ├── icons/
+│           │   └── sap_shield.svg
 │           └── wordlists/
+│               └── diceware_en.txt
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -238,7 +259,7 @@ flowchart LR
 
 ### 4.1. Nguyên tắc bất biến của Qt GUI Thread
 
-* **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard, nhận Windows native messages (`nativeEvent` cho `WM_WTSSESSION_CHANGE` / `WM_POWERBROADCAST`).
+* **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
   * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel).
   * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault.
@@ -247,7 +268,7 @@ flowchart LR
 
 ### 4.2. An toàn đồng thời với SQLite (`SqliteVaultRepository`)
 
-* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._tx():`).
+* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._write_tx(...):`).
 * Không chia sẻ `sqlite3.Cursor` giữa các thread. Mọi ghi chép đều dùng `BEGIN IMMEDIATE` để tránh deadlock nâng cấp khóa trong SQLite WAL mode.
 
 ---

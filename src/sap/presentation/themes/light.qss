@@ -12,6 +12,10 @@ QFrame#Card, QGroupBox {
     border-radius: 8px;
 }
 
+QFrame#Card QLabel, QFrame#CopyToast QLabel, QWidget#TransparentRow {
+    background-color: transparent;
+}
+
 QGroupBox {
     margin-top: 12px;
     padding-top: 12px;

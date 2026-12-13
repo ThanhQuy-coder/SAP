@@ -177,9 +177,11 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
   "created_at": "2026-12-14T01:30:00Z",
   "updated_at": "2026-12-14T01:30:00Z",
   "password_updated_at": "2026-12-14T01:30:00Z",
-  "deleted_at": null
+  "deleted_at": null,
+  "totp_secret": "OPTIONAL_BASE32_SECRET"
 }
 ```
+*(Trường `totp_secret` chỉ được serialize khi tài khoản có cấu hình 2FA ở v1.1+).*
 
 * **`category` enum slugs (độc lập ngôn ngữ, UI tự dịch qua i18n):**
   * `web` (Web)
@@ -201,7 +203,7 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 
 * **Password Generator (`secrets` CSPRNG):**
   * **Chế độ ký tự ngẫu nhiên:** Độ dài `8–128` (mặc định `16`), tùy chọn tập chữ hoa `A-Z`, chữ thường `a-z`, số `0-9`, ký tự đặc biệt `!@#$%^&*-_=+?`, tùy chọn loại bỏ ký tự dễ nhầm (`0, O, I, l, 1`). Đảm bảo tối thiểu 1 ký tự từ mỗi tập đã bật và xáo trộn bằng thuật toán Fisher-Yates dùng `secrets.randbelow`.
-  * **Chế độ Passphrase (Diceware):** Chọn `4–10` từ (mặc định `5` từ) từ danh sách EFF Diceware tích hợp sẵn, tùy chọn ký tự phân cách (`-`, `_`, khoảng trắng) và viết hoa chữ đầu.
+  * **Chế độ Passphrase (Diceware):** Chọn `4–10` từ (mặc định `5` từ) từ danh sách `2,048` từ tiếng Anh tích hợp sẵn (`assets/wordlists/diceware_en.txt`), tùy chọn ký tự phân cách (`-`, `_`, `.`, khoảng trắng) và viết hoa chữ đầu.
 * **Strength Analyzer (`zxcvbn`):**
   * Trả về điểm `0–4`, ước lượng thời gian bẻ khóa offline (`10^4` guesses/sec cho kịch bản bẻ Argon2id), cảnh báo lỗi phổ biến (ngày sinh, phím liền kề `qwerty`, biến thể từ điển) và gợi ý cải thiện cụ thể đã được i18n hóa.
 * **Chính sách Master Password khi tạo mới / đổi mật khẩu:**
@@ -215,7 +217,7 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 * **Windows Clipboard Protection (`win32_clipboard.py`):**
   * Sử dụng `ctypes` Win32 API (`OpenClipboard`, `EmptyClipboard`, `SetClipboardData`, `CloseClipboard`).
   * Thiết lập các format loại trừ:
-    * `ExcludeClipboardContentFromMonitorProcessing` (giá trị `DWORD(1)` hoặc global block non-null)
+    * `ExcludeClipboardContentFromMonitorProcessing` (`DWORD(1)`)
     * `CanIncludeInClipboardHistory` = `DWORD(0)`
     * `CanUploadToCloudClipboard` = `DWORD(0)`
 * **Smart Auto-Clear:**

@@ -132,6 +132,7 @@ class MainVaultView(QWidget):
         self.detail_totp_row.addWidget(self.detail_totp_val, stretch=1)
         self.detail_totp_row.addWidget(self.copy_totp_btn)
         self.detail_totp_widget = QWidget(self.detail_card)
+        self.detail_totp_widget.setObjectName("TransparentRow")
         self.detail_totp_widget.setLayout(self.detail_totp_row)
         self.detail_totp_widget.hide()
 

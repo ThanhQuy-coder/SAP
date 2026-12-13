@@ -6,15 +6,15 @@ Lộ trình chia làm các mốc rõ ràng từ **M0 -> M4** cho bản **MVP v1.
 
 ## Tổng Quan Các Cột Mốc
 
-| Mốc | Phiên bản | Trọng tâm chính | Cổng kiểm định (Quality Gate) |
-| :--- | :---: | :--- | :--- |
-| **M0** | MVP prep | Khung dự án `uv`, CI, logging an toàn, resource helper | `ruff`, `mypy`, `pytest` chạy xanh trên CI |
-| **M1** | MVP core | Crypto Envelope, Argon2id, Generator/zxcvbn, SQLite Blind Storage | 100% pass + >= 95% coverage ở `core/crypto` & `database` |
-| **M2** | MVP app/OS | Application services, Win32 Clipboard, Excel Export, Session Hook | Integration & security leak tests pass 100% |
-| **M3** | MVP UI | PySide6 Views, QSS Dark/Light themes, i18n `vi`/`en`, Worker threading | UI tests & non-blocking UX verified |
-| **M4** | **v1.0 Release** | Security Audit toàn diện, PyInstaller `--onedir` `< 60 MB`, clean VM test | Full suite pass + bản build chạy độc lập trên Windows sạch |
-| **M5** | **v1.1** | TOTP, Keyfile 2FA, Google Drive Sync (5 versions), Audit Dashboard, đa HĐH | Sync conflict tests + macOS/Linux matrix build |
-| **M6** | **v2.0** | Windows Hello / DPAPI Quick Unlock, optional Face Auth plugin (`onnxruntime`) | Hardware/liveness tests + tách rời bundle chính |
+| Mốc | Phiên bản | Trạng thái | Trọng tâm chính | Cổng kiểm định (Quality Gate) |
+| :--- | :---: | :---: | :--- | :--- |
+| **M0** | MVP prep | Hoàn thành (`9d19c9b`) | Khung dự án `uv`, CI, logging an toàn, resource helper | `ruff`, `mypy`, `pytest` chạy xanh |
+| **M1** | MVP core | Hoàn thành (`aa29061`) | Crypto Envelope, Argon2id, Generator/zxcvbn, SQLite Blind Storage | 100% pass; coverage `99.49%` (`core/crypto`), `97.73%` (`database`) |
+| **M2** | MVP app/OS | Hoàn thành (`54b87eb`) | Application services, Win32 Clipboard, Excel Export, Session Hook | Integration & security leak tests pass 100% |
+| **M3** | MVP UI | Hoàn thành (`696c65b`) | PySide6 Views, QSS Dark/Light themes, i18n `vi`/`en`, Worker threading | UI tests & non-blocking UX verified |
+| **M4** | **v1.0 Release** | Hoàn thành (`1c95dc0`) | Security Audit toàn diện, PyInstaller `--onedir` `< 60 MB`, smoke test `.exe` | `SAP-win64-portable.zip` đạt `31.25 MB` + `--smoke` pass |
+| **M5** | **v1.1** | Hoàn thành (`af2c19b`) | TOTP, Keyfile 2FA, Google Drive Sync (5 versions), Audit Dashboard, đa HĐH | Loopback sync + conflict tests + `release.yml` matrix CI |
+| **M6** | **v2.0** | Hoàn thành (`d6390d9`) | Windows DPAPI Quick Unlock, optional Face Auth plugin (`onnxruntime`) | DPAPI + liveness tests + tách rời bundle chính (`< 60 MB`) |
 
 ---
 
@@ -43,7 +43,7 @@ Lộ trình chia làm các mốc rõ ràng từ **M0 -> M4** cho bản **MVP v1.
     * `envelope.py`: Wrap/unwrap `DEK`, xây dựng canonical `AAD`.
     * `recovery.py`: Sinh & chuẩn hóa Crockford Base32 32 ký tự (`XXXX-XXXX-...`).
     * `memory.py`: Zeroing buffer + kết nối `CtypesMemoryWiper`.
-  * Triển khai `core/password/`: `generator.py` (`secrets` random + Diceware EFF) và `strength.py` (`zxcvbn` + gợi ý chuẩn hóa).
+  * Triển khai `core/password/`: `generator.py` (`secrets` random + Diceware `diceware_en.txt`) và `strength.py` (`zxcvbn` + gợi ý chuẩn hóa).
   * Triển khai `infrastructure/database/`: `sqlite_repo.py` (`WAL`, `secure_delete=ON`, `wal_checkpoint(TRUNCATE)`, `RLock`) và `migrations.py` (`user_version = 1`, `.vault.bak`).
 * **Tiêu chí hoàn thành (DoD):**
   * Unit test đầy đủ cho từng thuật toán AEAD, test tampering AAD/ciphertext, test chuẩn hóa Recovery Key (`O->0`, `I/L->1`).
@@ -105,7 +105,7 @@ Lộ trình chia làm các mốc rõ ràng từ **M0 -> M4** cho bản **MVP v1.
 
 ### M5 — v1.1 (2FA, Cloud Sync & Đa Nền Tảng)
 
-* **TOTP & Keyfile:** Hỗ trợ sinh mã 2FA 6 số (`pyotp` / cài đặt chuẩn RFC 6238) trong `VaultEntry` schema v2 và tùy chọn Keyfile 2FA cho Vault (`slot_type = 'keyfile'`).
+* **TOTP & Keyfile:** Hỗ trợ sinh mã 2FA 6 số chuẩn RFC 6238 (`core/password/totp.py`) trong `VaultEntry` (`totp_secret`) và tùy chọn Keyfile 2FA cho Vault (`slot_type = 'keyfile'`).
 * **Google Drive Sync:** OAuth 2.0 scope `drive.file`, đồng bộ `.vault` mã hóa kèm xoay vòng 5 phiên bản backup gần nhất, phát hiện xung đột theo timestamp/hash.
 * **Security Dashboard:** Thống kê mật khẩu yếu, mật khẩu dùng lại, mật khẩu cũ > 365 ngày.
 * **Release Matrix CI:** Tự động build Windows (`.exe`/installer), macOS (`.app`/`.dmg`), Linux (`AppImage`) kèm adapter OS tương ứng.
