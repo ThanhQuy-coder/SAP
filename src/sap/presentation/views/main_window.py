@@ -16,7 +16,7 @@ from sap.application import (
     SettingsService,
     UnlockedSession,
 )
-from sap.core.interfaces import SessionMonitorPort
+from sap.core.interfaces import QuickUnlockPort, SessionMonitorPort
 from sap.core.models import VaultEntry
 from sap.infrastructure.resources import resource_path
 from sap.presentation.i18n import Translator
@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         clipboard_service: ClipboardService,
         backup_service: BackupService,
         session_monitor: SessionMonitorPort,
+        quick_unlock: QuickUnlockPort | None = None,
     ) -> None:
         super().__init__()
         self._translator = translator
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self._clipboard = clipboard_service
         self._backup = backup_service
         self._session_monitor = session_monitor
+        self._quick_unlock = quick_unlock
         self._session: UnlockedSession | None = None
         self._open_dialogs: list[QDialog] = []
         self._clip_remaining_s = 0
@@ -75,6 +77,7 @@ class MainWindow(QMainWindow):
             backup_service,
             clipboard_service,
             self._settings,
+            quick_unlock=quick_unlock,
             parent=self.stack,
         )
         self.vault_view = MainVaultView(translator, entry_service, parent=self.stack)
@@ -237,6 +240,7 @@ class MainWindow(QMainWindow):
             self._auth,
             self._backup,
             session=self._session,
+            quick_unlock=self._quick_unlock,
             parent=self,
         )
         dlg.settings_applied.connect(self._on_settings_applied)

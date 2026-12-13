@@ -28,6 +28,7 @@ from sap.application import (
     UnlockedSession,
     default_vaults_dir,
 )
+from sap.core.interfaces import QuickUnlockPort
 from sap.infrastructure.resources import resource_path
 from sap.presentation.components import PasswordField
 from sap.presentation.i18n import Translator
@@ -50,6 +51,7 @@ class UnlockView(QWidget):
         backup_service: BackupService,
         clipboard_service: ClipboardService,
         settings: AppSettings,
+        quick_unlock: QuickUnlockPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -58,6 +60,7 @@ class UnlockView(QWidget):
         self._backup = backup_service
         self._clipboard = clipboard_service
         self._settings = settings
+        self._quick_unlock = quick_unlock
         self._worker: WorkerRunnable | None = None
 
         outer = QVBoxLayout(self)
@@ -128,6 +131,10 @@ class UnlockView(QWidget):
         self.unlock_btn.setObjectName("PrimaryButton")
         card_layout.addWidget(self.unlock_btn)
 
+        self.quick_unlock_btn = QPushButton(self.card)
+        self.quick_unlock_btn.hide()
+        card_layout.addWidget(self.quick_unlock_btn)
+
         actions_row = QHBoxLayout()
         self.create_btn = QPushButton(self.card)
         self.import_btn = QPushButton(self.card)
@@ -147,8 +154,10 @@ class UnlockView(QWidget):
         self.lang_btn.clicked.connect(self._toggle_language)
         self.theme_btn.clicked.connect(self._toggle_theme)
         self.recent_combo.currentIndexChanged.connect(self._on_recent_selected)
+        self.path_edit.textChanged.connect(lambda _: self._refresh_quick_unlock_visibility())
         self.browse_btn.clicked.connect(self._browse_vault)
         self.unlock_btn.clicked.connect(self._on_unlock)
+        self.quick_unlock_btn.clicked.connect(self._on_quick_unlock)
         self.pw_field.return_pressed.connect(self._on_unlock)
         self.create_btn.clicked.connect(self._on_create_vault)
         self.import_btn.clicked.connect(self._on_import_vault)
@@ -184,6 +193,7 @@ class UnlockView(QWidget):
         self.browse_btn.setText(t("app.browse"))
         self.pw_lbl.setText(t("unlock.password_label"))
         self.unlock_btn.setText(t("unlock.submit_btn"))
+        self.quick_unlock_btn.setText(t("unlock.quick_unlock_btn"))
         self.create_btn.setText(t("unlock.create_btn"))
         self.import_btn.setText(t("unlock.import_btn"))
         self.recover_btn.setText(t("unlock.recover_btn"))
@@ -220,10 +230,37 @@ class UnlockView(QWidget):
 
     def _set_busy(self, busy: bool) -> None:
         self.unlock_btn.setEnabled(not busy)
+        self.quick_unlock_btn.setEnabled(not busy)
         self.create_btn.setEnabled(not busy)
         self.import_btn.setEnabled(not busy)
         self.recover_btn.setEnabled(not busy)
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
+
+    def _refresh_quick_unlock_visibility(self) -> None:
+        if self._quick_unlock is None:
+            self.quick_unlock_btn.hide()
+            return
+        vault_path = Path(self.path_edit.text().strip())
+        available = bool(self.path_edit.text().strip()) and self._auth.is_quick_unlock_available(
+            vault_path,
+            self._quick_unlock,
+        )
+        self.quick_unlock_btn.setVisible(available)
+
+    def _on_quick_unlock(self) -> None:
+        if self._quick_unlock is None:
+            return
+        vault_path = Path(self.path_edit.text().strip())
+        if not vault_path.is_file():
+            return
+        self._set_busy(True)
+        self._worker = run_in_background(
+            self._auth.unlock_with_quick_unlock,
+            vault_path,
+            self._quick_unlock,
+            on_success=self._on_unlock_success,
+            on_error=self._on_unlock_error,
+        )
 
     def _on_unlock(self) -> None:
         vault_path = Path(self.path_edit.text().strip())
@@ -317,3 +354,4 @@ class UnlockView(QWidget):
     def clear_sensitive_ui(self) -> None:
         """Clear any entered password when returning to UnlockView."""
         self.pw_field.clear_secret()
+        self._refresh_quick_unlock_visibility()

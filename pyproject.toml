@@ -16,6 +16,12 @@ dependencies = [
 [project.gui-scripts]
 sap = "sap.main:main"
 
+[project.optional-dependencies]
+face-auth = [
+    "numpy>=2.0.0",
+    "onnxruntime>=1.19.0",
+]
+
 [dependency-groups]
 dev = [
     "mypy>=1.11.0",

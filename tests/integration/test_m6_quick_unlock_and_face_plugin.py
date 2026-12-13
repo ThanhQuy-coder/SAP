@@ -1,0 +1,155 @@
+"""Integration & security tests for M6 DPAPI Quick Unlock and optional Face Auth plugin."""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+
+import pytest
+
+from sap.application import AuthService, EntryService
+from sap.core.exceptions import InvalidCredentialsError
+from sap.core.interfaces import LivenessFrame
+from sap.infrastructure.database import SqliteVaultRepository
+from sap.infrastructure.security import (
+    CtypesMemoryWiper,
+    InMemoryQuickUnlockStore,
+    Win32DpapiQuickUnlockStore,
+)
+from sap.plugins.face_auth import FaceQuickUnlockPlugin
+
+
+def test_win32_dpapi_quick_unlock_store_roundtrip_and_domain_separation(
+    tmp_path: Path,
+) -> None:
+    """Windows DPAPI protects quick-unlock secrets bound to vault_id entropy."""
+    store = Win32DpapiQuickUnlockStore(store_dir=tmp_path / "dpapi")
+    if sys.platform != "win32":
+        assert store.is_available() is False
+        return
+
+    assert store.is_available() is True
+    secret = bytearray(b"0123456789ABCDEF0123456789ABCDEF")
+    store.protect_secret("vault-alpha", secret)
+    assert store.has_secret("vault-alpha") is True
+
+    raw_blob = (tmp_path / "dpapi" / "vault-alpha.dpapi").read_bytes()
+    assert bytes(secret) not in raw_blob
+
+    restored = store.unprotect_secret("vault-alpha")
+    assert restored == secret
+
+    # Copying DPAPI blob to a different vault_id fails entropy verification
+    (tmp_path / "dpapi" / "vault-beta.dpapi").write_bytes(raw_blob)
+    with pytest.raises(InvalidCredentialsError):
+        store.unprotect_secret("vault-beta")
+
+    store.delete_secret("vault-alpha")
+    assert store.has_secret("vault-alpha") is False
+
+
+def test_quick_unlock_and_face_liveness_gate_end_to_end(tmp_path: Path) -> None:
+    """Quick Unlock integrates DPAPI + optional Face Liveness anti-spoofing gate."""
+    vault_path = tmp_path / "quick.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    entries = EntryService(repo)
+    quick_port = (
+        Win32DpapiQuickUnlockStore(store_dir=tmp_path / "dpapi_store")
+        if sys.platform == "win32"
+        else InMemoryQuickUnlockStore()
+    )
+
+    master_pw = "Horizon-Sapphire-Vault-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    entries.create_entry(created.session, title="DPAPI Item", password="QuickSecret#2026")
+    auth.enable_quick_unlock(created.session, quick_port)
+    auth.lock(created.session)
+
+    assert auth.is_quick_unlock_available(vault_path, quick_port) is True
+
+    enrolled = (0.8, 0.4, 0.2, 0.4)
+    face_plugin = FaceQuickUnlockPlugin(similarity_threshold=0.85)
+
+    # 1. Static photo spoof (identical embedding, NO blink/head motion) -> REJECTED
+    static_photo_frames = [
+        LivenessFrame(
+            left_ear=0.30, right_ear=0.30, yaw_deg=0.0, pitch_deg=0.0, embedding=enrolled
+        ),
+        LivenessFrame(
+            left_ear=0.30, right_ear=0.30, yaw_deg=0.0, pitch_deg=0.0, embedding=enrolled
+        ),
+        LivenessFrame(
+            left_ear=0.30, right_ear=0.30, yaw_deg=0.0, pitch_deg=0.0, embedding=enrolled
+        ),
+    ]
+    with pytest.raises(InvalidCredentialsError):
+        auth.unlock_with_quick_unlock(
+            vault_path,
+            quick_port,
+            face_gate=(face_plugin, enrolled, static_photo_frames),
+        )
+
+    # 2. Genuine blink + head motion, but wrong person embedding -> REJECTED
+    impostor_embedding = (-0.8, 0.2, -0.5, 0.1)
+    impostor_frames = [
+        LivenessFrame(
+            left_ear=0.30, right_ear=0.30, yaw_deg=0.0, pitch_deg=0.0, embedding=impostor_embedding
+        ),
+        LivenessFrame(
+            left_ear=0.12, right_ear=0.11, yaw_deg=5.0, pitch_deg=1.0, embedding=impostor_embedding
+        ),
+        LivenessFrame(
+            left_ear=0.29, right_ear=0.28, yaw_deg=9.0, pitch_deg=2.0, embedding=impostor_embedding
+        ),
+    ]
+    with pytest.raises(InvalidCredentialsError):
+        auth.unlock_with_quick_unlock(
+            vault_path,
+            quick_port,
+            face_gate=(face_plugin, enrolled, impostor_frames),
+        )
+
+    # 3. Genuine blink + head motion + matching face embedding -> UNLOCKS
+    live_user_frames = [
+        LivenessFrame(
+            left_ear=0.30, right_ear=0.30, yaw_deg=0.0, pitch_deg=0.0, embedding=enrolled
+        ),
+        LivenessFrame(
+            left_ear=0.10, right_ear=0.11, yaw_deg=4.5, pitch_deg=1.5, embedding=enrolled
+        ),
+        LivenessFrame(
+            left_ear=0.29, right_ear=0.30, yaw_deg=8.0, pitch_deg=2.0, embedding=enrolled
+        ),
+    ]
+    quick_session = auth.unlock_with_quick_unlock(
+        vault_path,
+        quick_port,
+        face_gate=(face_plugin, enrolled, live_user_frames),
+    )
+    assert len(entries.search_entries(quick_session, "")) == 1
+
+    # Disabling Quick Unlock removes both DB slot and local DPAPI secret
+    auth.disable_quick_unlock(quick_session, quick_port)
+    auth.lock(quick_session)
+    assert auth.is_quick_unlock_available(vault_path, quick_port) is False
+    with pytest.raises(InvalidCredentialsError):
+        auth.unlock_with_quick_unlock(vault_path, quick_port)
+
+
+def test_face_auth_plugin_remains_isolated_from_core_bundle() -> None:
+    """Core, application, and main modules must never hard-import optional face_auth plugin."""
+    src_root = Path(__file__).resolve().parents[2] / "src" / "sap"
+    for py_file in src_root.rglob("*.py"):
+        if "plugins" in py_file.parts:
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert "plugins" not in alias.name
+                    assert "onnxruntime" not in alias.name
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert "plugins" not in node.module
+                assert "onnxruntime" not in node.module

@@ -1,5 +1,11 @@
 """Export core port interfaces."""
 
+from sap.core.interfaces.biometrics import (
+    FaceQuickUnlockPort,
+    FaceVerificationResult,
+    LivenessFrame,
+    QuickUnlockPort,
+)
 from sap.core.interfaces.clipboard import ClipboardPort
 from sap.core.interfaces.cloud import CloudSyncPort, RemoteVaultVersion
 from sap.core.interfaces.export import ExcelExporterPort
@@ -11,7 +17,11 @@ __all__ = [
     "ClipboardPort",
     "CloudSyncPort",
     "ExcelExporterPort",
+    "FaceQuickUnlockPort",
+    "FaceVerificationResult",
+    "LivenessFrame",
     "MemoryWiperPort",
+    "QuickUnlockPort",
     "RemoteVaultVersion",
     "SessionMonitorPort",
     "VaultRepository",

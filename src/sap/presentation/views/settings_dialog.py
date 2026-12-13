@@ -31,6 +31,7 @@ from sap.application import (
     SettingsService,
     UnlockedSession,
 )
+from sap.core.interfaces import QuickUnlockPort
 from sap.core.models import CipherAlgorithm
 from sap.core.password import analyze_password_strength
 from sap.presentation.components import PasswordField, StrengthMeter
@@ -52,6 +53,7 @@ class SettingsDialog(QDialog):
         auth_service: AuthService,
         backup_service: BackupService,
         session: UnlockedSession | None = None,
+        quick_unlock: QuickUnlockPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -61,6 +63,7 @@ class SettingsDialog(QDialog):
         self._auth = auth_service
         self._backup = backup_service
         self._session = session
+        self._quick_unlock = quick_unlock
         self._worker: WorkerRunnable | None = None
 
         self.setMinimumWidth(560)
@@ -147,6 +150,16 @@ class SettingsDialog(QDialog):
         b_layout.addWidget(self.export_excel_btn)
         sec_layout.addWidget(self.backup_group)
 
+        # Quick Unlock (Windows DPAPI) Group
+        self.quick_group = QGroupBox(self.sec_tab)
+        q_layout = QHBoxLayout(self.quick_group)
+        self.enable_quick_btn = QPushButton(self.quick_group)
+        self.disable_quick_btn = QPushButton(self.quick_group)
+        q_layout.addWidget(self.enable_quick_btn)
+        q_layout.addWidget(self.disable_quick_btn)
+        sec_layout.addWidget(self.quick_group)
+        self.quick_group.setVisible(quick_unlock is not None and quick_unlock.is_available())
+
         self.status_lbl = QLabel(self.sec_tab)
         self.status_lbl.setObjectName("MutedLabel")
         sec_layout.addWidget(self.status_lbl)
@@ -176,6 +189,8 @@ class SettingsDialog(QDialog):
         self.change_pw_btn.clicked.connect(self._on_change_password)
         self.export_vault_btn.clicked.connect(self._on_export_vault)
         self.export_excel_btn.clicked.connect(self._on_export_excel)
+        self.enable_quick_btn.clicked.connect(self._on_enable_quick_unlock)
+        self.disable_quick_btn.clicked.connect(self._on_disable_quick_unlock)
         self.save_btn.clicked.connect(self._on_save_general)
         self.close_btn.clicked.connect(self.reject)
 
@@ -205,6 +220,9 @@ class SettingsDialog(QDialog):
         self.backup_group.setTitle(t("settings.backup_group"))
         self.export_vault_btn.setText(t("settings.export_vault_btn"))
         self.export_excel_btn.setText(t("settings.export_excel_btn"))
+        self.quick_group.setTitle(t("settings.quick_unlock_group"))
+        self.enable_quick_btn.setText(t("settings.enable_quick_unlock_btn"))
+        self.disable_quick_btn.setText(t("settings.disable_quick_unlock_btn"))
         self.close_btn.setText(t("app.close"))
         self.save_btn.setText(t("app.save"))
 
@@ -384,6 +402,30 @@ class SettingsDialog(QDialog):
             self,
             self._translator.t("settings.title"),
             self._translator.t(msg_key),
+        )
+
+    def _on_enable_quick_unlock(self) -> None:
+        if self._session is None or self._quick_unlock is None:
+            return
+        self._set_busy(True)
+        self._worker = run_in_background(
+            self._auth.enable_quick_unlock,
+            self._session,
+            self._quick_unlock,
+            on_success=lambda _: self._notify_export_done("settings.quick_unlock_done"),
+            on_error=self._on_worker_error,
+        )
+
+    def _on_disable_quick_unlock(self) -> None:
+        if self._session is None or self._quick_unlock is None:
+            return
+        self._set_busy(True)
+        self._worker = run_in_background(
+            self._auth.disable_quick_unlock,
+            self._session,
+            self._quick_unlock,
+            on_success=lambda _: self._notify_export_done("settings.quick_unlock_done"),
+            on_error=self._on_worker_error,
         )
 
     def _on_worker_error(self, exc: Exception) -> None:

@@ -30,6 +30,7 @@ from sap.infrastructure.os_clipboard import (
 from sap.infrastructure.resources import resource_path
 from sap.infrastructure.security import (
     CtypesMemoryWiper,
+    Win32DpapiQuickUnlockStore,
     Win32SessionMonitor,
     configure_logging,
 )
@@ -49,6 +50,7 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
     else:
         clipboard = PosixClipboardAdapter()
     session_monitor = Win32SessionMonitor()
+    quick_unlock = Win32DpapiQuickUnlockStore()
     excel_exporter = MsOffCryptoExcelExporter()
 
     auth_service = AuthService(repository, wiper=wiper)
@@ -66,6 +68,7 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
         clipboard_service=clipboard_service,
         backup_service=backup_service,
         session_monitor=session_monitor,
+        quick_unlock=quick_unlock,
     )
 
 

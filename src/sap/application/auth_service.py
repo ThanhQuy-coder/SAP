@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +24,13 @@ from sap.core.crypto import (
     zero_bytearray,
 )
 from sap.core.exceptions import InvalidCredentialsError
-from sap.core.interfaces import MemoryWiperPort, VaultRepository
+from sap.core.interfaces import (
+    FaceQuickUnlockPort,
+    LivenessFrame,
+    MemoryWiperPort,
+    QuickUnlockPort,
+    VaultRepository,
+)
 from sap.core.models import (
     CipherAlgorithm,
     KdfParams,
@@ -237,6 +244,95 @@ class AuthService:
             normalized,
             requires_password_reset=True,
         )
+
+    def has_quick_unlock_slot(self) -> bool:
+        """Return True if the open vault defines a quick_unlock key slot."""
+        return self._repo.get_key_slot(SlotType.QUICK_UNLOCK) is not None
+
+    def is_quick_unlock_available(self, path: Path, quick_port: QuickUnlockPort) -> bool:
+        """Return True if ``path`` has both a quick_unlock slot and local DPAPI secret."""
+        if not quick_port.is_available() or not self._repo.validate_vault_file(path):
+            return False
+        was_open = self._repo.db_path
+        try:
+            self._repo.open(path)
+            meta = self._repo.load_vault_meta()
+            slot = self._repo.get_key_slot(SlotType.QUICK_UNLOCK)
+            return slot is not None and quick_port.has_secret(meta.vault_id)
+        except Exception:
+            return False
+        finally:
+            if was_open is None:
+                self._repo.close()
+            elif self._repo.db_path != was_open:
+                self._repo.open(was_open)
+
+    def enable_quick_unlock(self, session: UnlockedSession, quick_port: QuickUnlockPort) -> None:
+        """Protect a random quick-unlock secret via DPAPI and add QUICK_UNLOCK slot."""
+        dek = session.require_dek()
+        if not quick_port.is_available():
+            raise InvalidCredentialsError("Quick Unlock is not available on this OS")
+
+        now = utc_now_iso()
+        old_slot = self._repo.get_key_slot(SlotType.QUICK_UNLOCK)
+        slot_id = old_slot.slot_id if old_slot is not None else str(uuid.uuid4())
+        quick_secret = bytearray(secrets.token_bytes(32))
+        try:
+            quick_port.protect_secret(session.vault_id, quick_secret)
+            slot = self._build_wrapped_slot(
+                secret=quick_secret,
+                vault_id=session.vault_id,
+                slot_id=slot_id,
+                slot_type=SlotType.QUICK_UNLOCK,
+                cipher_id=session.meta.default_cipher_id,
+                kdf_params=DEFAULT_KDF_PARAMS,
+                dek=dek,
+                timestamp=now,
+            )
+        finally:
+            zero_bytearray(quick_secret, wiper=self._wiper)
+
+        self._repo.upsert_key_slot(slot)
+        self._repo.checkpoint()
+
+    def disable_quick_unlock(
+        self,
+        session: UnlockedSession,
+        quick_port: QuickUnlockPort,
+    ) -> None:
+        """Remove QUICK_UNLOCK slot from the vault and delete local DPAPI blob."""
+        session.require_dek()
+        self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
+        self._repo.checkpoint()
+        quick_port.delete_secret(session.vault_id)
+
+    def unlock_with_quick_unlock(
+        self,
+        path: Path,
+        quick_port: QuickUnlockPort,
+        *,
+        face_gate: tuple[FaceQuickUnlockPort, Sequence[float], Sequence[LivenessFrame]]
+        | None = None,
+    ) -> UnlockedSession:
+        """Unlock a vault using DPAPI Quick Unlock (optionally gated by Face Liveness)."""
+        if face_gate is not None:
+            face_plugin, enrolled_embedding, frames = face_gate
+            result = face_plugin.verify_frames(enrolled_embedding, frames)
+            if not (result.liveness_passed and result.matched):
+                raise InvalidCredentialsError(f"Face verification failed: {result.reason}")
+
+        self._repo.open(path)
+        quick_secret: bytearray | None = None
+        try:
+            meta = self._repo.load_vault_meta()
+            quick_secret = quick_port.unprotect_secret(meta.vault_id)
+            return self._unlock_from_open_repo(path, SlotType.QUICK_UNLOCK, quick_secret)
+        except Exception:
+            self._repo.close()
+            raise
+        finally:
+            if quick_secret is not None:
+                zero_bytearray(quick_secret, wiper=self._wiper)
 
     def verify_master_password(
         self,
@@ -519,6 +615,9 @@ class AuthService:
                 slots_to_save,
                 reencrypted_records,
             )
+            if self.has_quick_unlock_slot():
+                self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
+                self._repo.checkpoint()
         except Exception:
             zero_bytearray(new_dek, wiper=self._wiper)
             raise

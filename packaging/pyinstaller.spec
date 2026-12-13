@@ -58,6 +58,7 @@ excludes = [
     "onnxruntime",
     "cv2",
     "numpy",
+    "sap.plugins",
 ]
 
 a = Analysis(

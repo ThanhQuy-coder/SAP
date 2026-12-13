@@ -35,6 +35,7 @@
     "submit_btn": "Unlock Vault",
     "create_btn": "Create New Vault",
     "import_btn": "Import .vault",
+    "quick_unlock_btn": "Quick Unlock (Windows DPAPI)",
     "recover_btn": "Forgot password? Recover with Recovery Key",
     "select_vault_title": "Select SAP Vault File",
     "select_vault_filter": "SAP Vault Files (*.vault);;All Files (*.*)",
