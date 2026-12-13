@@ -1,0 +1,5 @@
+/* SAP Light Theme baseline (expanded in Milestone M3) */
+QWidget {
+    background-color: #f6f8fa;
+    color: #1f2328;
+}

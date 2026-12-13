@@ -1,0 +1,5 @@
+/* SAP Dark Theme baseline (expanded in Milestone M3) */
+QWidget {
+    background-color: #12161f;
+    color: #e6edf3;
+}
