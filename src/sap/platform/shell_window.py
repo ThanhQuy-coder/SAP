@@ -25,7 +25,6 @@ from sap.infrastructure.resources import resource_path
 from sap.platform.app_module import AppModulePort, CommandAction
 from sap.platform.command_palette import CommandPaletteDialog
 from sap.platform.module_registry import ModuleRegistry
-from sap.platform.vault_module import VaultModule
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet, themed_icon
 
@@ -192,11 +191,21 @@ class MainShellWindow(QMainWindow):
         if badge_sig is not None:
             badge_sig.connect(lambda mid=module.module_id: self._refresh_module_badge(mid))
 
-        if isinstance(module, VaultModule):
-            module.language_requested.connect(self.apply_language)
-            module.theme_requested.connect(self.apply_theme)
-            module.settings_updated.connect(self.apply_settings)
-            self.set_settings_callback(module.open_settings)
+        lang_sig = getattr(module, "language_requested", None)
+        if lang_sig is not None:
+            lang_sig.connect(self.apply_language)
+
+        theme_sig = getattr(module, "theme_requested", None)
+        if theme_sig is not None:
+            theme_sig.connect(self.apply_theme)
+
+        settings_sig = getattr(module, "settings_updated", None)
+        if settings_sig is not None:
+            settings_sig.connect(self.apply_settings)
+
+        open_settings_fn = getattr(module, "open_settings", None)
+        if callable(open_settings_fn) and self._settings_callback is None:
+            self.set_settings_callback(open_settings_fn)
 
         self._retranslate_shell()
         self._refresh_shell_icons()
@@ -245,8 +254,9 @@ class MainShellWindow(QMainWindow):
     def lock_vault_emergency(self) -> None:
         """Emergency global shortcut (Ctrl+Alt+L) locking VaultModule without switching tabs."""
         vault = self._registry.get("vault")
-        if isinstance(vault, VaultModule):
-            vault.lock_vault()
+        lock_fn = getattr(vault, "lock_vault", None)
+        if callable(lock_fn):
+            lock_fn()
 
     def open_settings(self) -> None:
         """Open Settings via registered callback or active VaultModule."""
@@ -254,8 +264,9 @@ class MainShellWindow(QMainWindow):
             self._settings_callback()
             return
         vault = self._registry.get("vault")
-        if isinstance(vault, VaultModule):
-            vault.open_settings()
+        open_fn = getattr(vault, "open_settings", None)
+        if callable(open_fn):
+            open_fn()
 
     def open_command_palette(self) -> None:
         """Collect platform + module commands and execute the user's selection."""
@@ -414,18 +425,20 @@ class MainShellWindow(QMainWindow):
             QEvent.Type.Wheel,
         }:
             vault = self._registry.get("vault")
-            if isinstance(vault, VaultModule):
-                vault.record_user_activity()
+            activity_fn = getattr(vault, "record_user_activity", None)
+            if callable(activity_fn):
+                activity_fn()
         return super().eventFilter(watched, event)
 
     def changeEvent(self, event: QEvent) -> None:
-        """Forward window minimize to VaultModule without affecting other modules."""
+        """Forward window minimize to lockable modules without affecting other modules."""
         if event.type() == QEvent.Type.WindowStateChange and bool(
             self.windowState() & Qt.WindowState.WindowMinimized
         ):
-            vault = self._registry.get("vault")
-            if isinstance(vault, VaultModule):
-                vault.on_window_minimized()
+            for mod in self._registry.list_modules():
+                min_fn = getattr(mod, "on_window_minimized", None)
+                if callable(min_fn):
+                    min_fn()
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:

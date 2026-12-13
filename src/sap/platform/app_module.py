@@ -17,7 +17,7 @@ class CommandAction:
 
     action_id: str
     title: str
-    callback: Callable[[], None]
+    callback: Callable[[], object]
     shortcut: str = ""
     category: str = ""
 

@@ -4,7 +4,6 @@ from sap.platform.app_module import AppModulePort, CommandAction, ModuleBadge
 from sap.platform.command_palette import CommandPaletteDialog
 from sap.platform.module_registry import ModuleRegistry
 from sap.platform.shell_window import MainShellWindow
-from sap.platform.vault_module import VaultModule
 
 __all__ = [
     "AppModulePort",
@@ -13,5 +12,4 @@ __all__ = [
     "MainShellWindow",
     "ModuleBadge",
     "ModuleRegistry",
-    "VaultModule",
 ]

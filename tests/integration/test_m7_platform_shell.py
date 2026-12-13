@@ -29,8 +29,8 @@ from sap.platform import (
     MainShellWindow,
     ModuleBadge,
     ModuleRegistry,
-    VaultModule,
 )
+from sap.platform.vault_module import VaultModule
 from sap.presentation.i18n import Translator
 
 

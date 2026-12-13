@@ -374,3 +374,62 @@ QLabel#RailBadgeUnlocked {
     font-weight: 700;
     padding: 1px 4px;
 }
+
+QPlainTextEdit#CodeEditor {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px;
+    selection-background-color: #2563eb;
+    selection-color: #ffffff;
+}
+
+QTextBrowser#MarkdownPreview {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 14px;
+}
+
+QFrame#NotepadStatusBar {
+    background-color: #e8edf5;
+    border-top: 1px solid #cbd5e1;
+    padding: 2px 8px;
+}
+
+QPushButton#StatusChipButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: #475569;
+    padding: 2px 8px;
+    min-height: 18px;
+    font-size: 12px;
+}
+
+QPushButton#StatusChipButton:hover {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-color: #cbd5e1;
+}
+
+QFrame#FindReplaceBar {
+    background-color: #eef2f7;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+QPushButton#ToggleChipButton {
+    padding: 4px 8px;
+    min-height: 18px;
+    font-size: 12px;
+}
+
+QPushButton#ToggleChipButton:checked {
+    background-color: #2563eb;
+    border-color: #1d4ed8;
+    color: #ffffff;
+}

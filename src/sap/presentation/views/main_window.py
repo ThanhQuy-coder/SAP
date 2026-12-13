@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtWidgets import QStackedWidget
 
 from sap.application import (
@@ -14,10 +16,12 @@ from sap.application import (
 )
 from sap.core.interfaces import QuickUnlockPort, SessionMonitorPort
 from sap.platform.shell_window import MainShellWindow
-from sap.platform.vault_module import VaultModule
 from sap.presentation.i18n import Translator
 from sap.presentation.views.main_vault_view import MainVaultView
 from sap.presentation.views.unlock_view import UnlockView
+
+if TYPE_CHECKING:
+    from sap.platform.vault_module import VaultModule
 
 
 class MainWindow(MainShellWindow):
@@ -41,7 +45,9 @@ class MainWindow(MainShellWindow):
             settings_service=settings_service,
             settings=settings,
         )
-        self.vault_module = VaultModule(
+        from sap.platform.vault_module import VaultModule
+
+        self.vault_module: VaultModule = VaultModule(
             translator=translator,
             settings_service=settings_service,
             settings=self.settings,

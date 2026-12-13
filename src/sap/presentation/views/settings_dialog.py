@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -31,6 +30,8 @@ from sap.application import (
     AppSettings,
     AuthService,
     BackupService,
+    NotepadSettings,
+    PlatformSettings,
     SettingsService,
     UnlockedSession,
 )
@@ -104,6 +105,14 @@ class SettingsDialog(QDialog):
         self.theme_combo.addItem("", "light")
         self.theme_combo.setCurrentIndex(0 if current_settings.theme == "dark" else 1)
 
+        self.startup_combo = QComboBox(g_host)
+        self.startup_combo.addItem("", "last_used")
+        self.startup_combo.addItem("", "notepad")
+        self.startup_combo.addItem("", "vault")
+        startup_idx = self.startup_combo.findData(current_settings.platform.startup_module)
+        if startup_idx >= 0:
+            self.startup_combo.setCurrentIndex(startup_idx)
+
         self.auto_lock_spin = QSpinBox(g_host)
         self.auto_lock_spin.setRange(1, 30)
         self.auto_lock_spin.setValue(current_settings.auto_lock_minutes)
@@ -117,11 +126,13 @@ class SettingsDialog(QDialog):
 
         self.lang_lbl = QLabel(g_host)
         self.theme_lbl = QLabel(g_host)
+        self.startup_lbl = QLabel(g_host)
         self.auto_lock_lbl = QLabel(g_host)
         self.clip_clear_lbl = QLabel(g_host)
 
         g_form.addRow(self.lang_lbl, self.lang_combo)
         g_form.addRow(self.theme_lbl, self.theme_combo)
+        g_form.addRow(self.startup_lbl, self.startup_combo)
         g_form.addRow(self.auto_lock_lbl, self.auto_lock_spin)
         g_form.addRow(self.clip_clear_lbl, self.clip_clear_spin)
         g_form.addRow("", self.lock_min_chk)
@@ -231,8 +242,67 @@ class SettingsDialog(QDialog):
         sec_scroll.setWidget(sec_host)
         sec_outer.addWidget(sec_scroll)
 
+        # Tab 2: Notepad Preferences
+        self.notepad_tab = QWidget(self.tabs)
+        np_outer = QVBoxLayout(self.notepad_tab)
+        np_outer.setContentsMargins(0, 0, 0, 0)
+        np_scroll = QScrollArea(self.notepad_tab)
+        np_scroll.setWidgetResizable(True)
+        np_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        np_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        np_host = QWidget(np_scroll)
+        np_form = QFormLayout(np_host)
+        np_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        np_form.setContentsMargins(14, 14, 14, 14)
+        np_form.setHorizontalSpacing(14)
+        np_form.setVerticalSpacing(12)
+
+        np_cfg = current_settings.notepad
+        self.np_font_edit = QLineEdit(np_cfg.font_family, np_host)
+        self.np_font_size_spin = QSpinBox(np_host)
+        self.np_font_size_spin.setRange(8, 32)
+        self.np_font_size_spin.setValue(np_cfg.font_size)
+
+        self.np_tab_size_spin = QSpinBox(np_host)
+        self.np_tab_size_spin.setRange(2, 8)
+        self.np_tab_size_spin.setValue(np_cfg.tab_size)
+
+        self.np_view_combo = QComboBox(np_host)
+        self.np_view_combo.addItem("", "edit")
+        self.np_view_combo.addItem("", "split")
+        self.np_view_combo.addItem("", "preview")
+        view_idx = self.np_view_combo.findData(np_cfg.default_view_mode)
+        if view_idx >= 0:
+            self.np_view_combo.setCurrentIndex(view_idx)
+
+        self.np_wrap_chk = QCheckBox(np_host)
+        self.np_wrap_chk.setChecked(np_cfg.word_wrap)
+        self.np_line_num_chk = QCheckBox(np_host)
+        self.np_line_num_chk.setChecked(np_cfg.show_line_numbers)
+        self.np_auto_pair_chk = QCheckBox(np_host)
+        self.np_auto_pair_chk.setChecked(np_cfg.auto_pair)
+        self.np_restore_chk = QCheckBox(np_host)
+        self.np_restore_chk.setChecked(np_cfg.restore_session)
+
+        self.np_font_lbl = QLabel(np_host)
+        self.np_font_size_lbl = QLabel(np_host)
+        self.np_tab_size_lbl = QLabel(np_host)
+        self.np_view_lbl = QLabel(np_host)
+
+        np_form.addRow(self.np_font_lbl, self.np_font_edit)
+        np_form.addRow(self.np_font_size_lbl, self.np_font_size_spin)
+        np_form.addRow(self.np_tab_size_lbl, self.np_tab_size_spin)
+        np_form.addRow(self.np_view_lbl, self.np_view_combo)
+        np_form.addRow("", self.np_wrap_chk)
+        np_form.addRow("", self.np_line_num_chk)
+        np_form.addRow("", self.np_auto_pair_chk)
+        np_form.addRow("", self.np_restore_chk)
+        np_scroll.setWidget(np_host)
+        np_outer.addWidget(np_scroll)
+
         self.tabs.addTab(self.general_tab, "")
         self.tabs.addTab(self.sec_tab, "")
+        self.tabs.addTab(self.notepad_tab, "")
 
         # Bottom buttons
         bottom = QHBoxLayout()
@@ -277,10 +347,26 @@ class SettingsDialog(QDialog):
         self.setWindowTitle(t("settings.title"))
         self.tabs.setTabText(0, t("settings.tab_general"))
         self.tabs.setTabText(1, t("settings.tab_security"))
+        self.tabs.setTabText(2, t("settings.tab_notepad"))
         self.lang_lbl.setText(t("settings.language_label"))
         self.theme_lbl.setText(t("settings.theme_label"))
         self.theme_combo.setItemText(0, t("settings.theme_dark"))
         self.theme_combo.setItemText(1, t("settings.theme_light"))
+        self.startup_lbl.setText(t("settings.startup_module_label"))
+        self.startup_combo.setItemText(0, t("settings.startup_last_used"))
+        self.startup_combo.setItemText(1, t("settings.startup_notepad"))
+        self.startup_combo.setItemText(2, t("settings.startup_vault"))
+        self.np_font_lbl.setText(t("settings.notepad_font_label"))
+        self.np_font_size_lbl.setText(t("settings.notepad_font_size_label"))
+        self.np_tab_size_lbl.setText(t("settings.notepad_tab_size_label"))
+        self.np_view_lbl.setText(t("settings.notepad_view_mode_label"))
+        self.np_view_combo.setItemText(0, t("settings.notepad_view_edit"))
+        self.np_view_combo.setItemText(1, t("settings.notepad_view_split"))
+        self.np_view_combo.setItemText(2, t("settings.notepad_view_preview"))
+        self.np_wrap_chk.setText(t("settings.notepad_word_wrap"))
+        self.np_line_num_chk.setText(t("settings.notepad_line_numbers"))
+        self.np_auto_pair_chk.setText(t("settings.notepad_auto_pair"))
+        self.np_restore_chk.setText(t("settings.notepad_restore_session"))
         self.auto_lock_lbl.setText(t("settings.auto_lock_label"))
         self.clip_clear_lbl.setText(t("settings.clipboard_clear_label"))
         self.lock_min_chk.setText(t("settings.lock_on_minimize"))
@@ -306,6 +392,25 @@ class SettingsDialog(QDialog):
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
 
     def _on_save_general(self) -> None:
+        updated_platform = PlatformSettings(
+            startup_module=str(self.startup_combo.currentData()),
+            last_active_module=self._settings.platform.last_active_module,
+            single_instance=self._settings.platform.single_instance,
+            enabled_modules=list(self._settings.platform.enabled_modules),
+        )
+        updated_notepad = NotepadSettings(
+            font_family=self.np_font_edit.text().strip() or "Consolas",
+            font_size=self.np_font_size_spin.value(),
+            tab_size=self.np_tab_size_spin.value(),
+            word_wrap=self.np_wrap_chk.isChecked(),
+            show_line_numbers=self.np_line_num_chk.isChecked(),
+            auto_pair=self.np_auto_pair_chk.isChecked(),
+            default_view_mode=str(self.np_view_combo.currentData()),
+            restore_session=self.np_restore_chk.isChecked(),
+            large_file_preview_limit_bytes=self._settings.notepad.large_file_preview_limit_bytes,
+            recent_files=list(self._settings.notepad.recent_files),
+            recent_folders=list(self._settings.notepad.recent_folders),
+        )
         updated = AppSettings(
             language=str(self.lang_combo.currentData()),
             theme=str(self.theme_combo.currentData()),
@@ -313,8 +418,8 @@ class SettingsDialog(QDialog):
             auto_lock_minutes=self.auto_lock_spin.value(),
             clipboard_clear_seconds=self.clip_clear_spin.value(),
             lock_on_minimize=self.lock_min_chk.isChecked(),
-            platform=replace(self._settings.platform),
-            notepad=replace(self._settings.notepad),
+            platform=updated_platform,
+            notepad=updated_notepad,
         )
         self._settings = updated
         self._settings_svc.save(updated)

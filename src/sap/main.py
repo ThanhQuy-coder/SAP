@@ -17,6 +17,7 @@ from sap.application import (
     EntryService,
     SettingsService,
 )
+from sap.apps.notepad.presentation import NotepadModule
 from sap.core.interfaces import ClipboardPort
 from sap.core.models import EntryCategory
 from sap.core.password import generate_password, parse_wordlist
@@ -34,12 +35,13 @@ from sap.infrastructure.security import (
     Win32SessionMonitor,
     configure_logging,
 )
+from sap.platform import MainShellWindow
+from sap.platform.vault_module import VaultModule
 from sap.presentation.i18n import Translator
-from sap.presentation.views import MainWindow
 
 
-def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
-    """Wire all Clean Architecture dependencies and construct MainWindow."""
+def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
+    """Wire all Clean Architecture dependencies and construct MainShellWindow."""
     repository = SqliteVaultRepository()
     wiper = CtypesMemoryWiper()
     clipboard: ClipboardPort
@@ -58,18 +60,36 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainWindow:
     clipboard_service = ClipboardService(clipboard)
     backup_service = BackupService(repository, auth_service, excel_exporter)
     settings_service = SettingsService()
-    translator = Translator(settings_service.load().language)
+    settings = settings_service.load()
+    translator = Translator(settings.language)
 
-    return MainWindow(
+    shell = MainShellWindow(
         translator=translator,
         settings_service=settings_service,
+        settings=settings,
+    )
+    notepad_module = NotepadModule(
+        translator=translator,
+        settings_service=settings_service,
+        settings=settings,
+        parent=shell,
+    )
+    vault_module = VaultModule(
+        translator=translator,
+        settings_service=settings_service,
+        settings=settings,
         auth_service=auth_service,
         entry_service=entry_service,
         clipboard_service=clipboard_service,
         backup_service=backup_service,
         session_monitor=session_monitor,
         quick_unlock=quick_unlock,
+        parent=shell,
     )
+    shell.register_module(notepad_module)
+    shell.register_module(vault_module)
+    shell.activate_initial_module()
+    return shell
 
 
 def _run_frozen_smoke_suite() -> int:
