@@ -60,9 +60,9 @@ flowchart LR
 
 * **Biến môi trường bắt buộc:** `QT_QPA_PLATFORM: offscreen`.
 * **Phạm vi kiểm thử:**
-  1. **Unit & Security Tests + Coverage Gate:**
+  1. **Unit, Security & SQLite Repository Tests + Coverage Gate:**
      ```powershell
-     uv run pytest tests/unit tests/security -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing --cov-report=xml:coverage.xml
+     uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing --cov-report=xml:coverage.xml
      ```
      *(Từ mốc M8+, bổ sung thêm `--cov=src/sap/apps/notepad/core` đạt ngưỡng tối thiểu `>= 90%`.)*
   2. **Integration & UI Tests (`pytest-qt`):**
