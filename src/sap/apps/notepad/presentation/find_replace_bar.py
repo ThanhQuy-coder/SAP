@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from sap.apps.notepad.core import FindQuery
+from sap.apps.notepad.presentation.notepad_theme import fade_in_widget
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
 
@@ -49,26 +50,28 @@ class FindReplaceBar(QFrame):
         find_row = QHBoxLayout()
         find_row.setSpacing(6)
         self.find_edit = QLineEdit(self)
+        self.find_edit.setObjectName("NpSearchInput")
         self.match_case_btn = QPushButton("Aa", self)
         self.whole_word_btn = QPushButton("W", self)
         self.regex_btn = QPushButton(".*", self)
         for btn in (self.match_case_btn, self.whole_word_btn, self.regex_btn):
-            btn.setObjectName("ToggleChipButton")
+            btn.setObjectName("FilterChipBtn")
             btn.setCheckable(True)
             btn.setFixedWidth(34)
 
         self.count_lbl = QLabel(self)
         self.count_lbl.setObjectName("MutedLabel")
-        self.count_lbl.setMinimumWidth(78)
+        self.count_lbl.setMinimumWidth(72)
+        self.count_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.prev_btn = QPushButton(self)
-        self.prev_btn.setObjectName("IconButton")
+        self.prev_btn.setObjectName("NpGhostBtn")
         self.prev_btn.setIconSize(QSize(14, 14))
         self.next_btn = QPushButton(self)
-        self.next_btn.setObjectName("IconButton")
+        self.next_btn.setObjectName("NpGhostBtn")
         self.next_btn.setIconSize(QSize(14, 14))
         self.close_btn = QPushButton(self)
-        self.close_btn.setObjectName("IconButton")
+        self.close_btn.setObjectName("NpGhostBtn")
         self.close_btn.setIconSize(QSize(14, 14))
 
         find_row.addWidget(self.find_edit, stretch=1)
@@ -88,8 +91,11 @@ class FindReplaceBar(QFrame):
         rep_row.setContentsMargins(0, 0, 0, 0)
         rep_row.setSpacing(6)
         self.replace_edit = QLineEdit(self.replace_row_host)
+        self.replace_edit.setObjectName("NpSearchInput")
         self.replace_one_btn = QPushButton(self.replace_row_host)
+        self.replace_one_btn.setObjectName("NpGhostBtn")
         self.replace_all_btn = QPushButton(self.replace_row_host)
+        self.replace_all_btn.setObjectName("NpGhostBtn")
         rep_row.addWidget(self.replace_edit, stretch=1)
         rep_row.addWidget(self.replace_one_btn)
         rep_row.addWidget(self.replace_all_btn)
@@ -125,10 +131,13 @@ class FindReplaceBar(QFrame):
 
     def open_find(self, initial_text: str = "", *, show_replace: bool = False) -> None:
         """Show the bar in Find or Find & Replace mode and focus the search box."""
+        was_hidden = not self.isVisible()
         self.replace_row_host.setVisible(show_replace)
         if initial_text and "\n" not in initial_text:
             self.find_edit.setText(initial_text)
         self.show()
+        if was_hidden:
+            fade_in_widget(self, duration_ms=140)
         self.find_edit.setFocus()
         self.find_edit.selectAll()
         self._emit_query()

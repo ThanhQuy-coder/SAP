@@ -137,6 +137,7 @@ class PlainCodeEditor(QPlainTextEdit):
         font = QFont(self._base_font_family, self._font_size)
         font.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(font)
+        self.document().setDocumentMargin(14)
         space_px = max(4.0, float(self.fontMetrics().horizontalAdvance(" ")))
         self.setTabStopDistance(space_px * self._tab_size)
         self.setLineWrapMode(
@@ -325,36 +326,40 @@ class PlainCodeEditor(QPlainTextEdit):
         if not self._show_line_numbers:
             return 0
         digits = max(2, len(str(max(1, self.blockCount()))))
-        return 14 + self.fontMetrics().horizontalAdvance("9") * digits
+        return 22 + self.fontMetrics().horizontalAdvance("9") * digits
 
     def paint_line_numbers(self, event: QPaintEvent) -> None:
         """Paint 1-based line numbers into the left gutter widget."""
         if not self._show_line_numbers:
             return
         palette = get_palette(self._theme_name)
+        is_dark = palette.name == "dark"
+        gutter_bg = QColor("#111726" if is_dark else "#f5f7fb")
+        divider_col = QColor("#1f2940" if is_dark else "#e2e8f0")
+
         painter = QPainter(self._line_number_area)
-        painter.fillRect(event.rect(), QColor(palette.bg_secondary))
+        painter.fillRect(event.rect(), gutter_bg)
+        width = self._line_number_area.width()
+        painter.setPen(divider_col)
+        painter.drawLine(width - 1, event.rect().top(), width - 1, event.rect().bottom())
 
         current_block_num = self.textCursor().blockNumber()
         block = self.firstVisibleBlock()
         block_number = block.blockNumber()
         top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
         bottom = top + round(self.blockBoundingRect(block).height())
-        width = self._line_number_area.width()
         line_h = self.fontMetrics().height()
 
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
-                color = (
-                    QColor(palette.text_primary)
-                    if block_number == current_block_num
-                    else QColor(palette.text_muted)
+                color = QColor(
+                    palette.accent if block_number == current_block_num else palette.text_muted
                 )
                 painter.setPen(color)
                 painter.drawText(
                     0,
                     top,
-                    width - 6,
+                    width - 9,
                     line_h,
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                     str(block_number + 1),
@@ -567,7 +572,7 @@ class PlainCodeEditor(QPlainTextEdit):
         if not self.isReadOnly():
             line_sel = QTextEdit.ExtraSelection()
             line_color = QColor(palette.bg_elevated)
-            line_color.setAlpha(150 if palette.name == "dark" else 190)
+            line_color.setAlpha(65 if palette.name == "dark" else 100)
             line_sel.format.setBackground(line_color)
             line_sel.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
             line_cursor = self.textCursor()

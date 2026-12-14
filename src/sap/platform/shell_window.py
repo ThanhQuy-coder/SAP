@@ -364,7 +364,9 @@ class MainShellWindow(QMainWindow):
             btn = self._rail_buttons.get(mod.module_id)
             if btn is not None:
                 title = t(mod.title_key)
-                btn.setToolTip(title)
+                badge = mod.badge_state()
+                tip = f"{title} — {badge.tooltip}" if badge is not None and badge.tooltip else title
+                btn.setToolTip(tip)
                 btn.setAccessibleName(title)
             self._refresh_module_badge(mod.module_id)
 
@@ -386,7 +388,7 @@ class MainShellWindow(QMainWindow):
         if mod is None or badge_lbl is None:
             return
         badge = mod.badge_state()
-        if badge is None or not badge.text:
+        if badge is None or not badge.text or badge.tone == "locked":
             badge_lbl.hide()
             return
         obj_name = {

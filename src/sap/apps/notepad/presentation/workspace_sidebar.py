@@ -1,13 +1,23 @@
-"""Collapsible Work Workspace sidebar: Folder Tree, Document Outline, and Find in Files."""
+"""Collapsible Notion/Apple-Notes-inspired Sidebar: Notes, Files, Outline, Search."""
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import (
+    QModelIndex,
+    QPersistentModelIndex,
+    QRect,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -17,6 +27,9 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -29,18 +42,135 @@ from sap.apps.notepad.core import (
     DocumentStorageError,
     FindQuery,
     InvalidSearchRegexError,
+    NotepadDocument,
     WorkspaceFileNode,
     WorkspaceSearchMatch,
     validate_workspace_query,
 )
 from sap.presentation.i18n import Translator
-from sap.presentation.themes import themed_icon
+from sap.presentation.themes import get_palette, themed_icon
 from sap.presentation.workers import WorkerRunnable, run_in_background
+
+_ROLE_DOC_ID = Qt.ItemDataRole.UserRole
+_ROLE_SNIPPET = Qt.ItemDataRole.UserRole + 1
+_ROLE_BADGE = Qt.ItemDataRole.UserRole + 2
+_ROLE_DIRTY = Qt.ItemDataRole.UserRole + 3
+
+
+class _NoteCardDelegate(QStyledItemDelegate):
+    """Paints calm two-line Apple Notes / Notion cards inside NpNotesList."""
+
+    def __init__(self, theme_name: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme_name = theme_name
+
+    def set_theme(self, theme_name: str) -> None:
+        self._theme_name = theme_name
+
+    def sizeHint(
+        self,
+        _option: QStyleOptionViewItem,
+        _index: QModelIndex | QPersistentModelIndex,
+    ) -> QSize:
+        return QSize(180, 62)
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p = get_palette(self._theme_name)
+        is_dark = p.name == "dark"
+
+        rect = option.rect.adjusted(4, 3, -4, -3)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+
+        if selected:
+            bg = QColor(p.accent)
+            bg.setAlpha(38 if is_dark else 26)
+            painter.setBrush(bg)
+            border_c = QColor(p.accent)
+            border_c.setAlpha(140)
+            painter.setPen(border_c)
+            painter.drawRoundedRect(rect, 8, 8)
+            bar_rect = QRect(rect.left() + 1, rect.top() + 10, 3, rect.height() - 20)
+            painter.fillRect(bar_rect, QColor(p.accent))
+        elif hovered:
+            bg = QColor(p.bg_elevated)
+            painter.setBrush(bg)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(rect, 8, 8)
+
+        title = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        snippet = str(index.data(_ROLE_SNIPPET) or "")
+        ext_badge = str(index.data(_ROLE_BADGE) or "MD")
+        is_dirty = bool(index.data(_ROLE_DIRTY))
+
+        inner = rect.adjusted(12, 8, -10, -8)
+
+        # Right-side type tag pill + dirty indicator dot
+        badge_font = QFont(option.font)
+        badge_font.setPointSize(max(8, option.font.pointSize() - 2))
+        badge_font.setWeight(QFont.Weight.DemiBold)
+        badge_fm = QFontMetrics(badge_font)
+        badge_w = max(26, badge_fm.horizontalAdvance(ext_badge) + 10)
+        badge_rect = QRect(inner.right() - badge_w, inner.top() + 1, badge_w, 18)
+
+        pill_bg = QColor(p.bg_elevated if not selected else p.bg_primary)
+        painter.setBrush(pill_bg)
+        painter.setPen(QColor(p.border))
+        painter.drawRoundedRect(badge_rect, 5, 5)
+        painter.setFont(badge_font)
+        painter.setPen(QColor(p.text_muted))
+        painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, ext_badge)
+
+        title_right_limit = badge_rect.left() - 8
+        if is_dirty:
+            dot_x = badge_rect.left() - 12
+            dot_y = inner.top() + 7
+            painter.setBrush(QColor(p.warning))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(dot_x, dot_y, 6, 6)
+            title_right_limit = dot_x - 6
+
+        # Title line
+        title_font = QFont(option.font)
+        title_font.setWeight(QFont.Weight.DemiBold)
+        title_fm = QFontMetrics(title_font)
+        title_rect = QRect(inner.left(), inner.top(), max(20, title_right_limit - inner.left()), 20)
+        elided_title = title_fm.elidedText(title, Qt.TextElideMode.ElideRight, title_rect.width())
+        painter.setFont(title_font)
+        painter.setPen(QColor(p.text_primary))
+        painter.drawText(
+            title_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_title,
+        )
+
+        # Subtitle / snippet line
+        snip_font = QFont(option.font)
+        snip_font.setPointSize(max(8, option.font.pointSize() - 1))
+        snip_fm = QFontMetrics(snip_font)
+        snip_rect = QRect(inner.left(), inner.top() + 23, inner.width(), 18)
+        elided_snip = snip_fm.elidedText(snippet, Qt.TextElideMode.ElideRight, snip_rect.width())
+        painter.setFont(snip_font)
+        painter.setPen(QColor(p.text_muted))
+        painter.drawText(
+            snip_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_snip,
+        )
+        painter.restore()
 
 
 class WorkspaceSidebar(QWidget):
-    """Left workspace panel hosting Folder Tree, Markdown Outline, and Find in Files."""
+    """Left workspace panel hosting Note Cards, Folder Tree, Outline, and Find in Files."""
 
+    note_selected = Signal(str)  # doc_id
     file_open_requested = Signal(object)  # Path
     heading_jump_requested = Signal(int)  # 1-based line
     search_match_selected = Signal(object, int, int)  # Path, line, col
@@ -55,6 +185,7 @@ class WorkspaceSidebar(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("WorkspaceSidebar")
         self._translator = translator
         self._ws_svc = workspace_service
         self._theme_name = theme_name
@@ -62,29 +193,74 @@ class WorkspaceSidebar(QWidget):
         self._search_cancel: threading.Event | None = None
         self._search_gen = 0
         self._search_worker: WorkerRunnable | None = None
+        self._cached_docs: list[NotepadDocument] = []
+        self._active_doc_id: str | None = None
 
-        self.setMinimumWidth(220)
-        self.setMaximumWidth(360)
+        self.setMinimumWidth(240)
+        self.setMaximumWidth(390)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(6)
+        root.setSpacing(0)
 
         self.tabs = QTabWidget(self)
+        self.tabs.setObjectName("SidebarTabs")
         root.addWidget(self.tabs)
 
-        # Tab 0: Files Explorer
+        # Tab 0: Quick Notes Card List (Apple Notes / Notion style)
+        self.notes_tab = QWidget(self.tabs)
+        n_layout = QVBoxLayout(self.notes_tab)
+        n_layout.setContentsMargins(8, 10, 8, 8)
+        n_layout.setSpacing(8)
+
+        self.notes_search_edit = QLineEdit(self.notes_tab)
+        self.notes_search_edit.setObjectName("NpSearchInput")
+        self.notes_search_edit.setClearButtonEnabled(True)
+        n_layout.addWidget(self.notes_search_edit)
+
+        chip_row = QHBoxLayout()
+        chip_row.setSpacing(6)
+        self._filter_group = QButtonGroup(self.notes_tab)
+        self._filter_group.setExclusive(True)
+        self.filter_all_btn = QPushButton(self.notes_tab)
+        self.filter_md_btn = QPushButton(self.notes_tab)
+        self.filter_dirty_btn = QPushButton(self.notes_tab)
+        for btn in (self.filter_all_btn, self.filter_md_btn, self.filter_dirty_btn):
+            btn.setObjectName("FilterChipBtn")
+            btn.setCheckable(True)
+            self._filter_group.addButton(btn)
+            chip_row.addWidget(btn)
+        self.filter_all_btn.setChecked(True)
+        chip_row.addStretch()
+        n_layout.addLayout(chip_row)
+
+        self.notes_empty_lbl = QLabel(self.notes_tab)
+        self.notes_empty_lbl.setObjectName("MutedLabel")
+        self.notes_empty_lbl.setWordWrap(True)
+        self.notes_empty_lbl.hide()
+        n_layout.addWidget(self.notes_empty_lbl)
+
+        self.notes_list = QListWidget(self.notes_tab)
+        self.notes_list.setObjectName("NpNotesList")
+        self.notes_list.setMouseTracking(True)
+        self._note_delegate = _NoteCardDelegate(theme_name, self.notes_list)
+        self.notes_list.setItemDelegate(self._note_delegate)
+        n_layout.addWidget(self.notes_list, stretch=1)
+        self.tabs.addTab(self.notes_tab, "")
+
+        # Tab 1: Files Explorer
         self.files_tab = QWidget(self.tabs)
         f_layout = QVBoxLayout(self.files_tab)
-        f_layout.setContentsMargins(6, 6, 6, 6)
+        f_layout.setContentsMargins(8, 10, 8, 8)
         f_layout.setSpacing(6)
 
         top_row = QHBoxLayout()
         top_row.setSpacing(4)
         self.open_folder_btn = QPushButton(self.files_tab)
+        self.open_folder_btn.setObjectName("NpGhostBtn")
         self.open_folder_btn.setIconSize(QSize(14, 14))
         self.refresh_tree_btn = QPushButton(self.files_tab)
-        self.refresh_tree_btn.setObjectName("IconButton")
+        self.refresh_tree_btn.setObjectName("NpGhostBtn")
         self.refresh_tree_btn.setIconSize(QSize(14, 14))
         top_row.addWidget(self.open_folder_btn, stretch=1)
         top_row.addWidget(self.refresh_tree_btn)
@@ -96,9 +272,14 @@ class WorkspaceSidebar(QWidget):
         self.new_folder_btn = QPushButton(self.files_tab)
         self.rename_btn = QPushButton(self.files_tab)
         for btn in (self.new_file_btn, self.new_folder_btn, self.rename_btn):
-            btn.setObjectName("ToggleChipButton")
+            btn.setObjectName("FilterChipBtn")
             ops_row.addWidget(btn)
         f_layout.addLayout(ops_row)
+
+        self.tree_filter_edit = QLineEdit(self.files_tab)
+        self.tree_filter_edit.setObjectName("NpSearchInput")
+        self.tree_filter_edit.setClearButtonEnabled(True)
+        f_layout.addWidget(self.tree_filter_edit)
 
         self.folder_lbl = QLabel(self.files_tab)
         self.folder_lbl.setObjectName("MutedLabel")
@@ -106,37 +287,40 @@ class WorkspaceSidebar(QWidget):
         f_layout.addWidget(self.folder_lbl)
 
         self.file_tree = QTreeWidget(self.files_tab)
+        self.file_tree.setObjectName("NpFileTree")
         self.file_tree.setHeaderHidden(True)
         self.file_tree.setIconSize(QSize(15, 15))
         f_layout.addWidget(self.file_tree, stretch=1)
         self.tabs.addTab(self.files_tab, "")
 
-        # Tab 1: Heading Outline
+        # Tab 2: Heading Outline
         self.outline_tab = QWidget(self.tabs)
         o_layout = QVBoxLayout(self.outline_tab)
-        o_layout.setContentsMargins(6, 6, 6, 6)
+        o_layout.setContentsMargins(8, 10, 8, 8)
         o_layout.setSpacing(6)
         self.outline_empty_lbl = QLabel(self.outline_tab)
         self.outline_empty_lbl.setObjectName("MutedLabel")
         self.outline_empty_lbl.setWordWrap(True)
         self.outline_list = QListWidget(self.outline_tab)
+        self.outline_list.setObjectName("NpOutlineList")
         o_layout.addWidget(self.outline_empty_lbl)
         o_layout.addWidget(self.outline_list, stretch=1)
         self.tabs.addTab(self.outline_tab, "")
 
-        # Tab 2: Find in Files
+        # Tab 3: Find in Files
         self.search_tab = QWidget(self.tabs)
         s_layout = QVBoxLayout(self.search_tab)
-        s_layout.setContentsMargins(6, 6, 6, 6)
+        s_layout.setContentsMargins(8, 10, 8, 8)
         s_layout.setSpacing(6)
 
         search_row = QHBoxLayout()
         search_row.setSpacing(4)
         self.find_files_edit = QLineEdit(self.search_tab)
+        self.find_files_edit.setObjectName("NpSearchInput")
         self.ff_case_btn = QPushButton("Aa", self.search_tab)
         self.ff_regex_btn = QPushButton(".*", self.search_tab)
         for btn in (self.ff_case_btn, self.ff_regex_btn):
-            btn.setObjectName("ToggleChipButton")
+            btn.setObjectName("FilterChipBtn")
             btn.setCheckable(True)
             btn.setFixedWidth(30)
         search_row.addWidget(self.find_files_edit, stretch=1)
@@ -145,7 +329,7 @@ class WorkspaceSidebar(QWidget):
         s_layout.addLayout(search_row)
 
         self.run_find_files_btn = QPushButton(self.search_tab)
-        self.run_find_files_btn.setObjectName("PrimaryButton")
+        self.run_find_files_btn.setObjectName("NpPrimaryPill")
         s_layout.addWidget(self.run_find_files_btn)
 
         self.find_files_status_lbl = QLabel(self.search_tab)
@@ -153,10 +337,19 @@ class WorkspaceSidebar(QWidget):
         s_layout.addWidget(self.find_files_status_lbl)
 
         self.search_results_list = QListWidget(self.search_tab)
+        self.search_results_list.setObjectName("NpSearchList")
         s_layout.addWidget(self.search_results_list, stretch=1)
         self.tabs.addTab(self.search_tab, "")
 
         # Wiring
+        self.notes_search_edit.textChanged.connect(lambda _txt: self._rebuild_notes_list())
+        self.filter_all_btn.toggled.connect(lambda _c: self._rebuild_notes_list())
+        self.filter_md_btn.toggled.connect(lambda _c: self._rebuild_notes_list())
+        self.filter_dirty_btn.toggled.connect(lambda _c: self._rebuild_notes_list())
+        self.notes_list.itemClicked.connect(self._on_note_item_activated)
+        self.notes_list.itemActivated.connect(self._on_note_item_activated)
+
+        self.tree_filter_edit.textChanged.connect(self._apply_tree_filter)
         self.open_folder_btn.clicked.connect(self.prompt_open_folder)
         self.refresh_tree_btn.clicked.connect(self.refresh_tree)
         self.new_file_btn.clicked.connect(self._on_new_file)
@@ -183,10 +376,22 @@ class WorkspaceSidebar(QWidget):
         return self._root_folder
 
     def set_theme(self, theme_name: str) -> None:
-        """Refresh sidebar icons on Dark/Light toggle."""
+        """Refresh sidebar icons and note cards on Dark/Light toggle."""
         self._theme_name = theme_name
+        self._note_delegate.set_theme(theme_name)
+        self.notes_list.viewport().update()
         self._apply_icons()
         self.refresh_tree()
+
+    def update_notes(
+        self,
+        docs: Sequence[NotepadDocument],
+        active_doc_id: str | None,
+    ) -> None:
+        """Synchronize the open notes card list cleanly without stealing focus."""
+        self._cached_docs = list(docs)
+        self._active_doc_id = active_doc_id
+        self._rebuild_notes_list()
 
     def prompt_open_folder(self) -> None:
         """Ask user for a local directory to mount in the Folder Tree."""
@@ -198,6 +403,7 @@ class WorkspaceSidebar(QWidget):
         )
         if selected:
             self.set_root_folder(Path(selected))
+            self.tabs.setCurrentWidget(self.files_tab)
 
     def set_root_folder(self, folder: Path) -> None:
         """Load ``folder`` into the workspace file explorer."""
@@ -216,16 +422,24 @@ class WorkspaceSidebar(QWidget):
             return
         nodes = self._ws_svc.load_tree(self._root_folder)
         self._populate_tree(self.file_tree.invisibleRootItem(), nodes)
+        self._apply_tree_filter(self.tree_filter_edit.text())
 
     def update_outline(self, headings: list[tuple[int, int, str]]) -> None:
         """Populate Outline list from ``(line_1based, level, title)`` tuples."""
+        p = get_palette(self._theme_name)
         self.outline_list.clear()
         self.outline_empty_lbl.setVisible(len(headings) == 0)
         for line_no, level, title in headings:
             indent = "  " * max(0, level - 1)
-            item = QListWidgetItem(f"{indent}H{level}  {title}", self.outline_list)
+            item = QListWidgetItem(f"{indent}H{level} · {title}", self.outline_list)
             item.setData(Qt.ItemDataRole.UserRole, line_no)
             item.setToolTip(f"Ln {line_no}")
+            if level == 1:
+                f = item.font()
+                f.setWeight(QFont.Weight.Bold)
+                item.setFont(f)
+            elif level >= 3:
+                item.setForeground(QColor(p.text_muted))
 
     def focus_find_in_files(self) -> None:
         """Switch sidebar to Find in Files tab and focus the query input."""
@@ -273,9 +487,16 @@ class WorkspaceSidebar(QWidget):
     def retranslate_ui(self) -> None:
         """Update localized tab titles, buttons, and placeholders."""
         t = self._translator.t
-        self.tabs.setTabText(0, t("notepad.tab_files"))
-        self.tabs.setTabText(1, t("notepad.tab_outline"))
-        self.tabs.setTabText(2, t("notepad.tab_find_files"))
+        self.tabs.setTabText(0, t("notepad.tab_notes"))
+        self.tabs.setTabText(1, t("notepad.tab_files"))
+        self.tabs.setTabText(2, t("notepad.tab_outline"))
+        self.tabs.setTabText(3, t("notepad.tab_find_files"))
+        self.notes_search_edit.setPlaceholderText(t("notepad.notes_filter_placeholder"))
+        self.filter_all_btn.setText(t("notepad.filter_all"))
+        self.filter_md_btn.setText(t("notepad.filter_markdown"))
+        self.filter_dirty_btn.setText(t("notepad.filter_dirty"))
+        self.notes_empty_lbl.setText(t("notepad.notes_empty"))
+        self.tree_filter_edit.setPlaceholderText(t("notepad.tree_filter_placeholder"))
         self.open_folder_btn.setText(t("notepad.open_folder_btn"))
         self.new_file_btn.setText(t("notepad.new_file_btn"))
         self.new_folder_btn.setText(t("notepad.new_folder_btn"))
@@ -285,11 +506,89 @@ class WorkspaceSidebar(QWidget):
         self.outline_empty_lbl.setText(t("notepad.outline_empty"))
         self.find_files_edit.setPlaceholderText(t("notepad.find_files_placeholder"))
         self.run_find_files_btn.setText(t("notepad.find_files_btn"))
+        self._rebuild_notes_list()
 
     def _apply_icons(self) -> None:
         theme = self._theme_name
         self.open_folder_btn.setIcon(themed_icon("folder_open", theme, size=14))
         self.refresh_tree_btn.setIcon(themed_icon("refresh", theme, size=14))
+
+    def _rebuild_notes_list(self) -> None:
+        t = self._translator.t
+        query = self.notes_search_edit.text().strip().lower()
+        md_only = self.filter_md_btn.isChecked()
+        dirty_only = self.filter_dirty_btn.isChecked()
+
+        self.notes_list.blockSignals(True)
+        self.notes_list.clear()
+        empty_fallback = t("notepad.notes_untitled_preview")
+
+        selected_row = -1
+        for doc in self._cached_docs:
+            if md_only and not doc.is_markdown:
+                continue
+            if dirty_only and not doc.dirty:
+                continue
+            if query and query not in doc.title.lower() and query not in doc.content.lower():
+                continue
+
+            snippet = self._extract_snippet(doc.content) or empty_fallback
+            ext_badge = (
+                doc.file_path.suffix.lstrip(".").upper()
+                if doc.file_path and doc.file_path.suffix
+                else ("MD" if doc.is_markdown else "TXT")
+            )
+            item = QListWidgetItem(doc.title, self.notes_list)
+            item.setData(_ROLE_DOC_ID, doc.doc_id)
+            item.setData(_ROLE_SNIPPET, snippet)
+            item.setData(_ROLE_BADGE, ext_badge[:4])
+            item.setData(_ROLE_DIRTY, doc.dirty)
+            if doc.file_path is not None:
+                item.setToolTip(str(doc.file_path))
+            if doc.doc_id == self._active_doc_id:
+                selected_row = self.notes_list.count() - 1
+
+        if selected_row >= 0:
+            self.notes_list.setCurrentRow(selected_row)
+        self.notes_empty_lbl.setVisible(self.notes_list.count() == 0)
+        self.notes_list.blockSignals(False)
+
+    @staticmethod
+    def _extract_snippet(content: str) -> str:
+        for line in content.splitlines():
+            cleaned = line.strip().lstrip("#>-*` ")
+            if cleaned:
+                return cleaned[:96]
+        return ""
+
+    def _apply_tree_filter(self, pattern: str) -> None:
+        needle = pattern.strip().lower()
+        root_item = self.file_tree.invisibleRootItem()
+        for idx in range(root_item.childCount()):
+            child = root_item.child(idx)
+            if child is not None:
+                self._filter_tree_node(child, needle)
+
+    def _filter_tree_node(self, item: QTreeWidgetItem, needle: str) -> bool:
+        if not needle:
+            item.setHidden(False)
+            for idx in range(item.childCount()):
+                child = item.child(idx)
+                if child is not None:
+                    self._filter_tree_node(child, "")
+            return True
+
+        self_matches = needle in item.text(0).lower()
+        any_child_visible = False
+        for idx in range(item.childCount()):
+            child = item.child(idx)
+            if child is not None and self._filter_tree_node(child, needle):
+                any_child_visible = True
+        visible = self_matches or any_child_visible
+        item.setHidden(not visible)
+        if any_child_visible:
+            item.setExpanded(True)
+        return visible
 
     def _populate_tree(self, parent_item: QTreeWidgetItem, nodes: list[WorkspaceFileNode]) -> None:
         theme = self._theme_name
@@ -311,6 +610,11 @@ class WorkspaceSidebar(QWidget):
         path = Path(str(item.data(0, Qt.ItemDataRole.UserRole)))
         is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
         return path if is_dir else path.parent
+
+    def _on_note_item_activated(self, item: QListWidgetItem) -> None:
+        doc_id = str(item.data(_ROLE_DOC_ID) or "")
+        if doc_id:
+            self.note_selected.emit(doc_id)
 
     def _on_new_file(self) -> None:
         target_dir = self._selected_target_dir()

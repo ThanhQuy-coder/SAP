@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QStackedWidget,
+    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -51,15 +53,20 @@ from sap.apps.notepad.infrastructure import (
 from sap.apps.notepad.presentation.editor_widget import PlainCodeEditor
 from sap.apps.notepad.presentation.find_replace_bar import FindReplaceBar
 from sap.apps.notepad.presentation.markdown_tab_pane import MarkdownTabPane
+from sap.apps.notepad.presentation.notepad_theme import (
+    build_notepad_qss,
+    fade_in_widget,
+    repolish_widget,
+)
 from sap.apps.notepad.presentation.status_bar import NotepadStatusBar
 from sap.apps.notepad.presentation.workspace_sidebar import WorkspaceSidebar
 from sap.presentation.components import FlowLayout
 from sap.presentation.i18n import Translator
-from sap.presentation.themes import themed_icon
+from sap.presentation.themes import get_palette, svg_icon, themed_icon
 
 
 class NotepadWorkspaceView(QWidget):
-    """Multi-tab plaintext & Markdown editing workspace completely isolated from Vault."""
+    """Minimal Notion/Obsidian-style multi-tab Markdown workspace isolated from Vault."""
 
     dirty_count_changed = Signal(int)
 
@@ -75,6 +82,7 @@ class NotepadWorkspaceView(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("NotepadWorkspace")
         self._translator = translator
         self._settings_svc = settings_service
         self._settings = settings
@@ -90,105 +98,158 @@ class NotepadWorkspaceView(QWidget):
         self._last_dirty_count: int = -1
         self._externally_changed_ids: set[str] = set()
         self._watcher = QFileSystemWatcher(self)
+        self._saving_active = False
 
         self.setAcceptDrops(True)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 8, 10, 8)
-        root.setSpacing(6)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Row 1: Primary File, Sidebar, Export & Search Toolbar
-        toolbar_host = QWidget(self)
-        toolbar_host.setObjectName("TransparentRow")
-        toolbar_flow = FlowLayout(toolbar_host, margin=0, h_spacing=6, v_spacing=6)
+        # Row 1: Unified Minimalist Workspace Header Bar
+        self.header_bar = QFrame(self)
+        self.header_bar.setObjectName("NotepadHeaderBar")
+        header_row = QHBoxLayout(self.header_bar)
+        header_row.setContentsMargins(12, 6, 12, 6)
+        header_row.setSpacing(6)
 
-        self.sidebar_toggle_btn = QPushButton(toolbar_host)
+        self.sidebar_toggle_btn = QPushButton(self.header_bar)
+        self.sidebar_toggle_btn.setObjectName("NpGhostBtn")
         self.sidebar_toggle_btn.setCheckable(True)
-        self.new_btn = QPushButton(toolbar_host)
-        self.new_btn.setObjectName("PrimaryButton")
-        self.open_btn = QPushButton(toolbar_host)
-        self.save_btn = QPushButton(toolbar_host)
-        self.save_as_btn = QPushButton(toolbar_host)
-        self.recent_btn = QPushButton(toolbar_host)
-        self.recent_menu = QMenu(self.recent_btn)
-        self.recent_btn.setMenu(self.recent_menu)
-        self.export_btn = QPushButton(toolbar_host)
-        self.export_menu = QMenu(self.export_btn)
-        self.export_html_act = self.export_menu.addAction("")
-        self.export_pdf_act = self.export_menu.addAction("")
-        self.export_btn.setMenu(self.export_menu)
-        self.find_btn = QPushButton(toolbar_host)
+
+        self.new_btn = QPushButton(self.header_bar)
+        self.new_btn.setObjectName("NpPrimaryPill")
+
+        self.open_btn = QPushButton(self.header_bar)
+        self.open_btn.setObjectName("NpGhostBtn")
+
+        self.save_btn = QPushButton(self.header_bar)
+        self.save_btn.setObjectName("NpGhostBtn")
+
+        header_row.addWidget(self.sidebar_toggle_btn)
+        header_row.addWidget(self._make_vsep(self.header_bar))
+        header_row.addWidget(self.new_btn)
+        header_row.addWidget(self.open_btn)
+        header_row.addWidget(self.save_btn)
+
+        # Center Document Breadcrumb + Live Saving/Saved Indicator
+        header_row.addStretch(1)
+        self.doc_title_lbl = QLabel(self.header_bar)
+        self.doc_title_lbl.setObjectName("NpDocTitle")
+        self.save_badge = QLabel(self.header_bar)
+        self.save_badge.setObjectName("NpSaveBadge")
+        header_row.addWidget(self.doc_title_lbl)
+        header_row.addWidget(self.save_badge)
+        header_row.addStretch(1)
+
+        # Right Segmented View Switcher + Find + Format Toggle + Overflow Actions
+        self.find_btn = QPushButton(self.header_bar)
+        self.find_btn.setObjectName("NpGhostBtn")
+
+        self.view_segment = QFrame(self.header_bar)
+        self.view_segment.setObjectName("ViewSegmentedControl")
+        seg_row = QHBoxLayout(self.view_segment)
+        seg_row.setContentsMargins(2, 2, 2, 2)
+        seg_row.setSpacing(2)
+        self.view_mode_group = QButtonGroup(self.view_segment)
+        self.view_mode_group.setExclusive(True)
+        self.view_edit_btn = QPushButton(self.view_segment)
+        self.view_split_btn = QPushButton(self.view_segment)
+        self.view_preview_btn = QPushButton(self.view_segment)
+        for btn in (self.view_edit_btn, self.view_split_btn, self.view_preview_btn):
+            btn.setObjectName("SegmentBtn")
+            btn.setCheckable(True)
+            self.view_mode_group.addButton(btn)
+            seg_row.addWidget(btn)
+
+        self.format_toggle_btn = QPushButton("Aa", self.header_bar)
+        self.format_toggle_btn.setObjectName("NpGhostBtn")
+        self.format_toggle_btn.setCheckable(True)
+        self.format_toggle_btn.setChecked(True)
+
+        self.more_btn = QPushButton(self.header_bar)
+        self.more_btn.setObjectName("NpGhostBtn")
+        self.more_menu = QMenu(self.more_btn)
+        self.save_as_act = self.more_menu.addAction("")
+        self.recent_menu = QMenu(self.more_menu)
+        self.recent_sub_act = self.more_menu.addMenu(self.recent_menu)
+        self.more_menu.addSeparator()
+        self.export_html_act = self.more_menu.addAction("")
+        self.export_pdf_act = self.more_menu.addAction("")
+        self.more_btn.setMenu(self.more_menu)
 
         for btn in (
             self.sidebar_toggle_btn,
             self.new_btn,
             self.open_btn,
             self.save_btn,
-            self.save_as_btn,
-            self.recent_btn,
-            self.export_btn,
             self.find_btn,
+            self.more_btn,
         ):
             btn.setIconSize(QSize(16, 16))
-            btn.setMinimumHeight(32)
-            toolbar_flow.addWidget(btn)
 
-        root.addWidget(toolbar_host)
+        header_row.addWidget(self.find_btn)
+        header_row.addWidget(self.view_segment)
+        header_row.addWidget(self.format_toggle_btn)
+        header_row.addWidget(self.more_btn)
+        root.addWidget(self.header_bar)
 
-        # Row 2: Compact Smart Markdown Format + View Mode Toolbar
-        self.md_toolbar_host = QWidget(self)
-        self.md_toolbar_host.setObjectName("TransparentRow")
-        md_flow = FlowLayout(self.md_toolbar_host, margin=0, h_spacing=4, v_spacing=4)
+        # Row 2: Contextual Smart Markdown Ribbon (collapsible for Zen focus)
+        self.md_toolbar_host = QFrame(self)
+        self.md_toolbar_host.setObjectName("MarkdownRibbon")
+        md_outer = QVBoxLayout(self.md_toolbar_host)
+        md_outer.setContentsMargins(14, 6, 14, 6)
+        md_outer.setSpacing(0)
+        md_flow_host = QWidget(self.md_toolbar_host)
+        md_flow_host.setObjectName("TransparentRow")
+        md_flow = FlowLayout(md_flow_host, margin=0, h_spacing=6, v_spacing=4)
 
-        self.md_h1_btn = QPushButton("H1", self.md_toolbar_host)
-        self.md_h2_btn = QPushButton("H2", self.md_toolbar_host)
-        self.md_h3_btn = QPushButton("H3", self.md_toolbar_host)
-        self.md_bold_btn = QPushButton("B", self.md_toolbar_host)
-        self.md_italic_btn = QPushButton("I", self.md_toolbar_host)
-        self.md_strike_btn = QPushButton("S", self.md_toolbar_host)
-        self.md_code_btn = QPushButton("`code`", self.md_toolbar_host)
-        self.md_code_block_btn = QPushButton("```", self.md_toolbar_host)
-        self.md_quote_btn = QPushButton(">", self.md_toolbar_host)
-        self.md_bullet_btn = QPushButton("• List", self.md_toolbar_host)
-        self.md_num_btn = QPushButton("1. List", self.md_toolbar_host)
-        self.md_task_btn = QPushButton("☑ Task", self.md_toolbar_host)
-        self.md_link_btn = QPushButton("Link", self.md_toolbar_host)
-        self.md_table_btn = QPushButton("Table", self.md_toolbar_host)
+        self.md_h1_btn = QPushButton("H1", md_flow_host)
+        self.md_h2_btn = QPushButton("H2", md_flow_host)
+        self.md_h3_btn = QPushButton("H3", md_flow_host)
+        self.md_bold_btn = QPushButton("B", md_flow_host)
+        self.md_bold_btn.setProperty("mdKind", "bold")
+        self.md_italic_btn = QPushButton("I", md_flow_host)
+        self.md_italic_btn.setProperty("mdKind", "italic")
+        self.md_strike_btn = QPushButton("S", md_flow_host)
+        self.md_strike_btn.setProperty("mdKind", "strike")
+        self.md_code_btn = QPushButton("</>", md_flow_host)
+        self.md_code_btn.setProperty("mdKind", "code")
+        self.md_code_block_btn = QPushButton("{ } Code", md_flow_host)
+        self.md_code_block_btn.setProperty("mdKind", "code")
+        self.md_quote_btn = QPushButton("❞ Quote", md_flow_host)
+        self.md_bullet_btn = QPushButton("• List", md_flow_host)
+        self.md_num_btn = QPushButton("1. List", md_flow_host)
+        self.md_task_btn = QPushButton("Task", md_flow_host)
+        self.md_task_btn.setIconSize(QSize(14, 14))
+        self.md_link_btn = QPushButton("Link", md_flow_host)
+        self.md_table_btn = QPushButton("Table", md_flow_host)
 
-        for btn in (
-            self.md_h1_btn,
-            self.md_h2_btn,
-            self.md_h3_btn,
-            self.md_bold_btn,
-            self.md_italic_btn,
-            self.md_strike_btn,
-            self.md_code_btn,
-            self.md_code_block_btn,
-            self.md_quote_btn,
-            self.md_bullet_btn,
-            self.md_num_btn,
-            self.md_task_btn,
-            self.md_link_btn,
-            self.md_table_btn,
+        for group in (
+            (self.md_h1_btn, self.md_h2_btn, self.md_h3_btn),
+            (self.md_bold_btn, self.md_italic_btn, self.md_strike_btn, self.md_code_btn),
+            (
+                self.md_code_block_btn,
+                self.md_quote_btn,
+                self.md_bullet_btn,
+                self.md_num_btn,
+                self.md_task_btn,
+            ),
+            (self.md_link_btn, self.md_table_btn),
         ):
-            btn.setObjectName("ToggleChipButton")
-            md_flow.addWidget(btn)
+            for btn in group:
+                btn.setObjectName("MdChipBtn")
+                md_flow.addWidget(btn)
+            if group[-1] is not self.md_table_btn:
+                md_flow.addWidget(self._make_vsep(md_flow_host))
 
-        self.view_mode_group = QButtonGroup(self.md_toolbar_host)
-        self.view_mode_group.setExclusive(True)
-        self.view_edit_btn = QPushButton(self.md_toolbar_host)
-        self.view_split_btn = QPushButton(self.md_toolbar_host)
-        self.view_preview_btn = QPushButton(self.md_toolbar_host)
-        for btn in (self.view_edit_btn, self.view_split_btn, self.view_preview_btn):
-            btn.setObjectName("ToggleChipButton")
-            btn.setCheckable(True)
-            self.view_mode_group.addButton(btn)
-            md_flow.addWidget(btn)
-
+        md_outer.addWidget(md_flow_host)
         root.addWidget(self.md_toolbar_host)
 
-        # Workspace Splitter: Collapsible Sidebar | Main Editor Stack
+        # Workspace Splitter: Collapsible Sidebar | Main Editor / Empty State Stack
         self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.workspace_splitter.setObjectName("NpWorkspaceSplitter")
+        self.workspace_splitter.setHandleWidth(4)
         self.workspace_splitter.setChildrenCollapsible(False)
 
         self.sidebar = WorkspaceSidebar(
@@ -202,19 +263,20 @@ class NotepadWorkspaceView(QWidget):
         editor_container = QWidget(self.workspace_splitter)
         editor_col = QVBoxLayout(editor_container)
         editor_col.setContentsMargins(0, 0, 0, 0)
-        editor_col.setSpacing(6)
+        editor_col.setSpacing(0)
 
         # External file change non-blocking banner
         self.external_banner = QFrame(editor_container)
         self.external_banner.setObjectName("InfoBanner")
         ext_row = QHBoxLayout(self.external_banner)
-        ext_row.setContentsMargins(8, 4, 8, 4)
+        ext_row.setContentsMargins(10, 5, 10, 5)
         ext_row.setSpacing(8)
         self.external_lbl = QLabel(self.external_banner)
         self.external_lbl.setWordWrap(True)
         self.reload_disk_btn = QPushButton(self.external_banner)
-        self.reload_disk_btn.setObjectName("PrimaryButton")
+        self.reload_disk_btn.setObjectName("NpPrimaryPill")
         self.keep_mine_btn = QPushButton(self.external_banner)
+        self.keep_mine_btn.setObjectName("NpGhostBtn")
         ext_row.addWidget(self.external_lbl, stretch=1)
         ext_row.addWidget(self.reload_disk_btn)
         ext_row.addWidget(self.keep_mine_btn)
@@ -228,11 +290,17 @@ class NotepadWorkspaceView(QWidget):
         )
         editor_col.addWidget(self.find_bar)
 
-        self.tabs = QTabWidget(editor_container)
+        self.workspace_stack = QStackedWidget(editor_container)
+        self.tabs = QTabWidget(self.workspace_stack)
+        self.tabs.setObjectName("NotepadTabs")
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
-        editor_col.addWidget(self.tabs, stretch=1)
+
+        self.empty_state = self._build_empty_state(self.workspace_stack)
+        self.workspace_stack.addWidget(self.tabs)
+        self.workspace_stack.addWidget(self.empty_state)
+        editor_col.addWidget(self.workspace_stack, stretch=1)
 
         self.workspace_splitter.addWidget(self.sidebar)
         self.workspace_splitter.addWidget(editor_container)
@@ -254,20 +322,27 @@ class NotepadWorkspaceView(QWidget):
         self._outline_timer.setInterval(200)
         self._outline_timer.timeout.connect(self._refresh_outline)
 
+        self._saving_pulse_timer = QTimer(self)
+        self._saving_pulse_timer.setSingleShot(True)
+        self._saving_pulse_timer.setInterval(320)
+        self._saving_pulse_timer.timeout.connect(self._finish_saving_pulse)
+
         # Wire UI events
         self.sidebar_toggle_btn.toggled.connect(self.set_sidebar_visible)
         self.new_btn.clicked.connect(self.new_tab)
         self.open_btn.clicked.connect(self.open_file_dialog)
         self.save_btn.clicked.connect(self.save_current_tab)
-        self.save_as_btn.clicked.connect(self.save_current_tab_as)
+        self.save_as_act.triggered.connect(self.save_current_tab_as)
         self.export_html_act.triggered.connect(self.export_current_html_dialog)
         self.export_pdf_act.triggered.connect(self.export_current_pdf_dialog)
         self.find_btn.clicked.connect(lambda: self.open_find(show_replace=False))
+        self.format_toggle_btn.toggled.connect(lambda _c: self._sync_markdown_toolbar())
         self.tabs.currentChanged.connect(self._on_active_tab_changed)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.tabBar().tabMoved.connect(self._on_tab_moved)
         self.tabs.tabBarDoubleClicked.connect(self._on_tab_bar_double_clicked)
 
+        self.sidebar.note_selected.connect(self._focus_doc)
         self.sidebar.file_open_requested.connect(self._on_sidebar_open_file)
         self.sidebar.heading_jump_requested.connect(self._on_outline_jump)
         self.sidebar.search_match_selected.connect(self._on_workspace_match_selected)
@@ -277,7 +352,7 @@ class NotepadWorkspaceView(QWidget):
         self.keep_mine_btn.clicked.connect(self.keep_active_buffer)
         self._watcher.fileChanged.connect(self._on_watched_file_changed)
 
-        # Markdown formatting toolbar wiring
+        # Markdown formatting ribbon wiring
         self.md_h1_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(1)))
         self.md_h2_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(2)))
         self.md_h3_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_heading(3)))
@@ -368,10 +443,92 @@ class NotepadWorkspaceView(QWidget):
         ]
 
         self._translator.language_changed.connect(self.retranslate_ui)
+        self._apply_workspace_theme()
         self.retranslate_ui()
         self._apply_icons()
         self._rebuild_recent_menu()
         self.restore_or_initialize()
+
+    @staticmethod
+    def _make_vsep(parent: QWidget) -> QFrame:
+        sep = QFrame(parent)
+        sep.setObjectName("NpVertSep")
+        sep.setFrameShape(QFrame.Shape.VLine)
+        return sep
+
+    def _build_empty_state(self, parent: QWidget) -> QWidget:
+        host = QWidget(parent)
+        outer = QVBoxLayout(host)
+        outer.setContentsMargins(24, 24, 24, 24)
+        outer.addStretch(1)
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.empty_card = QFrame(host)
+        self.empty_card.setObjectName("NotepadEmptyCard")
+        self.empty_card.setMaximumWidth(520)
+        card = QVBoxLayout(self.empty_card)
+        card.setSpacing(12)
+        card.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.empty_icon_lbl = QLabel(self.empty_card)
+        self.empty_icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.empty_title_lbl = QLabel(self.empty_card)
+        self.empty_title_lbl.setObjectName("EmptyTitle")
+        self.empty_title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_title_lbl.setWordWrap(True)
+
+        self.empty_subtitle_lbl = QLabel(self.empty_card)
+        self.empty_subtitle_lbl.setObjectName("EmptySubtitle")
+        self.empty_subtitle_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_subtitle_lbl.setWordWrap(True)
+
+        actions_row = FlowLayout(self.empty_card, margin=4, h_spacing=8, v_spacing=8)
+        self.empty_new_btn = QPushButton(self.empty_card)
+        self.empty_new_btn.setObjectName("NpPrimaryPill")
+        self.empty_open_btn = QPushButton(self.empty_card)
+        self.empty_open_btn.setObjectName("NpGhostBtn")
+        self.empty_folder_btn = QPushButton(self.empty_card)
+        self.empty_folder_btn.setObjectName("NpGhostBtn")
+        for btn in (self.empty_new_btn, self.empty_open_btn, self.empty_folder_btn):
+            btn.setIconSize(QSize(15, 15))
+            actions_row.addWidget(btn)
+
+        actions_wrap = QWidget(self.empty_card)
+        actions_wrap.setObjectName("TransparentRow")
+        actions_wrap.setLayout(actions_row)
+
+        self.empty_recent_heading_lbl = QLabel(self.empty_card)
+        self.empty_recent_heading_lbl.setObjectName("MutedLabel")
+        self.empty_recent_host = QWidget(self.empty_card)
+        self.empty_recent_host.setObjectName("TransparentRow")
+        self._empty_recent_layout = QVBoxLayout(self.empty_recent_host)
+        self._empty_recent_layout.setContentsMargins(0, 0, 0, 0)
+        self._empty_recent_layout.setSpacing(4)
+
+        self.empty_shortcuts_lbl = QLabel(self.empty_card)
+        self.empty_shortcuts_lbl.setObjectName("EmptyShortcutHint")
+        self.empty_shortcuts_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_shortcuts_lbl.setWordWrap(True)
+
+        card.addWidget(self.empty_icon_lbl)
+        card.addWidget(self.empty_title_lbl)
+        card.addWidget(self.empty_subtitle_lbl)
+        card.addWidget(actions_wrap)
+        card.addWidget(self.empty_recent_heading_lbl)
+        card.addWidget(self.empty_recent_host)
+        card.addWidget(self.empty_shortcuts_lbl)
+
+        self.empty_new_btn.clicked.connect(self.new_tab)
+        self.empty_open_btn.clicked.connect(self.open_file_dialog)
+        self.empty_folder_btn.clicked.connect(self.open_workspace_folder_dialog)
+
+        row.addWidget(self.empty_card)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(1)
+        return host
 
     def restore_or_initialize(self) -> None:
         """Restore persisted tabs/drafts or open a clean untitled document."""
@@ -388,10 +545,7 @@ class NotepadWorkspaceView(QWidget):
                 if active_id is not None:
                     self._focus_doc(active_id)
                 if self.tabs.count() > 0:
-                    self._sync_markdown_toolbar()
-                    self._refresh_outline()
-                    self._refresh_status_bar()
-                    self._emit_dirty_count()
+                    self._sync_workspace_state()
                     return
         self.new_tab()
 
@@ -419,7 +573,10 @@ class NotepadWorkspaceView(QWidget):
 
     def set_sidebar_visible(self, visible: bool) -> None:
         """Show or hide the Workspace sidebar cleanly."""
+        was_hidden = not self.sidebar.isVisible()
         self.sidebar.setVisible(visible)
+        if visible and was_hidden:
+            fade_in_widget(self.sidebar, duration_ms=140)
         self.sidebar_toggle_btn.blockSignals(True)
         self.sidebar_toggle_btn.setChecked(visible)
         self.sidebar_toggle_btn.blockSignals(False)
@@ -466,10 +623,7 @@ class NotepadWorkspaceView(QWidget):
         self.tabs.setCurrentWidget(pane)
         pane.editor.setFocus()
         self._schedule_session_save()
-        self._sync_markdown_toolbar()
-        self._refresh_outline()
-        self._refresh_status_bar()
-        self._emit_dirty_count()
+        self._sync_workspace_state()
         return doc
 
     def open_file_dialog(self) -> None:
@@ -529,10 +683,7 @@ class NotepadWorkspaceView(QWidget):
 
         if opened:
             self._schedule_session_save()
-            self._sync_markdown_toolbar()
-            self._refresh_outline()
-            self._refresh_status_bar()
-            self._emit_dirty_count()
+            self._sync_workspace_state()
         return opened
 
     def save_current_tab(self) -> bool:
@@ -542,10 +693,13 @@ class NotepadWorkspaceView(QWidget):
             return False
         if doc.file_path is None:
             return self.save_current_tab_as()
+        self._trigger_saving_pulse()
         self._unwatch_path(doc.file_path)
         try:
             self._doc_svc.save_document(doc.doc_id)
         except DocumentStorageError:
+            self._saving_active = False
+            self._refresh_header_meta()
             self._watch_path(doc.file_path)
             QMessageBox.critical(
                 self,
@@ -557,9 +711,8 @@ class NotepadWorkspaceView(QWidget):
         self._externally_changed_ids.discard(doc.doc_id)
         self._refresh_external_banner()
         self._update_tab_title(doc)
-        self._refresh_status_bar()
+        self._sync_workspace_state()
         self._schedule_session_save()
-        self._emit_dirty_count()
         return True
 
     def save_current_tab_as(self) -> bool:
@@ -579,11 +732,14 @@ class NotepadWorkspaceView(QWidget):
             return False
         old_path = doc.file_path
         target = Path(selected)
+        self._trigger_saving_pulse()
         if old_path is not None:
             self._unwatch_path(old_path)
         try:
             self._doc_svc.save_document(doc.doc_id, target_path=target)
         except DocumentStorageError:
+            self._saving_active = False
+            self._refresh_header_meta()
             if old_path is not None:
                 self._watch_path(old_path)
             QMessageBox.critical(
@@ -607,11 +763,8 @@ class NotepadWorkspaceView(QWidget):
         self._settings_svc.save(self._settings)
         self._rebuild_recent_menu()
         self._update_tab_title(doc)
-        self._sync_markdown_toolbar()
-        self._refresh_outline()
-        self._refresh_status_bar()
+        self._sync_workspace_state()
         self._schedule_session_save()
-        self._emit_dirty_count()
         return True
 
     def export_current_html_dialog(self) -> Path | None:
@@ -638,13 +791,12 @@ class NotepadWorkspaceView(QWidget):
         doc = self.current_document()
         if doc is None:
             return None
-        out = export_markdown_html(
+        return export_markdown_html(
             dest,
             doc.content,
             theme_name=self._settings.theme,
             renderer=self._md_renderer,
         )
-        return out
 
     def export_current_pdf_dialog(self) -> Path | None:
         """Export active document to PDF via QPdfWriter."""
@@ -670,7 +822,6 @@ class NotepadWorkspaceView(QWidget):
         doc = self.current_document()
         if doc is None:
             return None
-        # Print PDF using light palette for crisp paper readability
         return export_markdown_pdf(
             dest,
             doc.content,
@@ -702,9 +853,7 @@ class NotepadWorkspaceView(QWidget):
         self._externally_changed_ids.discard(doc.doc_id)
         self._refresh_external_banner()
         self._update_tab_title(doc)
-        self._refresh_outline()
-        self._refresh_status_bar()
-        self._emit_dirty_count()
+        self._sync_workspace_state()
 
     def keep_active_buffer(self) -> None:
         """Dismiss external modification banner while keeping the user's buffer."""
@@ -723,7 +872,7 @@ class NotepadWorkspaceView(QWidget):
         return self.close_tab(idx)
 
     def close_tab(self, index: int, *, force: bool = False) -> bool:
-        """Close tab at ``index``, prompting on unsaved modifications unless forced."""
+        """Close tab at ``index``, transitioning cleanly to Empty State when empty."""
         widget = self.tabs.widget(index)
         if not isinstance(widget, MarkdownTabPane):
             return True
@@ -731,6 +880,7 @@ class NotepadWorkspaceView(QWidget):
         doc = self._doc_svc.get_document(doc_id)
         if doc is None:
             self.tabs.removeTab(index)
+            self._sync_workspace_state()
             return True
 
         if doc.dirty and not force:
@@ -755,14 +905,8 @@ class NotepadWorkspaceView(QWidget):
                 return False
 
         self._remove_tab_by_id(doc_id, record_for_reopen=True)
-        if self.tabs.count() == 0:
-            self.new_tab()
-        else:
-            self._schedule_session_save()
-            self._sync_markdown_toolbar()
-            self._refresh_outline()
-            self._refresh_status_bar()
-            self._emit_dirty_count()
+        self._schedule_session_save()
+        self._sync_workspace_state()
         return True
 
     def reopen_closed_tab(self) -> NotepadDocument | None:
@@ -780,16 +924,15 @@ class NotepadWorkspaceView(QWidget):
         pane = self._attach_editor_tab(doc)
         self.tabs.setCurrentWidget(pane)
         self._schedule_session_save()
-        self._sync_markdown_toolbar()
-        self._refresh_outline()
-        self._refresh_status_bar()
-        self._emit_dirty_count()
+        self._sync_workspace_state()
         return doc
 
     def open_find(self, *, show_replace: bool = False) -> None:
         """Open inline Find / Replace bar prefilled with active selection."""
         editor = self.current_editor()
-        selected = editor.textCursor().selectedText().replace("\u2029", "\n") if editor else ""
+        if editor is None:
+            return
+        selected = editor.textCursor().selectedText().replace("\u2029", "\n")
         self.find_bar.open_find(selected, show_replace=show_replace)
 
     def find_next(self) -> None:
@@ -847,8 +990,9 @@ class NotepadWorkspaceView(QWidget):
         self._run_find(query)
 
     def set_theme(self, theme_name: str) -> None:
-        """Update toolbar icons, sidebar, Find bar, editors, and Markdown previews."""
+        """Update workspace QSS, icons, sidebar, Find bar, editors, and previews."""
         self._settings.theme = theme_name
+        self._apply_workspace_theme()
         self._apply_icons()
         self.sidebar.set_theme(theme_name)
         self.find_bar.set_theme(theme_name)
@@ -872,9 +1016,8 @@ class NotepadWorkspaceView(QWidget):
         self.set_theme(settings.theme)
 
     def retranslate_ui(self) -> None:
-        """Update toolbar, Markdown tooltips, status bar, and menus for active locale."""
+        """Update header labels, Markdown tooltips, Empty State, status bar, and menus."""
         t = self._translator.t
-        self.sidebar_toggle_btn.setText(t("notepad.sidebar_btn"))
         self.sidebar_toggle_btn.setToolTip(t("notepad.sidebar_tooltip"))
         self.new_btn.setText(t("notepad.new_btn"))
         self.new_btn.setToolTip(t("notepad.new_tooltip"))
@@ -882,14 +1025,15 @@ class NotepadWorkspaceView(QWidget):
         self.open_btn.setToolTip(t("notepad.open_tooltip"))
         self.save_btn.setText(t("notepad.save_btn"))
         self.save_btn.setToolTip(t("notepad.save_tooltip"))
-        self.save_as_btn.setText(t("notepad.save_as_btn"))
-        self.save_as_btn.setToolTip(t("notepad.save_as_tooltip"))
-        self.recent_btn.setText(t("notepad.recent_btn"))
-        self.export_btn.setText(t("notepad.export_btn"))
+        self.find_btn.setToolTip(t("notepad.find_tooltip"))
+        self.format_toggle_btn.setToolTip(t("notepad.format_toggle_tooltip"))
+        self.more_btn.setText(t("notepad.more_btn"))
+        self.more_btn.setToolTip(t("notepad.more_btn"))
+
+        self.save_as_act.setText(t("notepad.save_as_btn"))
+        self.recent_sub_act.setText(t("notepad.recent_btn"))
         self.export_html_act.setText(t("notepad.export_html"))
         self.export_pdf_act.setText(t("notepad.export_pdf"))
-        self.find_btn.setText(t("notepad.find_btn"))
-        self.find_btn.setToolTip(t("notepad.find_tooltip"))
 
         self.md_bold_btn.setToolTip(t("notepad.md_bold"))
         self.md_italic_btn.setToolTip(t("notepad.md_italic"))
@@ -908,9 +1052,19 @@ class NotepadWorkspaceView(QWidget):
         self.reload_disk_btn.setText(t("notepad.reload_disk_btn"))
         self.keep_mine_btn.setText(t("notepad.keep_mine_btn"))
 
+        self.empty_title_lbl.setText(t("notepad.empty_title"))
+        self.empty_subtitle_lbl.setText(t("notepad.empty_subtitle"))
+        self.empty_new_btn.setText(t("notepad.empty_new_btn"))
+        self.empty_open_btn.setText(t("notepad.empty_open_btn"))
+        self.empty_folder_btn.setText(t("notepad.empty_folder_btn"))
+        self.empty_recent_heading_lbl.setText(t("notepad.empty_recent_heading"))
+        self.empty_shortcuts_lbl.setText(t("notepad.empty_shortcuts_hint"))
+
         self._rebuild_recent_menu()
         self._refresh_external_banner()
+        self._refresh_header_meta()
         self._refresh_status_bar()
+        self._sync_sidebar_notes()
 
     def flush_session(self) -> None:
         """Immediately persist open tabs and drafts to local Notepad session store."""
@@ -918,6 +1072,7 @@ class NotepadWorkspaceView(QWidget):
         if not self._settings.notepad.restore_session:
             self._session_svc.clear()
             return
+        self._trigger_saving_pulse()
         current = self.current_document()
         snapshot = self._doc_svc.export_snapshot(current.doc_id if current else None)
         self._session_svc.save(snapshot)
@@ -951,16 +1106,105 @@ class NotepadWorkspaceView(QWidget):
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         return sc
 
+    def _apply_workspace_theme(self) -> None:
+        self.setStyleSheet(build_notepad_qss(self._settings.theme))
+        repolish_widget(self.save_badge)
+        repolish_widget(self.save_btn)
+
     def _apply_icons(self) -> None:
         theme = self._settings.theme
+        palette = get_palette(theme)
         self.sidebar_toggle_btn.setIcon(themed_icon("folder", theme, size=16))
         self.new_btn.setIcon(themed_icon("file_plus", theme, on_accent=True, size=16))
         self.open_btn.setIcon(themed_icon("folder_open", theme, size=16))
         self.save_btn.setIcon(themed_icon("save", theme, size=16))
-        self.save_as_btn.setIcon(themed_icon("save", theme, size=16))
-        self.recent_btn.setIcon(themed_icon("history", theme, size=16))
-        self.export_btn.setIcon(themed_icon("download", theme, size=16))
         self.find_btn.setIcon(themed_icon("search", theme, size=16))
+        self.more_btn.setIcon(themed_icon("download", theme, size=16))
+        self.md_task_btn.setIcon(themed_icon("check", theme, size=14))
+
+        for idx in range(self.tabs.count()):
+            btn = self.tabs.tabBar().tabButton(idx, QTabBar.ButtonPosition.RightSide)
+            if isinstance(btn, QPushButton):
+                btn.setIcon(svg_icon("x", color=palette.text_primary, size=12))
+
+        self.empty_icon_lbl.setPixmap(
+            svg_icon("file_text", color=palette.accent, size=40).pixmap(40, 40)
+        )
+        self.empty_new_btn.setIcon(themed_icon("file_plus", theme, on_accent=True, size=15))
+        self.empty_open_btn.setIcon(themed_icon("folder_open", theme, size=15))
+        self.empty_folder_btn.setIcon(themed_icon("folder", theme, size=15))
+
+    def _trigger_saving_pulse(self) -> None:
+        self._saving_active = True
+        self._saving_pulse_timer.start()
+        self._refresh_header_meta()
+        self._refresh_status_bar()
+
+    def _finish_saving_pulse(self) -> None:
+        self._saving_active = False
+        self._refresh_header_meta()
+        self._refresh_status_bar()
+
+    def _sync_workspace_state(self) -> None:
+        has_tabs = self.tabs.count() > 0
+        was_empty = self.workspace_stack.currentWidget() is self.empty_state
+        self.workspace_stack.setCurrentWidget(self.tabs if has_tabs else self.empty_state)
+        if not has_tabs and not was_empty:
+            fade_in_widget(self.empty_card, duration_ms=170)
+        if not has_tabs:
+            self.find_bar.close_bar()
+            self.external_banner.hide()
+
+        self._sync_markdown_toolbar()
+        self._refresh_outline()
+        self._refresh_header_meta()
+        self._refresh_status_bar()
+        self._sync_sidebar_notes()
+        self._emit_dirty_count()
+
+    def _refresh_header_meta(self) -> None:
+        t = self._translator.t
+        doc = self.current_document()
+        has_doc = doc is not None
+        is_md = doc is not None and doc.is_markdown
+        self.save_btn.setEnabled(has_doc)
+        self.find_btn.setEnabled(has_doc)
+        self.view_segment.setEnabled(is_md)
+        self.format_toggle_btn.setVisible(is_md)
+        self.save_as_act.setEnabled(has_doc)
+        self.export_html_act.setEnabled(has_doc)
+        self.export_pdf_act.setEnabled(has_doc)
+
+        if doc is None:
+            self.doc_title_lbl.setText(t("notepad.status_empty"))
+            self.save_badge.setText("")
+            self.save_badge.setProperty("saveState", "idle")
+            self.save_btn.setProperty("dirty", "false")
+            repolish_widget(self.save_badge)
+            repolish_widget(self.save_btn)
+            return
+
+        self.doc_title_lbl.setText(doc.title)
+        self.doc_title_lbl.setToolTip(str(doc.file_path) if doc.file_path else doc.title)
+        if self._saving_active:
+            self.save_badge.setText(t("notepad.status_saving"))
+            self.save_badge.setProperty("saveState", "saving")
+        elif doc.dirty:
+            self.save_badge.setText(t("notepad.status_modified"))
+            self.save_badge.setProperty("saveState", "dirty")
+        else:
+            self.save_badge.setText(t("notepad.status_saved"))
+            self.save_badge.setProperty("saveState", "saved")
+        self.save_btn.setProperty("dirty", "true" if doc.dirty else "false")
+        repolish_widget(self.save_badge)
+        repolish_widget(self.save_btn)
+
+    def _sync_sidebar_notes(self) -> None:
+        doc = self.current_document()
+        self.sidebar.update_notes(
+            self._doc_svc.list_documents(),
+            doc.doc_id if doc is not None else None,
+        )
 
     def _watch_path(self, path: Path | None) -> None:
         if path is not None and path.is_file():
@@ -987,10 +1231,13 @@ class NotepadWorkspaceView(QWidget):
     def _refresh_external_banner(self) -> None:
         doc = self.current_document()
         if doc is not None and doc.doc_id in self._externally_changed_ids:
+            was_hidden = not self.external_banner.isVisible()
             self.external_lbl.setText(
                 self._translator.t("notepad.external_changed_msg", name=doc.title)
             )
             self.external_banner.show()
+            if was_hidden:
+                fade_in_widget(self.external_banner, duration_ms=140)
         else:
             self.external_banner.hide()
 
@@ -1060,14 +1307,29 @@ class NotepadWorkspaceView(QWidget):
         self._panes[doc.doc_id] = pane
         self._editors[doc.doc_id] = editor
         idx = self.tabs.addTab(pane, self._format_tab_label(doc))
+        close_btn = QPushButton(self.tabs.tabBar())
+        close_btn.setObjectName("NpTabCloseBtn")
+        close_btn.setIcon(
+            svg_icon("x", color=get_palette(self._settings.theme).text_primary, size=12)
+        )
+        close_btn.setIconSize(QSize(12, 12))
+        close_btn.setToolTip(self._translator.t("app.close"))
+        close_btn.clicked.connect(partial(self._close_pane_widget, pane))
+        self.tabs.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, close_btn)
         if doc.file_path is not None:
             self.tabs.setTabToolTip(idx, str(doc.file_path))
             self._watch_path(doc.file_path)
 
+        self.workspace_stack.setCurrentWidget(self.tabs)
         editor.textChanged.connect(partial(self._on_editor_text_changed, doc.doc_id))
         editor.cursor_coords_changed.connect(partial(self._on_editor_cursor_changed, doc.doc_id))
         pane.local_file_link_clicked.connect(self._on_preview_local_link)
         return pane
+
+    def _close_pane_widget(self, pane: MarkdownTabPane) -> None:
+        idx = self.tabs.indexOf(pane)
+        if idx >= 0:
+            self.close_tab(idx)
 
     def _on_preview_local_link(self, target: object) -> None:
         if isinstance(target, Path):
@@ -1090,6 +1352,7 @@ class NotepadWorkspaceView(QWidget):
     def _focus_doc(self, doc_id: str) -> None:
         pane = self._panes.get(doc_id)
         if pane is not None:
+            self.workspace_stack.setCurrentWidget(self.tabs)
             self.tabs.setCurrentWidget(pane)
             pane.editor.setFocus()
 
@@ -1103,7 +1366,7 @@ class NotepadWorkspaceView(QWidget):
         )
 
     def _format_tab_label(self, doc: NotepadDocument) -> str:
-        return f"• {doc.title}" if doc.dirty else doc.title
+        return f"● {doc.title}" if doc.dirty else doc.title
 
     def _update_tab_title(self, doc: NotepadDocument) -> None:
         pane = self._panes.get(doc.doc_id)
@@ -1119,7 +1382,8 @@ class NotepadWorkspaceView(QWidget):
         doc = self.current_document()
         pane = self.current_pane()
         is_md = doc.is_markdown if doc is not None else False
-        self.md_toolbar_host.setVisible(is_md)
+        show_ribbon = is_md and self.format_toggle_btn.isChecked()
+        self.md_toolbar_host.setVisible(show_ribbon)
         if pane is not None:
             mode = pane.view_mode
             self.view_edit_btn.setChecked(mode is ViewMode.EDIT)
@@ -1136,15 +1400,30 @@ class NotepadWorkspaceView(QWidget):
 
     def _rebuild_recent_menu(self) -> None:
         self.recent_menu.clear()
+        while self._empty_recent_layout.count():
+            item = self._empty_recent_layout.takeAt(0)
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.deleteLater()
+
         recent = self._settings.notepad.recent_files
+        self.empty_recent_heading_lbl.setVisible(bool(recent))
+        self.empty_recent_host.setVisible(bool(recent))
         if not recent:
             empty_act = self.recent_menu.addAction(self._translator.t("notepad.recent_empty"))
             empty_act.setEnabled(False)
             return
-        for raw_path in recent:
+
+        for idx, raw_path in enumerate(recent):
             path = Path(raw_path)
             act = self.recent_menu.addAction(f"{path.name}  —  {path.parent}")
             act.triggered.connect(partial(self.open_files, [path]))
+            if idx < 4:
+                btn = QPushButton(f"{path.name}   ·   {path.parent.name}", self.empty_recent_host)
+                btn.setObjectName("NpGhostBtn")
+                btn.setToolTip(str(path))
+                btn.clicked.connect(partial(self.open_files, [path]))
+                self._empty_recent_layout.addWidget(btn)
 
     def _on_editor_text_changed(self, doc_id: str) -> None:
         editor = self._editors.get(doc_id)
@@ -1159,10 +1438,12 @@ class NotepadWorkspaceView(QWidget):
         )
         self._update_tab_title(doc)
         if editor is self.current_editor():
+            self._refresh_header_meta()
             self._refresh_status_bar()
             self._outline_timer.start()
             if self.find_bar.isVisible():
                 self._run_find(self.find_bar.current_query(), preserve_index=self._match_idx)
+        self._sync_sidebar_notes()
         self._schedule_session_save()
         self._emit_dirty_count()
 
@@ -1175,10 +1456,8 @@ class NotepadWorkspaceView(QWidget):
             self._refresh_status_bar()
 
     def _on_active_tab_changed(self, _index: int) -> None:
-        self._sync_markdown_toolbar()
-        self._refresh_outline()
+        self._sync_workspace_state()
         self._refresh_external_banner()
-        self._refresh_status_bar()
         if self.find_bar.isVisible():
             self._run_find(self.find_bar.current_query())
         self._schedule_session_save()
@@ -1190,6 +1469,7 @@ class NotepadWorkspaceView(QWidget):
             if isinstance(widget, MarkdownTabPane):
                 order.append(str(widget.property("doc_id") or ""))
         self._doc_svc.set_tab_order(order)
+        self._sync_sidebar_notes()
         self._schedule_session_save()
 
     def _on_tab_bar_double_clicked(self, index: int) -> None:
@@ -1202,7 +1482,9 @@ class NotepadWorkspaceView(QWidget):
             return
         self._doc_svc.set_encoding(doc.doc_id, encoding)
         self._update_tab_title(doc)
+        self._refresh_header_meta()
         self._refresh_status_bar()
+        self._sync_sidebar_notes()
         self._schedule_session_save()
         self._emit_dirty_count()
 
@@ -1213,7 +1495,9 @@ class NotepadWorkspaceView(QWidget):
         next_eol = LineEnding.LF if doc.line_ending is LineEnding.CRLF else LineEnding.CRLF
         self._doc_svc.set_line_ending(doc.doc_id, next_eol)
         self._update_tab_title(doc)
+        self._refresh_header_meta()
         self._refresh_status_bar()
+        self._sync_sidebar_notes()
         self._schedule_session_save()
         self._emit_dirty_count()
 
@@ -1288,6 +1572,7 @@ class NotepadWorkspaceView(QWidget):
     def _refresh_status_bar(self) -> None:
         doc = self.current_document()
         if doc is None:
+            self.status_bar.set_empty_state()
             return
         stats = compute_document_stats(doc.content)
         self.status_bar.update_state(
@@ -1297,6 +1582,7 @@ class NotepadWorkspaceView(QWidget):
             encoding=doc.encoding,
             line_ending=doc.line_ending,
             dirty=doc.dirty,
+            saving=self._saving_active,
         )
 
     def _schedule_session_save(self) -> None:

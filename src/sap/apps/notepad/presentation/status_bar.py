@@ -8,11 +8,12 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QWidget
 
 from sap.apps.notepad.core import DocumentStats, EncodingKind, LineEnding
+from sap.apps.notepad.presentation.notepad_theme import repolish_widget
 from sap.presentation.i18n import Translator
 
 
 class NotepadStatusBar(QFrame):
-    """Bottom status bar with interactive Encoding and Line Ending selectors."""
+    """Bottom status bar with interactive Encoding, Line Ending, and live save state."""
 
     encoding_selected = Signal(object)  # EncodingKind
     line_ending_toggled = Signal()
@@ -31,15 +32,19 @@ class NotepadStatusBar(QFrame):
         self._encoding = EncodingKind.UTF8
         self._eol = LineEnding.CRLF
         self._dirty = False
+        self._saving = False
+        self._empty = False
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(8, 2, 8, 2)
+        row.setContentsMargins(10, 3, 10, 3)
         row.setSpacing(12)
 
         self.cursor_lbl = QLabel(self)
+        self.cursor_lbl.setObjectName("MutedLabel")
         self.stats_lbl = QLabel(self)
+        self.stats_lbl.setObjectName("MutedLabel")
         self.state_lbl = QLabel(self)
-        self.state_lbl.setObjectName("MutedLabel")
+        self.state_lbl.setObjectName("NpSaveBadge")
 
         self.encoding_btn = QPushButton(self)
         self.encoding_btn.setObjectName("StatusChipButton")
@@ -69,6 +74,18 @@ class NotepadStatusBar(QFrame):
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
 
+    def set_empty_state(self) -> None:
+        """Display calm neutral metadata when no document tabs are open."""
+        self._empty = True
+        self._dirty = False
+        self._saving = False
+        self.retranslate_ui()
+
+    def set_saving(self, saving: bool) -> None:
+        """Reflect active auto-save / disk flush transition cleanly."""
+        self._saving = saving
+        self.retranslate_ui()
+
     def update_state(
         self,
         *,
@@ -78,26 +95,49 @@ class NotepadStatusBar(QFrame):
         encoding: EncodingKind,
         line_ending: LineEnding,
         dirty: bool,
+        saving: bool = False,
     ) -> None:
         """Update all displayed metrics and metadata badges."""
+        self._empty = False
         self._line = line
         self._col = col
         self._stats = stats
         self._encoding = encoding
         self._eol = line_ending
         self._dirty = dirty
+        self._saving = saving
         self.retranslate_ui()
 
     def retranslate_ui(self) -> None:
-        """Render localized status text."""
+        """Render localized status text and state pill styles."""
         t = self._translator.t
+        if self._empty:
+            self.cursor_lbl.setText("")
+            self.stats_lbl.setText("")
+            self.state_lbl.setText(t("notepad.status_empty"))
+            self.state_lbl.setProperty("saveState", "idle")
+            repolish_widget(self.state_lbl)
+            self.encoding_btn.setVisible(False)
+            self.eol_btn.setVisible(False)
+            return
+
+        self.encoding_btn.setVisible(True)
+        self.eol_btn.setVisible(True)
         self.cursor_lbl.setText(t("notepad.status_cursor", line=self._line, col=self._col))
         words_txt = t("notepad.status_words", words=self._stats.words)
         chars_txt = t("notepad.status_chars", chars=self._stats.chars)
         read_txt = t("notepad.status_read_time", minutes=self._stats.reading_minutes)
-        self.stats_lbl.setText(f"{words_txt}  •  {chars_txt}  •  {read_txt}")
-        self.state_lbl.setText(
-            t("notepad.status_modified") if self._dirty else t("notepad.status_saved")
-        )
+        self.stats_lbl.setText(f"{words_txt}  ·  {chars_txt}  ·  {read_txt}")
+
+        if self._saving:
+            self.state_lbl.setText(t("notepad.status_saving"))
+            self.state_lbl.setProperty("saveState", "saving")
+        elif self._dirty:
+            self.state_lbl.setText(t("notepad.status_modified"))
+            self.state_lbl.setProperty("saveState", "dirty")
+        else:
+            self.state_lbl.setText(t("notepad.status_saved"))
+            self.state_lbl.setProperty("saveState", "saved")
+        repolish_widget(self.state_lbl)
         self.encoding_btn.setText(self._encoding.label)
         self.eol_btn.setText(self._eol.label)

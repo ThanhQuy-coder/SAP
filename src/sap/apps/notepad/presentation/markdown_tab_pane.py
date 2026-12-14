@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 from sap.apps.notepad.core import MarkdownRendererPort, ViewMode
 from sap.apps.notepad.presentation.editor_widget import PlainCodeEditor
 from sap.apps.notepad.presentation.markdown_preview import MarkdownPreviewPane
+from sap.apps.notepad.presentation.notepad_theme import fade_in_widget
 from sap.presentation.workers import WorkerRunnable, run_in_background
 
 
@@ -48,6 +49,8 @@ class MarkdownTabPane(QWidget):
         layout.setSpacing(0)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.splitter.setObjectName("NpEditorSplitter")
+        self.splitter.setHandleWidth(5)
         self.splitter.setChildrenCollapsible(False)
         self.preview = MarkdownPreviewPane(self.splitter)
         self.splitter.addWidget(self.editor)
@@ -89,6 +92,7 @@ class MarkdownTabPane(QWidget):
 
     def set_view_mode(self, mode: ViewMode) -> None:
         """Switch between Edit, Split, and Preview modes cleanly."""
+        was_edit = not self.preview.isVisible()
         self._view_mode = mode
         if mode is ViewMode.EDIT:
             self.editor.show()
@@ -98,10 +102,14 @@ class MarkdownTabPane(QWidget):
             self.preview.show()
             self.splitter.setSizes([1, 1])
             self.refresh_preview_now()
+            if was_edit:
+                fade_in_widget(self.preview, duration_ms=140)
         else:
             self.editor.hide()
             self.preview.show()
             self.refresh_preview_now()
+            if was_edit:
+                fade_in_widget(self.preview, duration_ms=140)
 
     def cycle_view_mode(self) -> ViewMode:
         """Cycle Edit -> Split -> Preview -> Edit."""

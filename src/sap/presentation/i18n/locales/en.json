@@ -383,6 +383,25 @@
     "cmd_open_folder": "Notepad: Open Workspace Folder (Ctrl+Shift+O)",
     "cmd_find_in_files": "Notepad: Find in Files (Ctrl+Shift+F)",
     "cmd_export_html": "Notepad: Export as HTML...",
-    "cmd_export_pdf": "Notepad: Export as PDF..."
+    "cmd_export_pdf": "Notepad: Export as PDF...",
+    "empty_title": "Ready for your next note",
+    "empty_subtitle": "Start a clean Markdown note, open local .txt/.md files, or drag and drop files anywhere here.",
+    "empty_new_btn": "Create New Note",
+    "empty_open_btn": "Open File...",
+    "empty_folder_btn": "Open Folder",
+    "empty_recent_heading": "Recent Notes",
+    "empty_shortcuts_hint": "Ctrl+N New  ·  Ctrl+O Open  ·  Ctrl+\\ Split View  ·  Ctrl+Shift+P Palette",
+    "format_toggle_tooltip": "Toggle Markdown formatting ribbon",
+    "more_btn": "More",
+    "status_saving": "Saving...",
+    "status_empty": "No document open",
+    "tab_notes": "Notes",
+    "notes_filter_placeholder": "Quick filter open notes...",
+    "notes_empty": "No notes match this filter.",
+    "notes_untitled_preview": "Empty note — start writing to auto-save draft",
+    "filter_all": "All",
+    "filter_markdown": "Markdown",
+    "filter_dirty": "Unsaved",
+    "tree_filter_placeholder": "Filter workspace files..."
   }
 }

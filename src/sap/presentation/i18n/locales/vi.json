@@ -383,6 +383,25 @@
     "cmd_open_folder": "Notepad: Mở thư mục làm việc (Ctrl+Shift+O)",
     "cmd_find_in_files": "Notepad: Tìm xuyên thư mục (Ctrl+Shift+F)",
     "cmd_export_html": "Notepad: Xuất ra HTML...",
-    "cmd_export_pdf": "Notepad: Xuất ra PDF..."
+    "cmd_export_pdf": "Notepad: Xuất ra PDF...",
+    "empty_title": "Sẵn sàng cho ghi chú tiếp theo",
+    "empty_subtitle": "Tạo ghi chú Markdown mới, mở tệp .txt/.md trên máy hoặc kéo thả tệp vào đây.",
+    "empty_new_btn": "Tạo ghi chú mới",
+    "empty_open_btn": "Mở tệp...",
+    "empty_folder_btn": "Mở thư mục",
+    "empty_recent_heading": "Mở gần đây",
+    "empty_shortcuts_hint": "Ctrl+N Mới  ·  Ctrl+O Mở  ·  Ctrl+\\ Chia đôi  ·  Ctrl+Shift+P Bảng lệnh",
+    "format_toggle_tooltip": "Ẩn / hiện thanh định dạng Markdown",
+    "more_btn": "Khác",
+    "status_saving": "Đang lưu...",
+    "status_empty": "Chưa mở tài liệu",
+    "tab_notes": "Ghi chú",
+    "notes_filter_placeholder": "Tìm nhanh trong ghi chú đang mở...",
+    "notes_empty": "Không có ghi chú nào khớp bộ lọc.",
+    "notes_untitled_preview": "Ghi chú trống — bắt đầu viết để tự động lưu nháp",
+    "filter_all": "Tất cả",
+    "filter_markdown": "Markdown",
+    "filter_dirty": "Chưa lưu",
+    "tree_filter_placeholder": "Lọc tệp trong thư mục..."
   }
 }

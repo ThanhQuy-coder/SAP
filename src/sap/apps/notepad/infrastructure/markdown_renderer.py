@@ -141,68 +141,81 @@ def sanitize_html_fragment(fragment: str) -> str:
 def build_preview_css(theme_name: str) -> str:
     """Build Qt6 QTextBrowser-compatible stylesheet synchronized with ThemePalette."""
     p = get_palette(theme_name)
+    is_dark = p.name == "dark"
+    preview_bg = "#111726" if is_dark else "#ffffff"
     quote_bg = p.bg_elevated
     code_bg = p.bg_elevated
+    muted_border = "#243047" if is_dark else "#e2e8f0"
+    zebra_bg = "#141b2c" if is_dark else "#f8fafc"
     return f"""
         body {{
-            background-color: {p.bg_secondary};
+            background-color: {preview_bg};
             color: {p.text_primary};
             font-family: "Segoe UI", sans-serif;
-            font-size: 13px;
-            line-height: 1.55;
+            font-size: 14px;
+            line-height: 1.68;
         }}
         h1, h2, h3, h4, h5, h6 {{
             color: {p.text_primary};
-            margin-top: 14px;
-            margin-bottom: 6px;
+            font-weight: 700;
+            margin-top: 20px;
+            margin-bottom: 8px;
         }}
-        h1 {{ font-size: 22px; border-bottom: 1px solid {p.border}; padding-bottom: 4px; }}
-        h2 {{ font-size: 18px; border-bottom: 1px solid {p.border}; padding-bottom: 3px; }}
-        h3 {{ font-size: 15px; }}
-        p {{ margin: 6px 0 10px 0; }}
-        a {{ color: {p.accent}; text-decoration: underline; }}
+        h1 {{ font-size: 24px; border-bottom: 1px solid {muted_border}; padding-bottom: 6px; }}
+        h2 {{ font-size: 19px; border-bottom: 1px solid {muted_border}; padding-bottom: 4px; }}
+        h3 {{ font-size: 16px; }}
+        h4 {{ font-size: 14px; color: {p.text_muted}; }}
+        p {{ margin: 8px 0 12px 0; }}
+        ul, ol {{ margin: 6px 0 12px 0; padding-left: 22px; }}
+        li {{ margin: 3px 0; }}
+        a {{ color: {p.accent}; text-decoration: none; }}
         code {{
             background-color: {code_bg};
+            color: {"#fbbf24" if is_dark else "#b45309"};
             font-family: "Consolas", monospace;
-            padding: 1px 4px;
+            font-size: 13px;
+            padding: 2px 5px;
         }}
         pre {{
             background-color: {code_bg};
-            border: 1px solid {p.border};
+            border: 1px solid {muted_border};
             font-family: "Consolas", monospace;
-            padding: 10px;
-            margin: 8px 0;
+            font-size: 13px;
+            line-height: 1.5;
+            padding: 12px 14px;
+            margin: 12px 0;
             white-space: pre-wrap;
         }}
         blockquote {{
             background-color: {quote_bg};
-            border-left: 4px solid {p.accent};
+            border-left: 3px solid {p.accent};
             color: {p.text_muted};
-            padding: 6px 12px;
-            margin: 8px 0;
+            padding: 8px 14px;
+            margin: 12px 0;
         }}
         table {{
             border-collapse: collapse;
             border: 1px solid {p.border};
-            margin: 10px 0;
+            margin: 14px 0;
             width: 100%;
         }}
         th {{
             background-color: {p.bg_elevated};
             color: {p.text_primary};
             border: 1px solid {p.border};
-            padding: 6px 10px;
+            padding: 8px 12px;
             text-align: left;
             font-weight: 600;
         }}
         td {{
-            border: 1px solid {p.border};
-            padding: 6px 10px;
+            border: 1px solid {muted_border};
+            background-color: {zebra_bg};
+            padding: 7px 12px;
         }}
         hr {{
             border: none;
-            border-top: 1px solid {p.border};
-            margin: 12px 0;
+            border-top: 1px solid {muted_border};
+            margin: 18px 0;
         }}
         .task-box-open {{ color: {p.text_muted}; font-weight: 700; }}
         .task-box-done {{ color: {p.success}; font-weight: 700; }}
