@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
+import sap.infrastructure.os_clipboard.win32_clipboard as win32_clipboard
 from sap.application import ClipboardService
 from sap.core.exceptions import ClipboardError
 from sap.infrastructure.os_clipboard import (
@@ -63,11 +66,23 @@ def test_win32_clipboard_adapter_registers_privacy_formats(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Win32ClipboardAdapter sets exclusion formats alongside CF_UNICODETEXT."""
-    adapter = Win32ClipboardAdapter(retry_attempts=2, retry_delay_s=0.0)
+    mock_user32 = MagicMock()
+    mock_kernel32 = MagicMock()
+    monkeypatch.setattr(win32_clipboard, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(
+        win32_clipboard,
+        "ctypes",
+        SimpleNamespace(
+            c_size_t=ctypes.c_size_t,
+            c_uint32=ctypes.c_uint32,
+            c_void_p=ctypes.c_void_p,
+            windll=SimpleNamespace(user32=mock_user32, kernel32=mock_kernel32),
+        ),
+    )
+
     registered: list[str] = []
     set_formats: list[int] = []
 
-    mock_user32 = MagicMock()
     mock_user32.OpenClipboard.return_value = 1
     mock_user32.EmptyClipboard.return_value = 1
     mock_user32.CloseClipboard.return_value = 1
@@ -76,15 +91,14 @@ def test_win32_clipboard_adapter_registers_privacy_formats(
         registered.append(name)
         return 0xC000 + len(registered)
 
-    def _set_data(fmt: int, handle: int) -> int:
+    def _set_data(fmt: int, payload: bytes) -> None:
+        _ = payload
         set_formats.append(fmt)
-        return handle
 
     mock_user32.RegisterClipboardFormatW.side_effect = _register
-    mock_user32.SetClipboardData.side_effect = _set_data
     mock_user32.IsClipboardFormatAvailable.return_value = 0
-
-    monkeypatch.setattr(adapter, "_user32", mock_user32)
+    adapter = Win32ClipboardAdapter(retry_attempts=2, retry_delay_s=0.0)
+    monkeypatch.setattr(adapter, "_set_global_bytes", _set_data)
     adapter.set_secret_text("SecretToken99!")
 
     assert registered == [
