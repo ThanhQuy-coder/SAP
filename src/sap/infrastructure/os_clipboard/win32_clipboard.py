@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
+from typing import Any
 
 from sap.core.exceptions import ClipboardError
 
@@ -21,6 +22,11 @@ FORMAT_CAN_UPLOAD_CLOUD = "CanUploadToCloudClipboard"
 
 class Win32ClipboardAdapter:
     """Windows ctypes clipboard implementation with Win+V and Cloud exclusions."""
+
+    _user32: Any
+    _kernel32: Any
+    _retry_attempts: int
+    _retry_delay_s: float
 
     def __init__(self, *, retry_attempts: int = 5, retry_delay_s: float = 0.01) -> None:
         if sys.platform != "win32":  # pragma: no cover

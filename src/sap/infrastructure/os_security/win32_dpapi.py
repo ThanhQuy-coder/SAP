@@ -8,6 +8,7 @@ import sys
 import uuid
 from ctypes import wintypes
 from pathlib import Path
+from typing import Any
 
 from sap.core.exceptions import InvalidCredentialsError, StorageError
 
@@ -34,6 +35,9 @@ def _vault_entropy(vault_id: str) -> bytes:
 
 class Win32DpapiQuickUnlockStore:
     """Stores quick-unlock secrets encrypted with Windows DPAPI for the current OS user."""
+
+    _crypt32: Any
+    _kernel32: Any
 
     def __init__(self, store_dir: Path | None = None) -> None:
         self._dir = (store_dir or _default_dpapi_dir()).resolve()
