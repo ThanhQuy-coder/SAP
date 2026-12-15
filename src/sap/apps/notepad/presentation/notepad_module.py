@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from sap.application import AppSettings, SettingsService, default_notepad_dir
 from sap.apps.notepad.application import DocumentService, SearchService, SessionService
@@ -28,12 +29,15 @@ class NotepadModule(QWidget):
         settings_service: SettingsService,
         settings: AppSettings,
         session_dir: Path | None = None,
+        autosave_dir: Path | None = None,
+        open_explorer_cb: Callable[[Path, bool], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._settings_svc = settings_service
         self._settings = settings
+        self._autosave_dir = autosave_dir or (default_notepad_dir() / "autosave")
 
         storage = LocalFileStorageAdapter()
         store = JsonSessionStoreAdapter(
@@ -54,6 +58,7 @@ class NotepadModule(QWidget):
             document_service=self.document_service,
             session_service=self.session_service,
             search_service=self.search_service,
+            open_explorer_cb=open_explorer_cb,
             parent=self,
         )
         layout.addWidget(self.workspace_view)
@@ -187,6 +192,18 @@ class NotepadModule(QWidget):
                 callback=lambda: self.workspace_view.export_current_pdf_dialog(),
                 category=cat,
             ),
+            CommandAction(
+                action_id="notepad.reveal_explorer",
+                title=t("notepad.cmd_reveal_explorer"),
+                callback=lambda: self.workspace_view.reveal_current_in_explorer(),
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.toggle_auto_save",
+                title=t("notepad.cmd_toggle_auto_save"),
+                callback=self.workspace_view.toggle_auto_save,
+                category=cat,
+            ),
         ]
 
     def badge_state(self) -> ModuleBadge | None:
@@ -201,21 +218,16 @@ class NotepadModule(QWidget):
         )
 
     def can_close(self) -> bool:
-        """Persist drafts when restore_session is on, or prompt for unsaved tabs otherwise."""
-        if self._settings.notepad.restore_session:
-            self.workspace_view.flush_session()
-            return True
-        if self.workspace_view.dirty_count() == 0:
-            return True
-        t = self._translator.t
-        ans = QMessageBox.question(
-            self,
-            t("notepad.unsaved_title"),
-            t("notepad.unsaved_prompt", name=self.workspace_view.dirty_count()),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        return ans == QMessageBox.StandardButton.Yes
+        """Auto-save all unsaved disk files and persist drafts cleanly without prompting."""
+        self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        return True
 
     def shutdown(self) -> None:
-        """Persist final session snapshot deterministically on exit."""
-        self.workspace_view.flush_session()
+        """Persist final unsaved edits/session snapshot and stop timers on exit."""
+        self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        self.workspace_view.shutdown_timers()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Ensure background timers and floating toast stop cleanly when widget closes."""
+        self.workspace_view.shutdown_timers()
+        super().closeEvent(event)

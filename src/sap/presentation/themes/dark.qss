@@ -291,6 +291,13 @@ QFrame#CopyToast {
     padding: 6px 12px;
 }
 
+QFrame#FloatingToast {
+    background-color: #0b3b2e;
+    border: 1px solid #10b981;
+    border-radius: 10px;
+    color: #ecfdf5;
+}
+
 QProgressBar {
     background-color: #1e283d;
     border: 1px solid #2e3b56;

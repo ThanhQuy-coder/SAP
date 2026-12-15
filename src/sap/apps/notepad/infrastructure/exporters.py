@@ -7,10 +7,48 @@ import uuid
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF
-from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
+from PySide6.QtGui import (
+    QFont,
+    QPageLayout,
+    QPageSize,
+    QPdfWriter,
+    QTextCharFormat,
+    QTextCursor,
+    QTextDocument,
+    QTextFormat,
+)
 
 from sap.apps.notepad.core import DocumentStorageError
 from sap.apps.notepad.infrastructure.markdown_renderer import MarkdownItRenderer
+
+
+def _normalize_pdf_typography(doc: QTextDocument) -> None:
+    """Enforce exact print font sizes: H1=16pt, H2..H6=14pt, normal body=13pt."""
+    blk = doc.begin()
+    while blk.isValid():
+        heading_level = blk.blockFormat().headingLevel()
+        if heading_level >= 1:
+            target_pt = 16.0 if heading_level == 1 else 14.0
+            it = blk.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                it += 1
+                if not frag.isValid():
+                    continue
+                cf = QTextCharFormat(frag.charFormat())
+                family = cf.font().family().lower()
+                if "consolas" in family or "mono" in family:
+                    continue
+                cf.clearProperty(QTextFormat.Property.FontSizeAdjustment)
+                f = cf.font()
+                f.setPointSizeF(target_pt)
+                cf.setFont(f)
+                cf.setFontPointSize(target_pt)
+                cur = QTextCursor(doc)
+                cur.setPosition(frag.position())
+                cur.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
+                cur.setCharFormat(cf)
+        blk = blk.next()
 
 
 def export_markdown_html(
@@ -47,9 +85,10 @@ def export_markdown_pdf(
     renderer: MarkdownItRenderer,
 ) -> Path:
     """Export rendered Markdown to PDF atomically using PySide6.QtGui.QPdfWriter."""
+    _ = theme_name  # PDF print output always uses clean light paper palette
     resolved = dest.resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    html_doc = renderer.render_html(markdown_text, theme_name=theme_name)
+    html_doc = renderer.render_html(markdown_text, theme_name="light", for_pdf=True)
     tmp_path = resolved.parent / f".{resolved.name}.{uuid.uuid4().hex}.tmp"
 
     try:
@@ -59,7 +98,9 @@ def export_markdown_pdf(
         writer.setTitle(resolved.stem)
 
         doc = QTextDocument()
+        doc.setDefaultFont(QFont("Segoe UI", 13))
         doc.setHtml(html_doc)
+        _normalize_pdf_typography(doc)
         doc.print_(writer)
         del writer
         os.replace(tmp_path, resolved)

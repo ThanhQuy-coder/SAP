@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from sap import __version__
@@ -154,6 +156,7 @@ def _run_frozen_smoke_suite() -> int:
         "presentation/themes/dark.qss",
         "presentation/themes/light.qss",
         "assets/icons/sap_shield.svg",
+        "assets/icons/app_sap.ico",
         "assets/icons/file_text.svg",
         "assets/icons/command.svg",
         "assets/icons/wrench.svg",
@@ -213,6 +216,29 @@ def _run_frozen_smoke_suite() -> int:
     return 0
 
 
+def _set_windows_app_user_model_id() -> None:
+    """Bind a dedicated Windows Taskbar AppUserModelID so the SAP icon displays reliably."""
+    if sys.platform != "win32":
+        return
+    try:
+        shell32 = getattr(ctypes, "windll", None)
+        if shell32 is not None:
+            shell32.shell32.SetCurrentProcessExplicitAppUserModelID("SAP.WorkPlatform.Desktop")
+    except (AttributeError, OSError):
+        pass
+
+
+def _resolve_app_icon() -> QIcon:
+    """Return the primary Windows .ico application icon, falling back to SVG shield."""
+    for rel in ("assets/icons/app_sap.ico", "assets/icons/sap_shield.svg"):
+        candidate = resource_path(rel)
+        if candidate.is_file():
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Launch SAP PySide6 desktop application (supports CLI files, --app, --check, --smoke)."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -234,10 +260,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.info("Forwarded CLI open request to running SAP instance.")
         return 0
 
+    _set_windows_app_user_model_id()
     app = QApplication(args)
     app.setStyle("Fusion")
     app.setApplicationName("SAP")
     app.setApplicationVersion(__version__)
+    app_icon = _resolve_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
     window = build_main_window()
     if file_paths or app_id:

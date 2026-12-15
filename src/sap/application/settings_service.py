@@ -107,6 +107,8 @@ class NotepadSettings:
     auto_pair: bool = True
     default_view_mode: str = "split"
     restore_session: bool = True
+    auto_save: bool = True
+    auto_save_interval_seconds: int = 4
     large_file_preview_limit_bytes: int = 1_048_576
     recent_files: list[str] = field(default_factory=list)
     recent_folders: list[str] = field(default_factory=list)
@@ -118,6 +120,7 @@ class NotepadSettings:
         self.tab_size = clamp_int(int(self.tab_size), 2, 8)
         if self.default_view_mode not in VALID_NOTEPAD_VIEW_MODES:
             self.default_view_mode = "split"
+        self.auto_save_interval_seconds = clamp_int(int(self.auto_save_interval_seconds), 3, 5)
         self.large_file_preview_limit_bytes = clamp_int(
             int(self.large_file_preview_limit_bytes),
             65_536,
@@ -147,6 +150,8 @@ class NotepadSettings:
             "auto_pair": self.auto_pair,
             "default_view_mode": self.default_view_mode,
             "restore_session": self.restore_session,
+            "auto_save": self.auto_save,
+            "auto_save_interval_seconds": self.auto_save_interval_seconds,
             "large_file_preview_limit_bytes": self.large_file_preview_limit_bytes,
             "recent_files": list(self.recent_files),
             "recent_folders": list(self.recent_folders),
@@ -164,6 +169,11 @@ class NotepadSettings:
             auto_pair=bool(data.get("auto_pair", True)),
             default_view_mode=str(data.get("default_view_mode", "split")),
             restore_session=bool(data.get("restore_session", True)),
+            auto_save=bool(data.get("auto_save", True)),
+            auto_save_interval_seconds=_coerce_int(
+                data.get("auto_save_interval_seconds", 4),
+                4,
+            ),
             large_file_preview_limit_bytes=_coerce_int(
                 data.get("large_file_preview_limit_bytes", 1_048_576),
                 1_048_576,

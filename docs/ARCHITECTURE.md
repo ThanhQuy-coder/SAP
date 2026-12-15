@@ -157,7 +157,7 @@ SAP/
 │       │   │   └── migrations.py         # user_version migrations + .vault.bak
 │       │   ├── os_clipboard/
 │       │   │   ├── win32_clipboard.py    # Win32 ctypes + Exclude/CanIncludeInHistory flags
-│       │   │   ├── posix_clipboard.py    # macOS/Linux clipboard adapter (pbcopy/wl-copy/xclip)
+│       │   │   ├── posix_clipboard.py    # Dự phòng cho tương lai (đa nền tảng chưa kích hoạt)
 │       │   │   └── fallback_clipboard.py # InMemoryClipboardAdapter cho test & headless
 │       │   ├── security/
 │       │   │   ├── ctypes_memory.py      # ctypes.memset RAM zeroing
@@ -390,5 +390,5 @@ SapError (base)
 
 ### 5.3. Kiểm Định Tự Động & GitHub Actions (`CI/CD`)
 
-* Hệ thống CI/CD chuẩn hóa qua [ci.yml](../.github/workflows/ci.yml) (chạy trên push/PR nhánh chính) và [release.yml](../.github/workflows/release.yml) (đóng gói đa nền tảng khi gắn tag `v*`).
+* Hệ thống CI/CD chuẩn hóa qua [ci.yml](../.github/workflows/ci.yml) (chạy trên push/PR nhánh chính) và [release.yml](../.github/workflows/release.yml) (đóng gói Windows portable khi gắn tag `v*`; hỗ trợ macOS/Linux đặt trong lộ trình phát triển thêm).
 * Quy trình kiểm thử tự động áp dụng 3 cổng liên hoàn: `static-analysis` (`ruff`, `mypy --strict`, kiểm tra AST tách lớp) → `test-suite` (`QT_QPA_PLATFORM=offscreen`, `>= 95%` coverage cho crypto/database) → `packaging-smoke` (`packaging/build.py` kiểm soát `< 60 MB` và `--smoke`). Chi tiết xem tại [CI_CD.md](CI_CD.md).

@@ -8,10 +8,10 @@
   <strong>Local-First • Hệ Sinh Thái Đa Module (Vault &amp; Notepad) • Gọn nhẹ (&lt; 60 MB) • Bảo Mật Chuẩn Hiện Đại</strong>
 </p>
 
-**SAP** đang chuyển mình từ trình quản lý mật khẩu cục bộ thành **nền tảng đa ứng dụng phục vụ công việc cá nhân** trên Windows 10/11 (kiến trúc mở rộng sang macOS/Linux):
+**SAP** là **nền tảng đa ứng dụng cục bộ phục vụ công việc cá nhân** chuyên biệt cho **Windows 10/11** *(hỗ trợ macOS/Linux đặt ở lộ trình phát triển thêm)*:
 
 1. **SAP Vault (Đã hoàn thiện v1.0–v2.0):** Kho lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu ngoại tuyến chuẩn mật mã hiện đại với tệp `.vault` tự chứa.
-2. **SAP Notepad (Lộ trình v3.0+ — M7–M11):** Trình soạn thảo `.txt` & **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Session Restore, Syntax Highlighting, Auto-list/task, Split Live Preview thuần Qt6), **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung App Shell, Dark/Light Theme, i18n `vi`/`en` và Command Palette.
+2. **SAP Notepad (Lộ trình v3.0+ — M7–M12+):** Trình soạn thảo `.txt` & **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Word-like `Tab`, Tự động lưu 3–5s & Tự lưu khi đóng, Định vị/Mở Windows Explorer, Syntax Highlighting, Split Live Preview thuần Qt6, Xuất HTML/PDF kèm thông báo nổi), **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung App Shell, Dark/Light Theme, i18n `vi`/`en`, Hướng dẫn sử dụng tích hợp (`F1`) và Command Palette.
 
 <p align="center">
   <a href="#lo-trinh-notepad">Nền tảng &amp; Notepad (Mới)</a> •
@@ -277,7 +277,7 @@ flowchart TB
     subgraph Infra["Infrastructure Layer — OS & Library Adapters"]
         DB["SQLite Blind Storage (WAL + secure_delete=ON + Migrations)"]
         OSWin["Win32 Clipboard (Chặn Win+V) • Session Monitor • ctypes.memset • DPAPI"]
-        ExportCloud["RAM-only Excel Exporter (msoffcrypto) • Google Drive Sync • POSIX Clipboard"]
+        ExportCloud["RAM-only Excel Exporter (msoffcrypto) • Google Drive Sync • POSIX Stub (Future)"]
     end
 
     subgraph Plugins["Optional Plugins — Tách rời Core Bundle"]
@@ -307,7 +307,7 @@ flowchart TB
 #### Yêu cầu
 * **Python 3.12+**
 * **`uv`** (công cụ quản lý môi trường chuẩn của dự án)
-* Windows 10/11 (hỗ trợ đầy đủ Win32 Clipboard, Session Lock Monitor và DPAPI; có fallback POSIX cho macOS/Linux)
+* Windows 10/11 (x64) — nền tảng mục tiêu duy nhất ở bản phát hành hiện tại (Win32 Clipboard, Session Lock Monitor, DPAPI, Windows Explorer integration; adapter POSIX giữ ở mức dự phòng cho lộ trình phát triển thêm đa nền tảng)
 
 #### Chạy từ mã nguồn
 
@@ -342,7 +342,7 @@ uv run pytest --cov=src/sap/core/crypto --cov-fail-under=95 --cov-report=term-mi
 uv run pytest --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
 ```
 
-* **Tự động hóa trên GitHub Actions:** Dự án áp dụng workflow CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) và Release Matrix ([.github/workflows/release.yml](.github/workflows/release.yml)) theo chuẩn tại **[docs/CI_CD.md](docs/CI_CD.md)** (gồm `permissions: contents: read`, `concurrency`, `QT_QPA_PLATFORM=offscreen`, `uv sync --locked`, kiểm tra coverage `>= 95%`, và kiểm định đóng gói `< 60 MB` + `--smoke`).
+* **Tự động hóa trên GitHub Actions:** Dự án áp dụng workflow CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) và Release Windows ([.github/workflows/release.yml](.github/workflows/release.yml)) theo chuẩn tại **[docs/CI_CD.md](docs/CI_CD.md)** (gồm `permissions: contents: read`, `concurrency`, `QT_QPA_PLATFORM=offscreen`, `uv sync --locked`, kiểm tra coverage `>= 95%`, và kiểm định đóng gói `< 60 MB` + `--smoke`). Các nền tảng macOS/Linux được đưa vào mục **Phát triển thêm**.
 
 ### Đóng gói bản phát hành Windows (`< 60 MB`)
 

@@ -1,4 +1,4 @@
-name: Release Matrix
+name: Release Matrix (Windows)
 
 on:
   push:
@@ -15,18 +15,8 @@ env:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact_name: SAP-win64-portable
-          - os: macos-latest
-            artifact_name: SAP-macos-portable
-          - os: ubuntu-latest
-            artifact_name: SAP-linux-portable
-
-    runs-on: ${{ matrix.os }}
+    name: Build Windows Portable Bundle
+    runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - name: Checkout repository
@@ -36,12 +26,6 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-
-      - name: Install Linux Qt headless system libraries
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
 
       - name: Install Python 3.12 and locked dependencies
         run: |
@@ -55,17 +39,16 @@ jobs:
           uv run mypy src tests packaging/build.py
           uv run pytest -v
 
-      - name: Build Windows portable bundle
-        if: matrix.os == 'windows-latest'
+      - name: Build Windows portable bundle (< 60 MB) and run --smoke
         run: uv run python packaging/build.py
 
-      - name: Build POSIX bundle
-        if: matrix.os != 'windows-latest'
-        run: uv run pyinstaller --clean --noconfirm packaging/pyinstaller.spec
-
-      - name: Upload release artifact
+      - name: Upload Windows release artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: dist/
+          name: SAP-win64-portable
+          path: dist/SAP-win64-portable.zip
           retention-days: 30
+
+  # Future Expansion (Phát triển thêm):
+  # macOS (macos-latest) & Linux (ubuntu-latest) release builds are deferred
+  # to a future multi-platform milestone while Windows 10/11 remains the primary target.

@@ -175,6 +175,8 @@ class WorkspaceSidebar(QWidget):
     heading_jump_requested = Signal(int)  # 1-based line
     search_match_selected = Signal(object, int, int)  # Path, line, col
     folder_opened = Signal(object)  # Path
+    locate_current_requested = Signal()
+    open_folder_explorer_requested = Signal(object)  # Path | None
 
     def __init__(
         self,
@@ -259,12 +261,31 @@ class WorkspaceSidebar(QWidget):
         self.open_folder_btn = QPushButton(self.files_tab)
         self.open_folder_btn.setObjectName("NpGhostBtn")
         self.open_folder_btn.setIconSize(QSize(14, 14))
+        self.locate_current_btn = QPushButton(self.files_tab)
+        self.locate_current_btn.setObjectName("NpGhostBtn")
+        self.locate_current_btn.setIconSize(QSize(14, 14))
+        self.open_explorer_dir_btn = QPushButton(self.files_tab)
+        self.open_explorer_dir_btn.setObjectName("NpGhostBtn")
+        self.open_explorer_dir_btn.setIconSize(QSize(14, 14))
         self.refresh_tree_btn = QPushButton(self.files_tab)
         self.refresh_tree_btn.setObjectName("NpGhostBtn")
         self.refresh_tree_btn.setIconSize(QSize(14, 14))
         top_row.addWidget(self.open_folder_btn, stretch=1)
+        top_row.addWidget(self.locate_current_btn)
+        top_row.addWidget(self.open_explorer_dir_btn)
         top_row.addWidget(self.refresh_tree_btn)
         f_layout.addLayout(top_row)
+
+        path_row = QHBoxLayout()
+        path_row.setSpacing(4)
+        self.folder_path_edit = QLineEdit(self.files_tab)
+        self.folder_path_edit.setObjectName("NpSearchInput")
+        self.folder_path_edit.setClearButtonEnabled(True)
+        self.go_folder_btn = QPushButton(self.files_tab)
+        self.go_folder_btn.setObjectName("FilterChipBtn")
+        path_row.addWidget(self.folder_path_edit, stretch=1)
+        path_row.addWidget(self.go_folder_btn)
+        f_layout.addLayout(path_row)
 
         ops_row = QHBoxLayout()
         ops_row.setSpacing(4)
@@ -351,6 +372,12 @@ class WorkspaceSidebar(QWidget):
 
         self.tree_filter_edit.textChanged.connect(self._apply_tree_filter)
         self.open_folder_btn.clicked.connect(self.prompt_open_folder)
+        self.locate_current_btn.clicked.connect(self.locate_current_requested.emit)
+        self.open_explorer_dir_btn.clicked.connect(
+            lambda: self.open_folder_explorer_requested.emit(self._root_folder)
+        )
+        self.folder_path_edit.returnPressed.connect(self._on_jump_to_folder_path)
+        self.go_folder_btn.clicked.connect(self._on_jump_to_folder_path)
         self.refresh_tree_btn.clicked.connect(self.refresh_tree)
         self.new_file_btn.clicked.connect(self._on_new_file)
         self.new_folder_btn.clicked.connect(self._on_new_folder)
@@ -410,10 +437,62 @@ class WorkspaceSidebar(QWidget):
         if not folder.is_dir():
             return
         self._root_folder = folder.resolve()
-        self.folder_lbl.setText(self._root_folder.name)
-        self.folder_lbl.setToolTip(str(self._root_folder))
+        full_path = str(self._root_folder)
+        self.folder_lbl.setText(full_path)
+        self.folder_lbl.setToolTip(full_path)
+        self.folder_path_edit.setText(full_path)
         self.refresh_tree()
         self.folder_opened.emit(self._root_folder)
+
+    def select_path_in_tree(self, target_path: Path) -> bool:
+        """Select and scroll to ``target_path`` inside the workspace file tree if present."""
+        resolved = target_path.resolve()
+        root_item = self.file_tree.invisibleRootItem()
+        found = self._find_tree_item(root_item, resolved)
+        if found is None:
+            return False
+        parent = found.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self.file_tree.setCurrentItem(found)
+        self.file_tree.scrollToItem(found)
+        return True
+
+    def _find_tree_item(self, parent: QTreeWidgetItem, target: Path) -> QTreeWidgetItem | None:
+        for idx in range(parent.childCount()):
+            child = parent.child(idx)
+            if child is None:
+                continue
+            raw = child.data(0, Qt.ItemDataRole.UserRole)
+            if raw and Path(str(raw)).resolve() == target:
+                return child
+            nested = self._find_tree_item(child, target)
+            if nested is not None:
+                return nested
+        return None
+
+    def _on_jump_to_folder_path(self) -> None:
+        raw = self.folder_path_edit.text().strip().strip('"')
+        if not raw:
+            return
+        candidate = Path(raw).expanduser()
+        if candidate.is_file():
+            target_file = candidate.resolve()
+            self.set_root_folder(target_file.parent)
+            self.tabs.setCurrentWidget(self.files_tab)
+            self.select_path_in_tree(target_file)
+            self.file_open_requested.emit(target_file)
+            return
+        if candidate.is_dir():
+            self.set_root_folder(candidate)
+            self.tabs.setCurrentWidget(self.files_tab)
+            return
+        QMessageBox.warning(
+            self,
+            self._translator.t("errors.title"),
+            self._translator.t("notepad.folder_not_found", path=raw),
+        )
 
     def refresh_tree(self) -> None:
         """Rescan the active workspace folder and rebuild QTreeWidget items."""
@@ -497,12 +576,19 @@ class WorkspaceSidebar(QWidget):
         self.filter_dirty_btn.setText(t("notepad.filter_dirty"))
         self.notes_empty_lbl.setText(t("notepad.notes_empty"))
         self.tree_filter_edit.setPlaceholderText(t("notepad.tree_filter_placeholder"))
+        self.folder_path_edit.setPlaceholderText(t("notepad.folder_path_placeholder"))
+        self.go_folder_btn.setText(t("notepad.folder_go_btn"))
         self.open_folder_btn.setText(t("notepad.open_folder_btn"))
+        self.locate_current_btn.setToolTip(t("notepad.locate_current_tooltip"))
+        self.open_explorer_dir_btn.setToolTip(t("notepad.open_explorer_tooltip"))
+        self.refresh_tree_btn.setToolTip(t("notepad.refresh_tree_tooltip"))
         self.new_file_btn.setText(t("notepad.new_file_btn"))
         self.new_folder_btn.setText(t("notepad.new_folder_btn"))
         self.rename_btn.setText(t("notepad.rename_btn"))
         if self._root_folder is None:
             self.folder_lbl.setText(t("notepad.no_folder"))
+        else:
+            self.folder_lbl.setText(str(self._root_folder))
         self.outline_empty_lbl.setText(t("notepad.outline_empty"))
         self.find_files_edit.setPlaceholderText(t("notepad.find_files_placeholder"))
         self.run_find_files_btn.setText(t("notepad.find_files_btn"))
@@ -511,6 +597,8 @@ class WorkspaceSidebar(QWidget):
     def _apply_icons(self) -> None:
         theme = self._theme_name
         self.open_folder_btn.setIcon(themed_icon("folder_open", theme, size=14))
+        self.locate_current_btn.setIcon(themed_icon("locate", theme, size=14))
+        self.open_explorer_dir_btn.setIcon(themed_icon("external_link", theme, size=14))
         self.refresh_tree_btn.setIcon(themed_icon("refresh", theme, size=14))
 
     def _rebuild_notes_list(self) -> None:
@@ -569,24 +657,34 @@ class WorkspaceSidebar(QWidget):
             if child is not None:
                 self._filter_tree_node(child, needle)
 
-    def _filter_tree_node(self, item: QTreeWidgetItem, needle: str) -> bool:
+    def _filter_tree_node(
+        self,
+        item: QTreeWidgetItem,
+        needle: str,
+        *,
+        ancestor_matched: bool = False,
+    ) -> bool:
         if not needle:
             item.setHidden(False)
             for idx in range(item.childCount()):
                 child = item.child(idx)
                 if child is not None:
-                    self._filter_tree_node(child, "")
+                    self._filter_tree_node(child, "", ancestor_matched=False)
             return True
 
-        self_matches = needle in item.text(0).lower()
+        self_matches = ancestor_matched or (needle in item.text(0).lower())
         any_child_visible = False
         for idx in range(item.childCount()):
             child = item.child(idx)
-            if child is not None and self._filter_tree_node(child, needle):
+            if child is not None and self._filter_tree_node(
+                child,
+                needle,
+                ancestor_matched=self_matches and bool(item.data(0, Qt.ItemDataRole.UserRole + 1)),
+            ):
                 any_child_visible = True
         visible = self_matches or any_child_visible
         item.setHidden(not visible)
-        if any_child_visible:
+        if any_child_visible or (self_matches and item.childCount() > 0):
             item.setExpanded(True)
         return visible
 

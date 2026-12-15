@@ -46,7 +46,12 @@ from sap.platform.win32_assoc import (
     register_open_with_sap,
     unregister_open_with_sap,
 )
-from sap.presentation.components import FlowLayout, PasswordField, StrengthMeter
+from sap.presentation.components import (
+    FloatingToast,
+    FlowLayout,
+    PasswordField,
+    StrengthMeter,
+)
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
 from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_in_background
@@ -57,6 +62,7 @@ class SettingsDialog(QDialog):
 
     settings_applied = Signal(object)
     vault_mutated = Signal()
+    unlock_vault_requested = Signal()
 
     def __init__(
         self,
@@ -167,6 +173,26 @@ class SettingsDialog(QDialog):
         sec_layout = QVBoxLayout(sec_host)
         sec_layout.setContentsMargins(14, 14, 14, 14)
         sec_layout.setSpacing(14)
+
+        # Notice banner when Vault is not unlocked yet
+        self.sec_locked_banner = QFrame(sec_host)
+        self.sec_locked_banner.setObjectName("InfoBanner")
+        locked_row = QHBoxLayout(self.sec_locked_banner)
+        locked_row.setContentsMargins(12, 10, 12, 10)
+        locked_row.setSpacing(10)
+        self.sec_locked_icon = QLabel(self.sec_locked_banner)
+        self.sec_locked_icon.setPixmap(themed_icon("lock", theme_name, size=18).pixmap(18, 18))
+        self.sec_locked_lbl = QLabel(self.sec_locked_banner)
+        self.sec_locked_lbl.setWordWrap(True)
+        self.sec_unlock_btn = QPushButton(self.sec_locked_banner)
+        self.sec_unlock_btn.setObjectName("PrimaryButton")
+        self.sec_unlock_btn.setIcon(themed_icon("unlock", theme_name, on_accent=True, size=15))
+        self.sec_unlock_btn.setIconSize(QSize(15, 15))
+        self.sec_unlock_btn.setMinimumHeight(32)
+        locked_row.addWidget(self.sec_locked_icon, alignment=Qt.AlignmentFlag.AlignTop)
+        locked_row.addWidget(self.sec_locked_lbl, stretch=1)
+        locked_row.addWidget(self.sec_unlock_btn)
+        sec_layout.addWidget(self.sec_locked_banner)
 
         cipher_block = QVBoxLayout()
         cipher_block.setSpacing(8)
@@ -299,11 +325,18 @@ class SettingsDialog(QDialog):
         self.np_auto_pair_chk.setChecked(np_cfg.auto_pair)
         self.np_restore_chk = QCheckBox(np_host)
         self.np_restore_chk.setChecked(np_cfg.restore_session)
+        self.np_auto_save_chk = QCheckBox(np_host)
+        self.np_auto_save_chk.setChecked(np_cfg.auto_save)
+        self.np_auto_save_interval_spin = QSpinBox(np_host)
+        self.np_auto_save_interval_spin.setRange(3, 5)
+        self.np_auto_save_interval_spin.setValue(np_cfg.auto_save_interval_seconds)
+        self.np_auto_save_interval_spin.setEnabled(np_cfg.auto_save)
 
         self.np_font_lbl = QLabel(np_host)
         self.np_font_size_lbl = QLabel(np_host)
         self.np_tab_size_lbl = QLabel(np_host)
         self.np_view_lbl = QLabel(np_host)
+        self.np_auto_save_interval_lbl = QLabel(np_host)
 
         np_form.addRow(self.np_font_lbl, self.np_font_edit)
         np_form.addRow(self.np_font_size_lbl, self.np_font_size_spin)
@@ -313,6 +346,8 @@ class SettingsDialog(QDialog):
         np_form.addRow("", self.np_line_num_chk)
         np_form.addRow("", self.np_auto_pair_chk)
         np_form.addRow("", self.np_restore_chk)
+        np_form.addRow("", self.np_auto_save_chk)
+        np_form.addRow(self.np_auto_save_interval_lbl, self.np_auto_save_interval_spin)
 
         self.open_with_group = QGroupBox(np_host)
         ow_layout = QVBoxLayout(self.open_with_group)
@@ -367,13 +402,16 @@ class SettingsDialog(QDialog):
         bottom.addWidget(self.save_btn)
         root.addLayout(bottom)
 
-        if session is None:
-            self.sec_tab.setEnabled(False)
-        else:
+        self.export_toast = FloatingToast(translator, theme_name=theme_name, parent=self)
+
+        self._apply_session_controls_state(busy=False)
+        if session is not None:
             idx = self.cipher_combo.findData(session.meta.default_cipher_id.value)
             if idx >= 0:
                 self.cipher_combo.setCurrentIndex(idx)
 
+        self.np_auto_save_chk.toggled.connect(self.np_auto_save_interval_spin.setEnabled)
+        self.sec_unlock_btn.clicked.connect(self._on_unlock_vault_clicked)
         self.new_pw_field.text_changed.connect(self.pw_meter.update_for_password)
         self.reencrypt_btn.clicked.connect(self._on_reencrypt_all)
         self.change_pw_btn.clicked.connect(self._on_change_password)
@@ -415,6 +453,10 @@ class SettingsDialog(QDialog):
         self.np_line_num_chk.setText(t("settings.notepad_line_numbers"))
         self.np_auto_pair_chk.setText(t("settings.notepad_auto_pair"))
         self.np_restore_chk.setText(t("settings.notepad_restore_session"))
+        self.np_auto_save_chk.setText(t("settings.notepad_auto_save"))
+        self.np_auto_save_interval_lbl.setText(t("settings.notepad_auto_save_interval"))
+        self.sec_locked_lbl.setText(t("settings.sec_locked_notice"))
+        self.sec_unlock_btn.setText(t("settings.sec_unlock_now_btn"))
         self.open_with_group.setTitle(t("settings.open_with_group"))
         self.open_with_desc_lbl.setText(t("settings.open_with_desc"))
         self.open_with_register_btn.setText(t("settings.open_with_register_btn"))
@@ -440,10 +482,25 @@ class SettingsDialog(QDialog):
         self.close_btn.setText(t("app.close"))
         self.save_btn.setText(t("app.save"))
 
+    def _apply_session_controls_state(self, *, busy: bool) -> None:
+        unlocked = self._session is not None
+        enabled = (not busy) and unlocked
+        self.sec_locked_banner.setVisible(not unlocked)
+        self.sec_unlock_btn.setEnabled(not busy)
+        self.cipher_combo.setEnabled(enabled)
+        self.reencrypt_btn.setEnabled(enabled)
+        self.pw_group.setEnabled(enabled)
+        self.backup_group.setEnabled(enabled)
+        self.quick_group.setEnabled(enabled)
+
     def _set_busy(self, busy: bool) -> None:
-        self.sec_tab.setEnabled(not busy and self._session is not None)
+        self._apply_session_controls_state(busy=busy)
         self.save_btn.setEnabled(not busy)
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
+
+    def _on_unlock_vault_clicked(self) -> None:
+        self.unlock_vault_requested.emit()
+        self.reject()
 
     def _on_save_general(self) -> None:
         extra_modules = [
@@ -471,6 +528,8 @@ class SettingsDialog(QDialog):
             auto_pair=self.np_auto_pair_chk.isChecked(),
             default_view_mode=str(self.np_view_combo.currentData()),
             restore_session=self.np_restore_chk.isChecked(),
+            auto_save=self.np_auto_save_chk.isChecked(),
+            auto_save_interval_seconds=self.np_auto_save_interval_spin.value(),
             large_file_preview_limit_bytes=self._settings.notepad.large_file_preview_limit_bytes,
             recent_files=list(self._settings.notepad.recent_files),
             recent_folders=list(self._settings.notepad.recent_folders),
@@ -586,7 +645,10 @@ class SettingsDialog(QDialog):
         self._worker = run_in_background(
             self._backup.export_encrypted_vault,
             Path(dest),
-            on_success=lambda _: self._notify_export_done("settings.export_vault_done"),
+            on_success=lambda out: self._notify_export_done(
+                "settings.export_vault_done",
+                out if isinstance(out, Path) else Path(dest),
+            ),
             on_error=self._on_worker_error,
         )
 
@@ -637,12 +699,18 @@ class SettingsDialog(QDialog):
             master_pw,
             export_pw,
             Path(dest),
-            on_success=lambda _: self._notify_export_done("settings.export_excel_done"),
+            on_success=lambda out: self._notify_export_done(
+                "settings.export_excel_done",
+                out if isinstance(out, Path) else Path(dest),
+            ),
             on_error=self._on_worker_error,
         )
 
-    def _notify_export_done(self, msg_key: str) -> None:
+    def _notify_export_done(self, msg_key: str, target_path: Path | None = None) -> None:
         self._set_busy(False)
+        if target_path is not None:
+            self.export_toast.show_export_success(msg_key, target_path)
+            return
         QMessageBox.information(
             self,
             self._translator.t("settings.title"),
@@ -703,5 +771,16 @@ class SettingsDialog(QDialog):
 
     def clear_sensitive_ui(self) -> None:
         """Clear any typed passwords before dialog closes on lock."""
+        self.export_toast.dismiss()
         self.cur_pw_field.clear_secret()
         self.new_pw_field.clear_secret()
+
+    def reject(self) -> None:
+        """Dismiss floating toast timer before closing."""
+        self.export_toast.dismiss()
+        super().reject()
+
+    def accept(self) -> None:
+        """Dismiss floating toast timer before accepting."""
+        self.export_toast.dismiss()
+        super().accept()

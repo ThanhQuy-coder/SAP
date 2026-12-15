@@ -2,6 +2,7 @@
 
 from sap.platform.app_module import AppModulePort, CommandAction, ModuleBadge
 from sap.platform.command_palette import CommandPaletteDialog
+from sap.platform.help_dialog import HelpDialog
 from sap.platform.ipc import SingleInstanceBridge, default_ipc_path
 from sap.platform.module_registry import ModuleRegistry
 from sap.platform.shell_window import MainShellWindow
@@ -18,6 +19,7 @@ __all__ = [
     "AppModulePort",
     "CommandAction",
     "CommandPaletteDialog",
+    "HelpDialog",
     "InMemoryRegistryBackend",
     "MainShellWindow",
     "ModuleBadge",

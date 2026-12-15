@@ -69,6 +69,15 @@ def build_notepad_qss(theme_name: str) -> str:
         border-bottom: 1px solid {divider};
     }}
 
+    QFrame#NpLocationBar {{
+        background-color: {canvas_bg};
+        border-bottom: 1px solid {divider};
+    }}
+    QLabel#NpPathLabel {{
+        color: {p.text_muted};
+        font-size: 11.5px;
+    }}
+
     QFrame#NpVertSep {{
         background-color: {divider};
         max-width: 1px;

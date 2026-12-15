@@ -1,9 +1,11 @@
-"""GFM Markdown renderer with strict HTML sanitization and ThemePalette CSS."""
+"""GFM Markdown renderer with strict HTML sanitization, Qt list spacing, and ThemePalette CSS."""
 
 from __future__ import annotations
 
 import html
 import re
+import secrets
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
@@ -19,6 +21,7 @@ _ALLOWED_TAGS = frozenset(
         "h5",
         "h6",
         "p",
+        "div",
         "br",
         "hr",
         "strong",
@@ -47,9 +50,201 @@ _ALLOWED_TAGS = frozenset(
 _VOID_TAGS = frozenset({"br", "hr", "img"})
 _BLOCKED_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object", "embed", "svg"})
 _SAFE_URL_RE = re.compile(r"^(?:https?://|mailto:|#|/|[a-zA-Z0-9_.\-/\\]+$)", re.IGNORECASE)
-_TASK_OPEN_RE = re.compile(r"<li>\s*\[ \]\s*")
-_TASK_DONE_RE = re.compile(r"<li>\s*\[[xX]\]\s*")
-_AUTOLINK_RE = re.compile(r"(?<![\"'=/>])(https?://[^\s<>\")]+)")
+_SAFE_CLASS_RE = re.compile(r"^[a-zA-Z0-9_\- ]+$")
+_SAFE_DIGITS_RE = re.compile(r"^\d{1,4}$")
+_SAFE_ALIGN_RE = re.compile(r"^(?:left|right|center|justify|top|middle|bottom)$", re.IGNORECASE)
+_TASK_PREFIX_RE = re.compile(r"^\s*\[([ xX])\]\s*(.*)$", re.DOTALL)
+_OUTER_P_RE = re.compile(r"^\s*<p>(.*)</p>\s*$", re.DOTALL)
+_FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
+_STRUCTURAL_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s*|#{1,6}\s+|\|)")
+
+
+@dataclass(slots=True)
+class _ListItemData:
+    kind: str  # "bullet" | "ordered" | "task"
+    marker: str
+    done: bool
+    body_html: str
+    sub_lists: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _ListContext:
+    tag: str  # "ul" | "ol"
+    depth: int
+    counter: int = 1
+    items: list[_ListItemData] = field(default_factory=list)
+    active_buf: list[str] | None = None
+    active_sub_lists: list[str] = field(default_factory=list)
+
+
+class _QtListHtmlTransformer(HTMLParser):
+    """Transforms ``<ul>/<ol>`` into borderless Qt-friendly layout tables with 1.27 cm spacing."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._root_out: list[str] = []
+        self._stack: list[_ListContext] = []
+
+    def result(self) -> str:
+        """Return transformed HTML fragment."""
+        return "".join(self._root_out)
+
+    def _emit_html(self, fragment: str) -> None:
+        if not self._stack:
+            self._root_out.append(fragment)
+            return
+        top = self._stack[-1]
+        if top.active_buf is not None:
+            top.active_buf.append(fragment)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in {"ul", "ol"}:
+            start = 1
+            if lower == "ol":
+                for k, v in attrs:
+                    if k.lower() == "start" and v and v.isdigit():
+                        start = max(1, int(v))
+            self._stack.append(_ListContext(tag=lower, depth=len(self._stack), counter=start))
+            return
+
+        if lower == "li" and self._stack:
+            top = self._stack[-1]
+            top.active_buf = []
+            top.active_sub_lists = []
+            return
+
+        attr_str = self._format_attrs(attrs)
+        self._emit_html(f"<{lower}{attr_str}>")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        attr_str = self._format_attrs(attrs)
+        self._emit_html(f"<{lower}{attr_str}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower == "li" and self._stack:
+            top = self._stack[-1]
+            raw_body = "".join(top.active_buf or []).strip()
+            sub_lists = list(top.active_sub_lists)
+            top.active_buf = None
+            top.active_sub_lists = []
+
+            p_match = _OUTER_P_RE.match(raw_body)
+            if p_match:
+                raw_body = p_match.group(1).strip()
+
+            task_match = _TASK_PREFIX_RE.match(raw_body)
+            if task_match:
+                done = task_match.group(1).lower() == "x"
+                body_html = task_match.group(2).strip()
+                top.items.append(
+                    _ListItemData(
+                        kind="task",
+                        marker="",
+                        done=done,
+                        body_html=body_html,
+                        sub_lists=sub_lists,
+                    )
+                )
+            else:
+                if top.tag == "ol":
+                    marker = f"{top.counter}."
+                    top.counter += 1
+                    kind = "ordered"
+                else:
+                    marker = "&bull;" if top.depth == 0 else "&#9702;"
+                    kind = "bullet"
+                top.items.append(
+                    _ListItemData(
+                        kind=kind,
+                        marker=marker,
+                        done=False,
+                        body_html=raw_body,
+                        sub_lists=sub_lists,
+                    )
+                )
+            return
+
+        if lower in {"ul", "ol"} and self._stack:
+            ctx = self._stack.pop()
+            rendered = self._render_list_context(ctx)
+            if self._stack and self._stack[-1].active_buf is not None:
+                self._stack[-1].active_sub_lists.append(rendered)
+            elif self._stack:
+                self._emit_html(rendered)
+            else:
+                self._root_out.append(rendered)
+            return
+
+        if lower not in _VOID_TAGS:
+            self._emit_html(f"</{lower}>")
+
+    def handle_data(self, data: str) -> None:
+        self._emit_html(html.escape(data, quote=False))
+
+    def handle_entityref(self, name: str) -> None:
+        self._emit_html(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        self._emit_html(f"&#{name};")
+
+    @staticmethod
+    def _format_attrs(attrs: list[tuple[str, str | None]]) -> str:
+        return "".join(f' {k}="{html.escape(v or "", quote=True)}"' for k, v in attrs)
+
+    @staticmethod
+    def _render_list_context(ctx: _ListContext) -> str:
+        if not ctx.items:
+            return ""
+        chunks: list[str] = []
+        idx = 0
+        while idx < len(ctx.items):
+            is_task = ctx.items[idx].kind == "task"
+            group: list[_ListItemData] = []
+            while idx < len(ctx.items) and (ctx.items[idx].kind == "task") == is_task:
+                group.append(ctx.items[idx])
+                idx += 1
+
+            if is_task:
+                rows: list[str] = []
+                for item in group:
+                    box_cls = "md-task-box-done" if item.done else "md-task-box-open"
+                    span_cls = "task-box-done" if item.done else "task-box-open"
+                    glyph = "&#9745;" if item.done else "&#9744;"
+                    body_cls = "md-task-body task-done" if item.done else "md-task-body"
+                    nested = "".join(item.sub_lists)
+                    rows.append(
+                        "<tr>"
+                        f'<td width="28" align="center" valign="top" class="{box_cls}">'
+                        f'<span class="{span_cls}">{glyph}</span></td>'
+                        '<td width="12" class="md-task-gap"></td>'
+                        f'<td valign="top" class="{body_cls}">{item.body_html}{nested}</td>'
+                        "</tr>"
+                    )
+                chunks.append(
+                    '<table class="md-task-list" border="0" cellspacing="0" cellpadding="3">'
+                    + "".join(rows)
+                    + "</table>"
+                )
+            else:
+                rows = []
+                for item in group:
+                    nested = "".join(item.sub_lists)
+                    rows.append(
+                        "<tr>"
+                        f'<td width="48" valign="top" class="md-list-marker">{item.marker}</td>'
+                        f'<td valign="top" class="md-list-body">{item.body_html}{nested}</td>'
+                        "</tr>"
+                    )
+                chunks.append(
+                    '<table class="md-list" border="0" cellspacing="0" cellpadding="2">'
+                    + "".join(rows)
+                    + "</table>"
+                )
+        return "".join(chunks)
 
 
 class _SanitizingHtmlParser(HTMLParser):
@@ -123,10 +318,26 @@ class _SanitizingHtmlParser(HTMLParser):
                     kept.append(("src", stripped))
             elif tag == "img" and key == "alt":
                 kept.append(("alt", val))
-            elif key == "class" and tag in {"li", "span", "code"}:
+            elif (
+                key == "class"
+                and tag in {"li", "span", "code", "p", "div", "table", "tr", "td", "th"}
+                and _SAFE_CLASS_RE.match(val)
+            ):
                 kept.append(("class", val))
-            elif tag == "table" and key in {"border", "cellspacing", "cellpadding"}:
-                kept.append((key, val))
+            elif (
+                tag == "table"
+                and key in {"border", "cellspacing", "cellpadding"}
+                and _SAFE_DIGITS_RE.match(val.strip())
+            ):
+                kept.append((key, val.strip()))
+            elif tag in {"td", "th"} and key == "width" and _SAFE_DIGITS_RE.match(val.strip()):
+                kept.append(("width", val.strip()))
+            elif (
+                tag in {"td", "th"}
+                and key in {"align", "valign"}
+                and _SAFE_ALIGN_RE.match(val.strip())
+            ):
+                kept.append((key, val.strip().lower()))
         return kept
 
 
@@ -138,34 +349,115 @@ def sanitize_html_fragment(fragment: str) -> str:
     return parser.result()
 
 
-def build_preview_css(theme_name: str) -> str:
-    """Build Qt6 QTextBrowser-compatible stylesheet synchronized with ThemePalette."""
-    p = get_palette(theme_name)
-    is_dark = p.name == "dark"
+def _preprocess_word_indents(markdown_text: str, sentinel: str) -> str:
+    """Preserve Word-style leading Tab indentation on paragraphs outside fences/lists."""
+    lines = markdown_text.splitlines()
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+
+    for line in lines:
+        fence_m = _FENCE_LINE_RE.match(line)
+        if fence_m:
+            marker = fence_m.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+            elif marker[0] == fence_char:
+                in_fence = False
+                fence_char = ""
+            out.append(line)
+            continue
+
+        if in_fence or not line.startswith("\t") or _STRUCTURAL_LINE_RE.match(line):
+            out.append(line)
+            continue
+
+        tab_count = 0
+        while tab_count < len(line) and line[tab_count] == "\t":
+            tab_count += 1
+        rest = line[tab_count:].lstrip(" ")
+        if not rest:
+            out.append("")
+            continue
+        level = min(4, tab_count)
+        if out and out[-1] != "":
+            out.append("")
+        out.append(f"{sentinel}{level}:{rest}")
+        out.append("")
+
+    result = "\n".join(out)
+    if markdown_text.endswith("\n"):
+        result += "\n"
+    return result
+
+
+def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
+    """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette."""
+    p = get_palette("light" if for_pdf else theme_name)
+    is_dark = p.name == "dark" and not for_pdf
     preview_bg = "#111726" if is_dark else "#ffffff"
     quote_bg = p.bg_elevated
     code_bg = p.bg_elevated
     muted_border = "#243047" if is_dark else "#e2e8f0"
     zebra_bg = "#141b2c" if is_dark else "#f8fafc"
+    task_open_bg = "#1a2338" if is_dark else "#f1f5f9"
+    task_open_border = "#3b4c6b" if is_dark else "#cbd5e1"
+    task_done_bg = "rgba(16, 185, 129, 0.16)" if is_dark else "#ecfdf5"
+    task_done_border = "#10b981" if is_dark else "#6ee7b7"
+
+    if for_pdf:
+        body_fs = "13pt"
+        h1_fs = "16pt"
+        h_other_fs = "14pt"
+        code_fs = "11.5pt"
+        indent_unit = "36pt"
+        indent_2 = "72pt"
+        indent_3 = "108pt"
+        indent_4 = "144pt"
+        line_h = "1.55"
+    else:
+        body_fs = "14px"
+        h1_fs = "24px"
+        h_other_fs = "19px"
+        code_fs = "13px"
+        indent_unit = "48px"
+        indent_2 = "96px"
+        indent_3 = "144px"
+        indent_4 = "192px"
+        line_h = "1.68"
+
+    h3_fs = h_other_fs if for_pdf else "16px"
+    h4_fs = h_other_fs if for_pdf else "14px"
+
     return f"""
         body {{
             background-color: {preview_bg};
             color: {p.text_primary};
             font-family: "Segoe UI", sans-serif;
-            font-size: 14px;
-            line-height: 1.68;
+            font-size: {body_fs};
+            line-height: {line_h};
         }}
         h1, h2, h3, h4, h5, h6 {{
             color: {p.text_primary};
             font-weight: 700;
-            margin-top: 20px;
+            margin-top: 18px;
             margin-bottom: 8px;
         }}
-        h1 {{ font-size: 24px; border-bottom: 1px solid {muted_border}; padding-bottom: 6px; }}
-        h2 {{ font-size: 19px; border-bottom: 1px solid {muted_border}; padding-bottom: 4px; }}
-        h3 {{ font-size: 16px; }}
-        h4 {{ font-size: 14px; color: {p.text_muted}; }}
+        h1 {{ font-size: {h1_fs}; border-bottom: 1px solid {muted_border}; padding-bottom: 6px; }}
+        h2 {{
+            font-size: {h_other_fs};
+            border-bottom: 1px solid {muted_border};
+            padding-bottom: 4px;
+        }}
+        h3 {{ font-size: {h3_fs}; }}
+        h4, h5, h6 {{ font-size: {h4_fs}; color: {p.text_primary if for_pdf else p.text_muted}; }}
+        p, li, td, th, blockquote {{ font-size: {body_fs}; }}
         p {{ margin: 8px 0 12px 0; }}
+        p.md-indent-1 {{ margin-left: {indent_unit}; }}
+        p.md-indent-2 {{ margin-left: {indent_2}; }}
+        p.md-indent-3 {{ margin-left: {indent_3}; }}
+        p.md-indent-4 {{ margin-left: {indent_4}; }}
         ul, ol {{ margin: 6px 0 12px 0; padding-left: 22px; }}
         li {{ margin: 3px 0; }}
         a {{ color: {p.accent}; text-decoration: none; }}
@@ -173,14 +465,14 @@ def build_preview_css(theme_name: str) -> str:
             background-color: {code_bg};
             color: {"#fbbf24" if is_dark else "#b45309"};
             font-family: "Consolas", monospace;
-            font-size: 13px;
+            font-size: {code_fs};
             padding: 2px 5px;
         }}
         pre {{
             background-color: {code_bg};
             border: 1px solid {muted_border};
             font-family: "Consolas", monospace;
-            font-size: 13px;
+            font-size: {code_fs};
             line-height: 1.5;
             padding: 12px 14px;
             margin: 12px 0;
@@ -193,13 +485,13 @@ def build_preview_css(theme_name: str) -> str:
             padding: 8px 14px;
             margin: 12px 0;
         }}
-        table {{
+        table.md-table {{
             border-collapse: collapse;
             border: 1px solid {p.border};
             margin: 14px 0;
             width: 100%;
         }}
-        th {{
+        table.md-table th {{
             background-color: {p.bg_elevated};
             color: {p.text_primary};
             border: 1px solid {p.border};
@@ -207,18 +499,57 @@ def build_preview_css(theme_name: str) -> str:
             text-align: left;
             font-weight: 600;
         }}
-        td {{
+        table.md-table td {{
             border: 1px solid {muted_border};
             background-color: {zebra_bg};
             padding: 7px 12px;
+        }}
+        table.md-list, table.md-task-list {{
+            border: none;
+            border-collapse: collapse;
+            margin: 6px 0 10px 0;
+        }}
+        td.md-list-marker {{
+            border: none;
+            background-color: transparent;
+            color: {p.accent};
+            font-weight: 700;
+            padding: 3px 0;
+        }}
+        td.md-list-body {{
+            border: none;
+            background-color: transparent;
+            color: {p.text_primary};
+            padding: 3px 0;
+        }}
+        td.md-task-box-open {{
+            background-color: {task_open_bg};
+            border: 1px solid {task_open_border};
+            padding: 2px 4px;
+        }}
+        td.md-task-box-done {{
+            background-color: {task_done_bg};
+            border: 1px solid {task_done_border};
+            padding: 2px 4px;
+        }}
+        td.md-task-gap {{
+            border: none;
+            background-color: transparent;
+            padding: 0;
+        }}
+        td.md-task-body {{
+            border: none;
+            background-color: transparent;
+            color: {p.text_primary};
+            padding: 3px 0;
         }}
         hr {{
             border: none;
             border-top: 1px solid {muted_border};
             margin: 18px 0;
         }}
-        .task-box-open {{ color: {p.text_muted}; font-weight: 700; }}
-        .task-box-done {{ color: {p.success}; font-weight: 700; }}
+        .task-box-open {{ color: {p.accent}; font-weight: 700; font-size: {body_fs}; }}
+        .task-box-done {{ color: {p.success}; font-weight: 700; font-size: {body_fs}; }}
         .task-done {{ color: {p.text_muted}; }}
     """
 
@@ -227,31 +558,42 @@ class MarkdownItRenderer:
     """Offline-first GFM renderer backed by ``markdown-it-py`` (zero QtWebEngine)."""
 
     def __init__(self) -> None:
-        self._md = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
-            ["table", "strikethrough"]
+        self._md = (
+            MarkdownIt("commonmark", {"html": False, "breaks": True})
+            .enable(["table", "strikethrough"])
+            .disable("code")
         )
 
     def render_body_html(self, markdown_text: str) -> str:
-        """Render Markdown to sanitized HTML body fragment with task checkboxes."""
-        raw_html = self._md.render(markdown_text)
-        with_tasks = _TASK_OPEN_RE.sub(
-            '<li class="task-item"><span class="task-box-open">&#9744;</span> ',
-            raw_html,
-        )
-        with_tasks = _TASK_DONE_RE.sub(
-            '<li class="task-item task-done"><span class="task-box-done">&#9745;</span> ',
-            with_tasks,
-        )
-        with_tables = with_tasks.replace(
+        """Render Markdown to sanitized HTML body fragment with spaced lists & styled tasks."""
+        sentinel = f"SAPIND{secrets.token_hex(4)}_"
+        prepared = _preprocess_word_indents(markdown_text, sentinel)
+        raw_html = self._md.render(prepared)
+        with_tables = raw_html.replace(
             "<table>",
-            '<table border="1" cellspacing="0" cellpadding="6">',
+            '<table class="md-table" border="1" cellspacing="0" cellpadding="6">',
         )
-        return sanitize_html_fragment(with_tables)
+        transformer = _QtListHtmlTransformer()
+        transformer.feed(with_tables)
+        transformer.close()
+        transformed = transformer.result()
+        transformed = re.sub(
+            rf"<p>{re.escape(sentinel)}([1-4]):",
+            r'<p class="md-indent-\1">',
+            transformed,
+        )
+        return sanitize_html_fragment(transformed)
 
-    def render_html(self, markdown_text: str, *, theme_name: str) -> str:
-        """Render full themed HTML5 document ready for QTextBrowser or HTML export."""
+    def render_html(
+        self,
+        markdown_text: str,
+        *,
+        theme_name: str,
+        for_pdf: bool = False,
+    ) -> str:
+        """Render full themed HTML5 document ready for QTextBrowser, HTML export, or PDF."""
         body = self.render_body_html(markdown_text)
-        css = build_preview_css(theme_name)
+        css = build_preview_css(theme_name, for_pdf=for_pdf)
         return (
             "<!DOCTYPE html>"
             '<html><head><meta charset="utf-8">'

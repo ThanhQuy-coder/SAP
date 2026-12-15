@@ -4,7 +4,7 @@ description: Quy tắc kiến trúc, bảo mật và quy trình phát triển b�
 
 # SAP — Luật Cốt Lõi Cho AI Coding Agent
 
-Dự án **SAP** phát triển từ trình quản lý mật khẩu cục bộ (đã hoàn thành M0–M6) thành **nền tảng đa ứng dụng cục bộ phục vụ công việc** (Windows 10/11-first, viết bằng **Python 3.12+**, đóng gói độc lập `< 60 MB`), gồm **Vault** (Password Manager) và **Notepad** (Smart Markdown & Plaintext Editor).
+Dự án **SAP** phát triển từ trình quản lý mật khẩu cục bộ (đã hoàn thành M0–M6) thành **nền tảng đa ứng dụng cục bộ phục vụ công việc** (chuyên biệt **Windows 10/11-only**; hỗ trợ macOS/Linux đặt vào mục phát triển thêm), viết bằng **Python 3.12+**, đóng gói độc lập `< 60 MB`, gồm **Vault** (Password Manager), **Notepad** (Smart Markdown & Plaintext Editor) và **Dev Scratchpad**.
 Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này bắt buộc tuân thủ các tài liệu đặc tả tại [docs/SPEC.md](docs/SPEC.md), [docs/NOTEPAD_SPEC.md](docs/NOTEPAD_SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ROADMAP_NOTEPAD.md](docs/ROADMAP_NOTEPAD.md) và chuẩn CI/CD tại [docs/CI_CD.md](docs/CI_CD.md).
 
 ---

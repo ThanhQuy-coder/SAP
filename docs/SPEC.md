@@ -270,7 +270,7 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 * **2FA cho Vault & Tài khoản:** Slot `keyfile` cho Vault unlock; tích hợp sinh mã **TOTP** (`RFC 6238`) 6 số cho từng tài khoản trong `VaultEntry` schema v2.
 * **Cloud Sync (Google Drive):** OAuth 2.0 scope `drive.file`, đồng bộ file `.vault` đã mã hóa kèm so sánh timestamp/SHA-256 và xoay vòng **5 bản backup gần nhất** (tránh ghi đè mất dữ liệu khi xung đột).
 * **Security Audit Dashboard:** Phát hiện mật khẩu yếu, mật khẩu dùng lại giữa nhiều tài khoản, mật khẩu quá hạn (ví dụ > 365 ngày theo `password_updated_at`).
-* **Đa nền tảng CI:** Xuất `.app`/`.dmg` (macOS) và `AppImage` (Linux) cùng adapter clipboard/session tương ứng.
+* **Đa nền tảng (Phát triển thêm):** Mở rộng sang `.app`/`.dmg` (macOS) và `AppImage` (Linux) cùng adapter clipboard/session tương ứng sau khi hoàn thiện lộ trình Windows.
 
 ### Phase 3 — v2.0
 

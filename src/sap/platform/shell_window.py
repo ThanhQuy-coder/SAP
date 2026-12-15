@@ -24,6 +24,7 @@ from sap.application import AppSettings, SettingsService
 from sap.infrastructure.resources import resource_path
 from sap.platform.app_module import AppModulePort, CommandAction
 from sap.platform.command_palette import CommandPaletteDialog
+from sap.platform.help_dialog import HelpDialog
 from sap.platform.module_registry import ModuleRegistry
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet, themed_icon
@@ -53,9 +54,13 @@ class MainShellWindow(QMainWindow):
 
         self.setMinimumSize(880, 580)
         self.resize(1220, 740)
-        icon_path = resource_path("assets/icons/sap_shield.svg")
-        if icon_path.is_file():
-            self.setWindowIcon(QIcon(str(icon_path)))
+        for rel_icon in ("assets/icons/app_sap.ico", "assets/icons/sap_shield.svg"):
+            icon_path = resource_path(rel_icon)
+            if icon_path.is_file():
+                icon = QIcon(str(icon_path))
+                if not icon.isNull():
+                    self.setWindowIcon(icon)
+                    break
 
         self._translator.set_language(self._settings.language)
         self._apply_theme_stylesheet(self._settings.theme)
@@ -100,6 +105,10 @@ class MainShellWindow(QMainWindow):
         self.theme_rail_btn.setObjectName("RailButton")
         self.theme_rail_btn.setIconSize(QSize(20, 20))
 
+        self.help_rail_btn = QPushButton(self.activity_rail)
+        self.help_rail_btn.setObjectName("RailButton")
+        self.help_rail_btn.setIconSize(QSize(20, 20))
+
         self.settings_rail_btn = QPushButton(self.activity_rail)
         self.settings_rail_btn.setObjectName("RailButton")
         self.settings_rail_btn.setIconSize(QSize(20, 20))
@@ -108,6 +117,7 @@ class MainShellWindow(QMainWindow):
             self.palette_btn,
             self.lang_rail_btn,
             self.theme_rail_btn,
+            self.help_rail_btn,
             self.settings_rail_btn,
         ):
             rail_layout.addWidget(btn)
@@ -124,11 +134,13 @@ class MainShellWindow(QMainWindow):
         self._sc_emergency_lock = QShortcut(
             QKeySequence("Ctrl+Alt+L"), self, self.lock_vault_emergency
         )
+        self._sc_help = QShortcut(QKeySequence("F1"), self, self.open_help)
         self._sc_settings = QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
 
         self.palette_btn.clicked.connect(self.open_command_palette)
         self.lang_rail_btn.clicked.connect(self._toggle_language)
         self.theme_rail_btn.clicked.connect(self._toggle_theme)
+        self.help_rail_btn.clicked.connect(self.open_help)
         self.settings_rail_btn.clicked.connect(self.open_settings)
 
         self._translator.language_changed.connect(self._retranslate_shell)
@@ -204,6 +216,10 @@ class MainShellWindow(QMainWindow):
         settings_sig = getattr(module, "settings_updated", None)
         if settings_sig is not None:
             settings_sig.connect(self.apply_settings)
+
+        unlock_sig = getattr(module, "unlock_requested", None)
+        if unlock_sig is not None:
+            unlock_sig.connect(lambda: self.activate_module("vault"))
 
         open_settings_fn = getattr(module, "open_settings", None)
         if callable(open_settings_fn) and self._settings_callback is None:
@@ -293,6 +309,15 @@ class MainShellWindow(QMainWindow):
         if callable(open_fn):
             open_fn()
 
+    def open_help(self) -> None:
+        """Open bilingual in-app User Guide dialog."""
+        dlg = HelpDialog(
+            self._translator,
+            theme_name=self._settings.theme,
+            parent=self,
+        )
+        dlg.exec()
+
     def open_command_palette(self) -> None:
         """Collect platform + module commands and execute the user's selection."""
         actions = self._collect_command_actions()
@@ -358,6 +383,8 @@ class MainShellWindow(QMainWindow):
         self.lang_rail_btn.setText("EN" if self._settings.language == "vi" else "VI")
         self.lang_rail_btn.setToolTip(t("platform.cmd_toggle_language"))
         self.theme_rail_btn.setToolTip(t("platform.cmd_toggle_theme"))
+        self.help_rail_btn.setToolTip(t("platform.help_tooltip"))
+        self.help_rail_btn.setAccessibleName(t("platform.cmd_open_help"))
         self.settings_rail_btn.setToolTip(t("platform.cmd_open_settings"))
 
         for mod in self._registry.list_modules():
@@ -375,6 +402,7 @@ class MainShellWindow(QMainWindow):
         self.palette_btn.setIcon(themed_icon("command", theme, size=20))
         theme_icon = "sun" if theme == "dark" else "moon"
         self.theme_rail_btn.setIcon(themed_icon(theme_icon, theme, size=20))
+        self.help_rail_btn.setIcon(themed_icon("help_circle", theme, size=20))
         self.settings_rail_btn.setIcon(themed_icon("settings", theme, size=20))
 
         for mod in self._registry.list_modules():
@@ -429,6 +457,13 @@ class MainShellWindow(QMainWindow):
                     action_id="shell.toggle_language",
                     title=t("platform.cmd_toggle_language"),
                     callback=self._toggle_language,
+                    category=shell_cat,
+                ),
+                CommandAction(
+                    action_id="shell.open_help",
+                    title=t("platform.cmd_open_help"),
+                    shortcut="F1",
+                    callback=self.open_help,
                     category=shell_cat,
                 ),
                 CommandAction(

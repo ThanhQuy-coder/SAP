@@ -25,7 +25,7 @@ flowchart LR
     Trigger["Push / Pull Request (main, master)"] --> J1["Job 1: static-analysis (ruff, mypy, AST checks)"]
     J1 --> J2["Job 2: test-suite (Unit, Security, Integration, UI + Coverage)"]
     J2 --> J3["Job 3: packaging-smoke (PyInstaller --onedir, < 60 MB, --smoke)"]
-    Tag["Git Tag v* / Manual Dispatch"] --> Rel["release.yml: Matrix Build (Win / macOS / Linux)"]
+    Tag["Git Tag v* / Manual Dispatch"] --> Rel["release.yml: Windows Build (Win64 Portable)"]
 ```
 
 ### 2.1. Đối chiếu Hiện Trạng & Điểm Cần Chuẩn Hóa (`ci.yml` & `release.yml`)
@@ -36,10 +36,10 @@ flowchart LR
 | **Hủy lượt chạy trùng (`concurrency`)** | Chưa cấu hình | Bật `concurrency` theo `${{ github.workflow }}-${{ github.ref }}` với `cancel-in-progress: true` trên `ci.yml` |
 | **Giới hạn thời gian (`timeout-minutes`)** | Dùng mặc định 360 phút | Giới hạn `15` phút cho lint/test và `25` phút cho packaging job |
 | **Kiểm tra Static & Packaging script** | `mypy src tests` | Bổ sung `uv run mypy src tests packaging/build.py` (đồng bộ với `README.md`) |
-| **Biến môi trường Qt Headless** | Chưa set trong `ci.yml` / `release.yml` | Đặt `QT_QPA_PLATFORM: offscreen` cho toàn bộ test `pytest-qt` trên Windows/macOS/Linux |
+| **Biến môi trường Qt Headless** | Chưa set trong `ci.yml` / `release.yml` | Đặt `QT_QPA_PLATFORM: offscreen` cho toàn bộ test `pytest-qt` trên runner Windows |
 | **Coverage & Security Gate** | Chỉ chạy `uv run pytest` | Áp dụng `--cov-fail-under=95` cho `core/crypto` & `infrastructure/database`, kèm test tách biệt Notepad ↔ Vault |
 | **Kiểm tra Đóng gói & `--smoke` trên CI** | Chỉ chạy ở `release.yml` khi gắn tag `v*` | Bổ sung job `packaging-smoke` chạy `uv run python packaging/build.py` trên PR / push nhánh chính để phát hiện sớm lỗi tăng dung lượng `>= 60 MB` hoặc thiếu resource `_MEIPASS` |
-| **Đồng bộ Gate trong `release.yml`** | Thiếu `ruff format --check .` và `packaging/build.py` trong mypy | Bổ sung đầy đủ `ruff format --check .`, `mypy src tests packaging/build.py`, và `QT_QPA_PLATFORM: offscreen` trước khi đóng gói matrix |
+| **Đồng bộ Gate trong `release.yml`** | Thiếu `ruff format --check .` và `packaging/build.py` trong mypy | Bổ sung đầy đủ `ruff format --check .`, `mypy src tests packaging/build.py`, và `QT_QPA_PLATFORM: offscreen` trước khi đóng gói Windows (`windows-latest`) |
 
 ---
 
@@ -47,7 +47,7 @@ flowchart LR
 
 ### Job 1 — `static-analysis` (Phân tích tĩnh & Luật kiến trúc)
 
-* **Runner:** `windows-latest` (hoặc `ubuntu-latest` do thuần Python/static analysis).
+* **Runner:** `windows-latest` (mục tiêu chính phục vụ Windows 10/11).
 * **Các bước kiểm tra bắt buộc:**
   1. `uv run ruff check .` — kiểm tra lint theo rule `E, F, W, I, UP, B, SIM, S, RUF` trong `pyproject.toml`.
   2. `uv run ruff format --check .` — đảm bảo định dạng code nhất quán.
@@ -72,8 +72,8 @@ flowchart LR
      * Đảm bảo khớp 100% key giữa `vi.json` và `en.json`.
      * Đảm bảo dark/light QSS load sạch, widget khởi tạo không crash.
      * Từ M7–M9+: kiểm thử vòng đời `VaultModule` tự khóa độc lập không xóa tab/draft Notepad, atomic write, session restore và Markdown Split Preview.
-* **Cross-Platform Matrix (khuyến nghị kích hoạt từ M7+):**
-  * Chạy `test-suite` trên cả `windows-latest` (đầy đủ test Win32 Clipboard/DPAPI/Session Monitor) và `ubuntu-latest` / `macos-latest` (đảm bảo Fallback/POSIX adapters và Notepad hoạt động đa nền tảng; trên Linux cài trước gói hệ thống tối thiểu `libegl1`, `libxkbcommon0`, `libdbus-1-3`, `libxcb-cursor0` cho Qt6 offscreen).
+* **Phạm vi Runner Hiện Tại (`windows-latest`):**
+  * Chạy `test-suite` trên `windows-latest` để kiểm định đầy đủ Win32 Clipboard/DPAPI/Session Monitor, Windows Explorer integration và Notepad/Vault/Scratchpad. *(Phát triển thêm: mở rộng matrix `ubuntu-latest` / `macos-latest` khi triển khai bản đa nền tảng sau này.)*
 
 ### Job 3 — `packaging-smoke` (Đóng gói & Smoke Test `< 60 MB`)
 
@@ -225,8 +225,8 @@ jobs:
 * **Trigger:** Khi đẩy tag ngữ nghĩa `v*` (ví dụ `v2.0.0`, `v3.0.0`) hoặc chạy thủ công qua `workflow_dispatch`.
 * **Chuẩn hóa bắt buộc:**
   1. Khai báo `permissions: contents: read` (chỉ nâng `contents: write` nếu có step tạo GitHub Release tự động bằng `softprops/action-gh-release` hoặc `gh release create`).
-  2. Matrix chạy đủ 3 nền tảng `windows-latest`, `macos-latest`, `ubuntu-latest` với `fail-fast: false` và `QT_QPA_PLATFORM: offscreen`.
-  3. Chạy đủ cả 4 cổng chất lượng (`ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest`) trên **mỗi hệ điều hành trong matrix** trước khi đóng gói.
+  2. Chạy trên `windows-latest` với `QT_QPA_PLATFORM: offscreen` (macOS/Linux đưa vào kế hoạch phát triển thêm).
+  3. Chạy đủ cả 4 cổng chất lượng (`ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest`) trước khi đóng gói.
   4. Trên `windows-latest`, bắt buộc chạy `uv run python packaging/build.py` (không dùng `--skip-smoke`) để đảm bảo kiểm tra `< 60 MB` và `--smoke` trước khi upload artifact.
   5. Sinh checksum `SHA256SUMS.txt` cho artifact phát hành để người dùng đối chiếu tính toàn vẹn tệp tải về.
 

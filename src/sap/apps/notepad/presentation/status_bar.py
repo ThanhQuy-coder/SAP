@@ -17,6 +17,7 @@ class NotepadStatusBar(QFrame):
 
     encoding_selected = Signal(object)  # EncodingKind
     line_ending_toggled = Signal()
+    auto_save_toggled = Signal()
 
     def __init__(
         self,
@@ -34,6 +35,8 @@ class NotepadStatusBar(QFrame):
         self._dirty = False
         self._saving = False
         self._empty = False
+        self._auto_save = True
+        self._auto_save_interval_s = 4
 
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 3, 10, 3)
@@ -64,9 +67,14 @@ class NotepadStatusBar(QFrame):
         self.eol_btn.setObjectName("StatusChipButton")
         self.eol_btn.clicked.connect(self.line_ending_toggled.emit)
 
+        self.auto_save_btn = QPushButton(self)
+        self.auto_save_btn.setObjectName("StatusChipButton")
+        self.auto_save_btn.clicked.connect(self.auto_save_toggled.emit)
+
         row.addWidget(self.cursor_lbl)
         row.addWidget(self.stats_lbl)
         row.addStretch()
+        row.addWidget(self.auto_save_btn)
         row.addWidget(self.state_lbl)
         row.addWidget(self.encoding_btn)
         row.addWidget(self.eol_btn)
@@ -84,6 +92,12 @@ class NotepadStatusBar(QFrame):
     def set_saving(self, saving: bool) -> None:
         """Reflect active auto-save / disk flush transition cleanly."""
         self._saving = saving
+        self.retranslate_ui()
+
+    def set_auto_save_state(self, enabled: bool, interval_seconds: int) -> None:
+        """Update displayed Auto-Save toggle chip on the status bar."""
+        self._auto_save = enabled
+        self._auto_save_interval_s = max(3, min(5, interval_seconds))
         self.retranslate_ui()
 
     def update_state(
@@ -119,10 +133,14 @@ class NotepadStatusBar(QFrame):
             repolish_widget(self.state_lbl)
             self.encoding_btn.setVisible(False)
             self.eol_btn.setVisible(False)
+            self.auto_save_btn.setVisible(True)
+            self._retranslate_auto_save_btn()
             return
 
         self.encoding_btn.setVisible(True)
         self.eol_btn.setVisible(True)
+        self.auto_save_btn.setVisible(True)
+        self._retranslate_auto_save_btn()
         self.cursor_lbl.setText(t("notepad.status_cursor", line=self._line, col=self._col))
         words_txt = t("notepad.status_words", words=self._stats.words)
         chars_txt = t("notepad.status_chars", chars=self._stats.chars)
@@ -141,3 +159,13 @@ class NotepadStatusBar(QFrame):
         repolish_widget(self.state_lbl)
         self.encoding_btn.setText(self._encoding.label)
         self.eol_btn.setText(self._eol.label)
+
+    def _retranslate_auto_save_btn(self) -> None:
+        t = self._translator.t
+        if self._auto_save:
+            self.auto_save_btn.setText(
+                t("notepad.auto_save_on_chip", seconds=self._auto_save_interval_s)
+            )
+        else:
+            self.auto_save_btn.setText(t("notepad.auto_save_off_chip"))
+        self.auto_save_btn.setToolTip(t("notepad.auto_save_toggle_tooltip"))

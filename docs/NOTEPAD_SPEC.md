@@ -76,6 +76,8 @@
     "auto_pair": true,
     "default_view_mode": "split",
     "restore_session": true,
+    "auto_save": true,
+    "auto_save_interval_seconds": 4,
     "large_file_preview_limit_bytes": 1048576,
     "recent_files": [],
     "recent_folders": []
@@ -198,6 +200,7 @@
 
 | Phạm vi | Phím tắt | Chức năng |
 | :--- | :--- | :--- |
+| **Shell (Toàn cục)** | `F1` | Mở **Hướng dẫn sử dụng** trong ứng dụng |
 | **Shell (Toàn cục)** | `Ctrl + Shift + P` | Mở **Command Palette** |
 | **Shell (Toàn cục)** | `Ctrl + 1` / `Ctrl + 2` | Chuyển nhanh sang `Notepad` / `Vault` |
 | **Shell (Toàn cục)** | `Ctrl + Alt + L` | Khóa khẩn cấp **Vault** từ bất kỳ màn hình nào |
@@ -206,6 +209,8 @@
 | **Notepad** | `Ctrl + O` | Mở tệp `.txt` / `.md` |
 | **Notepad** | `Ctrl + S` / `Ctrl + Shift + S` | Lưu / Lưu thành tệp khác |
 | **Notepad** | `Ctrl + W` / `Ctrl + Shift + T` | Đóng tab / Mở lại tab vừa đóng |
+| **Notepad** | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Chuyển giữa các tab ghi chú đang mở |
+| **Notepad** | `Tab` / `Shift + Tab` | Thụt lề kiểu Word (`~1,27 cm`) / Giảm lề |
 | **Notepad** | `Ctrl + F` / `Ctrl + H` | Tìm kiếm / Tìm & Thay thế (Regex) |
 | **Notepad** | `Ctrl + \` | Chuyển vòng chế độ `Edit -> Split -> Preview` |
 | **Notepad** | `Ctrl + B` / `Ctrl + I` / `` Ctrl + ` `` / `Ctrl + K` | Bôi đậm / In nghiêng / Inline Code / Chèn Link |

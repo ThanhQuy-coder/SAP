@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
@@ -38,6 +39,7 @@ _OPEN_TO_CLOSE: dict[str, str] = {
 }
 _CLOSING_CHARS = frozenset(_OPEN_TO_CLOSE.values())
 _SYMMETRIC_PAIRS = frozenset({'"', "`", "*"})
+_LIST_OR_QUOTE_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s*)")
 
 
 class _LineNumberArea(QWidget):
@@ -138,8 +140,7 @@ class PlainCodeEditor(QPlainTextEdit):
         font.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(font)
         self.document().setDocumentMargin(14)
-        space_px = max(4.0, float(self.fontMetrics().horizontalAdvance(" ")))
-        self.setTabStopDistance(space_px * self._tab_size)
+        self._apply_tab_stop_distance()
         self.setLineWrapMode(
             QPlainTextEdit.LineWrapMode.WidgetWidth
             if word_wrap
@@ -158,10 +159,23 @@ class PlainCodeEditor(QPlainTextEdit):
         font = self.font()
         font.setPointSize(clamped)
         self.setFont(font)
-        space_px = max(4.0, float(self.fontMetrics().horizontalAdvance(" ")))
-        self.setTabStopDistance(space_px * self._tab_size)
+        self._apply_tab_stop_distance()
         self._update_line_number_area_width()
         self.zoom_changed.emit(clamped)
+
+    def _apply_tab_stop_distance(self) -> None:
+        """Use Word-like deep tab stop (~1.27 cm / 48px at default font size)."""
+        space_px = max(4.0, float(self.fontMetrics().horizontalAdvance(" ")))
+        word_px = 48.0 * (self._font_size / 11.0) * (self._tab_size / 4.0)
+        self.setTabStopDistance(max(word_px, space_px * self._tab_size))
+
+    def indent_lines(self) -> None:
+        """Indent active line or selection by one Word-style Tab stop."""
+        self._handle_tab_indent(unindent=False)
+
+    def outdent_lines(self) -> None:
+        """Outdent active line or selection by one Tab or up to tab_size spaces."""
+        self._handle_tab_indent(unindent=True)
 
     def adjust_zoom(self, delta: int) -> None:
         """Zoom editor font size by ``delta`` points."""
@@ -387,8 +401,13 @@ class PlainCodeEditor(QPlainTextEdit):
         super().wheelEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Handle soft-tab, smart Markdown newlines, and delimiter auto-pairing."""
+        """Handle Word-like Tab indent, smart Markdown newlines, and delimiter auto-pairing."""
         mods = event.modifiers()
+        if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and bool(
+            mods & Qt.KeyboardModifier.ControlModifier
+        ):
+            event.ignore()
+            return
         if event.key() == Qt.Key.Key_Tab and not (mods & Qt.KeyboardModifier.ControlModifier):
             self._handle_tab_indent(unindent=False)
             event.accept()
@@ -495,9 +514,23 @@ class PlainCodeEditor(QPlainTextEdit):
 
     def _handle_tab_indent(self, *, unindent: bool) -> None:
         cursor = self.textCursor()
-        indent = " " * self._tab_size
         if not cursor.hasSelection() and not unindent:
-            cursor.insertText(indent)
+            block = cursor.block()
+            line_text = block.text()
+            pos_in_block = cursor.positionInBlock()
+            leading_len = len(line_text) - len(line_text.lstrip(" \t"))
+            is_list_line = self._markdown_mode and bool(_LIST_OR_QUOTE_LINE_RE.match(line_text))
+            if pos_in_block <= leading_len or is_list_line:
+                work = self.textCursor()
+                work.beginEditBlock()
+                work.setPosition(block.position())
+                work.insertText("\t")
+                work.endEditBlock()
+                moved = self.textCursor()
+                moved.setPosition(block.position() + pos_in_block + 1)
+                self.setTextCursor(moved)
+                return
+            cursor.insertText("\t")
             return
 
         start = min(cursor.selectionStart(), cursor.selectionEnd())
@@ -538,7 +571,7 @@ class PlainCodeEditor(QPlainTextEdit):
                     )
                     line_cursor.removeSelectedText()
             else:
-                line_cursor.insertText(indent)
+                line_cursor.insertText("\t")
         work.endEditBlock()
 
     def _update_line_number_area_width(self) -> None:

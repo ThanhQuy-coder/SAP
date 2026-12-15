@@ -107,6 +107,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="SAP",
+    icon=str(SAP_DIR / "assets" / "icons" / "app_sap.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

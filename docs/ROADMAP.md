@@ -19,7 +19,7 @@ Lộ trình nền tảng ban đầu chia làm các mốc rõ ràng từ **M0 -> 
 | **M2** |    MVP app/OS    | Hoàn thành (`54b87eb`) | Application services, Win32 Clipboard, Excel Export, Session Hook             | Integration & security leak tests pass 100%                         |
 | **M3** |      MVP UI      | Hoàn thành (`696c65b`) | PySide6 Views, QSS Dark/Light themes, i18n `vi`/`en`, Worker threading        | UI tests & non-blocking UX verified                                 |
 | **M4** | **v1.0 Release** | Hoàn thành (`1c95dc0`) | Security Audit toàn diện, PyInstaller `--onedir` `< 60 MB`, smoke test `.exe` | `SAP-win64-portable.zip` đạt `31.25 MB` + `--smoke` pass            |
-| **M5** |     **v1.1**     | Hoàn thành (`af2c19b`) | TOTP, Keyfile 2FA, Google Drive Sync (5 versions), Audit Dashboard, đa HĐH    | Loopback sync + conflict tests + `release.yml` matrix CI            |
+| **M5** |     **v1.1**     | Hoàn thành (`af2c19b`) | TOTP, Keyfile 2FA, Google Drive Sync (5 versions), Audit Dashboard            | Loopback sync + conflict tests + Windows CI                         |
 | **M6** |     **v2.0**     | Hoàn thành (`d6390d9`) | Windows DPAPI Quick Unlock, optional Face Auth plugin (`onnxruntime`)         | DPAPI + liveness tests + tách rời bundle chính (`< 60 MB`)          |
 
 ---
@@ -109,12 +109,12 @@ Lộ trình nền tảng ban đầu chia làm các mốc rõ ràng từ **M0 -> 
 
 ## Các Pha Mở Rộng Sau v1.0
 
-### M5 — v1.1 (2FA, Cloud Sync & Đa Nền Tảng)
+### M5 — v1.1 (2FA, Cloud Sync & Kiểm Định Bảo Mật)
 
 - **TOTP & Keyfile:** Hỗ trợ sinh mã 2FA 6 số chuẩn RFC 6238 (`core/password/totp.py`) trong `VaultEntry` (`totp_secret`) và tùy chọn Keyfile 2FA cho Vault (`slot_type = 'keyfile'`).
 - **Google Drive Sync:** OAuth 2.0 scope `drive.file`, đồng bộ `.vault` mã hóa kèm xoay vòng 5 phiên bản backup gần nhất, phát hiện xung đột theo timestamp/hash.
 - **Security Dashboard:** Thống kê mật khẩu yếu, mật khẩu dùng lại, mật khẩu cũ > 365 ngày.
-- **Release Matrix CI:** Tự động build Windows (`.exe`/installer), macOS (`.app`/`.dmg`), Linux (`AppImage`) kèm adapter OS tương ứng.
+- **Release Windows CI:** Tự động build gói Windows portable (`SAP-win64-portable.zip`). *(Phát triển thêm: hỗ trợ macOS `.app`/`.dmg` và Linux `AppImage` ở pha mở rộng đa nền tảng trong tương lai.)*
 
 ### M6 — v2.0 (Sinh Trắc Học & Quick Unlock Tùy Chọn)
 

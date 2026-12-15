@@ -49,3 +49,6 @@ wheels/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local agent reports (not committed)
+local-docs/

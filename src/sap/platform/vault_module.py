@@ -36,6 +36,7 @@ class VaultModule(QWidget):
     language_requested = Signal(str)
     theme_requested = Signal(str)
     settings_updated = Signal(object)
+    unlock_requested = Signal()
 
     def __init__(
         self,
@@ -264,6 +265,7 @@ class VaultModule(QWidget):
         )
         dlg.settings_applied.connect(self._on_dialog_settings_applied)
         dlg.vault_mutated.connect(self.vault_view.refresh_entries)
+        dlg.unlock_vault_requested.connect(self.unlock_requested.emit)
         self._track_and_exec_dialog(dlg)
 
     def authorize_sensitive_access(self) -> bool:

@@ -150,7 +150,7 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
   2. Chuẩn hóa hộp thoại Settings đa module dạng plugin tabs, cho phép bật/tắt module hiển thị trên Activity Rail.
   3. Tùy chọn trong Settings (opt-in theo yêu cầu người dùng): đăng ký/gỡ bỏ per-user Windows File Association (`.md` / `.txt` "Open with SAP" trong `HKCU\Software\Classes` không cần quyền Admin).
   4. Thiết kế & tích hợp thử nghiệm module công việc thứ 3 (nhẹ, không cần dependency nặng) để kiểm chứng tính mở rộng thực tế của `ModuleRegistry`.
-  5. Mở rộng ma trận kiểm thử tự động trên GitHub Actions (`windows-latest`, `ubuntu-latest`, `macos-latest`) với Qt headless (`QT_QPA_PLATFORM=offscreen`) theo [CI_CD.md](CI_CD.md).
+  5. Chuẩn hóa pipeline CI/CD Windows-only trên GitHub Actions (`windows-latest`, `QT_QPA_PLATFORM=offscreen`) theo [CI_CD.md](CI_CD.md); các nền tảng macOS/Linux đặt vào mục **Phát triển thêm**.
 * **Tiêu chí hoàn thành (DoD):**
   * Thêm app mẫu thứ 3 vào `src/sap/apps/` không cần sửa bất kỳ dòng code nào của `Vault` hay `Notepad`.
   * Giữ nguyên 100% cổng kiểm định chất lượng CI/CD, bảo mật Vault và ngưỡng đóng gói `< 60 MB`.
