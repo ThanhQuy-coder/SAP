@@ -44,10 +44,22 @@ def test_app_icon_and_help_dialog_bilingual_rendering(qtbot: QtBot, tmp_path: Pa
     assert reserved == 0 and img_type == 1 and layer_count >= 6
     layer_sizes: set[tuple[int, int]] = set()
     for idx in range(layer_count):
-        bw, bh, *_rest = struct.unpack_from("<BBBBHHII", raw_ico, 6 + idx * 16)
+        bw, bh, _colors, _reserved, _planes, bit_count, size, offset = struct.unpack_from(
+            "<BBBBHHII", raw_ico, 6 + idx * 16
+        )
         w = 256 if bw == 0 else bw
         h = 256 if bh == 0 else bh
         assert w == h
+        assert offset + size <= len(raw_ico)
+        if raw_ico[offset : offset + 8] != b"\x89PNG\r\n\x1a\n":
+            dib_size, dib_width, dib_height, planes, dib_bit_count, compression = (
+                struct.unpack_from("<IiiHHI", raw_ico, offset)
+            )
+            assert dib_size >= 40 and dib_width == w and dib_height == 2 * h
+            assert planes == 1 and bit_count == dib_bit_count == 32 and compression == 0
+            xor_stride = ((w * bit_count + 31) // 32) * 4
+            mask_stride = ((w + 31) // 32) * 4
+            assert size >= dib_size + (xor_stride + mask_stride) * h
         layer_sizes.add((w, h))
     assert {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)} <= layer_sizes
     qt_sizes = {(s.width(), s.height()) for s in QIcon(str(icon_file)).availableSizes()}
