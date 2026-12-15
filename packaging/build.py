@@ -7,6 +7,7 @@ import contextlib
 import ctypes
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -51,6 +52,35 @@ def _ensure_output_unlocked(exe_path: Path) -> None:
         ) from exc
 
 
+def _validate_square_multisize_ico(icon_path: Path) -> set[tuple[int, int]]:
+    """Verify ``icon_path`` is a valid square multi-size Windows ICO for shortcuts."""
+    data = icon_path.read_bytes()
+    if len(data) < 22:
+        raise ValueError(f"Invalid ICO header in {icon_path}")
+    reserved, img_type, count = struct.unpack_from("<HHH", data, 0)
+    if reserved != 0 or img_type != 1 or count < 6:
+        raise ValueError(f"Expected multi-size Windows ICO (>=6 layers) at {icon_path}")
+
+    sizes: set[tuple[int, int]] = set()
+    for idx in range(count):
+        b_w, b_h, _colors, _res, _planes, _bpp, _bytes_in_res, _offset = struct.unpack_from(
+            "<BBBBHHII", data, 6 + idx * 16
+        )
+        width = 256 if b_w == 0 else b_w
+        height = 256 if b_h == 0 else b_h
+        if width != height:
+            raise ValueError(
+                f"Windows Desktop shortcuts require square ICO layers, got {width}x{height}"
+            )
+        sizes.add((width, height))
+
+    required = {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)}
+    missing = required - sizes
+    if missing:
+        raise ValueError(f"Missing standard Windows ICO layers {sorted(missing)} in {icon_path}")
+    return sizes
+
+
 def _notify_windows_icon_cache() -> None:
     """Ask Windows Shell to refresh Explorer/shortcut icon caches after building SAP.exe."""
     if sys.platform != "win32":
@@ -65,6 +95,7 @@ def run_build(*, check_smoke: bool = True) -> tuple[float, float]:
     """Run PyInstaller, verify < 60 MB target, create portable ZIP, and smoke-test SAP.exe."""
     if not ICON_PATH.is_file():
         raise FileNotFoundError(f"Required application icon missing: {ICON_PATH}")
+    _validate_square_multisize_ico(ICON_PATH)
 
     bundle_dir = DIST_DIR / "SAP"
     exe_path = bundle_dir / "SAP.exe"

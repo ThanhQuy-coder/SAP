@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import struct
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QKeyEvent, QTextDocument
+from PySide6.QtGui import QFont, QIcon, QKeyEvent, QTextDocument
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -35,8 +36,22 @@ from sap.presentation.views import SettingsDialog
 
 
 def test_app_icon_and_help_dialog_bilingual_rendering(qtbot: QtBot, tmp_path: Path) -> None:
-    """App uses app_sap.ico, shell exposes Help button/F1, and HelpDialog renders vi/en."""
-    assert resource_path("assets/icons/app_sap.ico").is_file()
+    """App uses square multi-size app_sap.ico, shell exposes Help, and HelpDialog renders vi/en."""
+    icon_file = resource_path("assets/icons/app_sap.ico")
+    assert icon_file.is_file()
+    raw_ico = icon_file.read_bytes()
+    reserved, img_type, layer_count = struct.unpack_from("<HHH", raw_ico, 0)
+    assert reserved == 0 and img_type == 1 and layer_count >= 6
+    layer_sizes: set[tuple[int, int]] = set()
+    for idx in range(layer_count):
+        bw, bh, *_rest = struct.unpack_from("<BBBBHHII", raw_ico, 6 + idx * 16)
+        w = 256 if bw == 0 else bw
+        h = 256 if bh == 0 else bh
+        assert w == h
+        layer_sizes.add((w, h))
+    assert {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)} <= layer_sizes
+    qt_sizes = {(s.width(), s.height()) for s in QIcon(str(icon_file)).availableSizes()}
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= qt_sizes
     assert not _resolve_app_icon().isNull()
 
     settings_svc = SettingsService(tmp_path / "settings.json")
