@@ -35,7 +35,7 @@ main.py (Composition Root, CLI, Windows AppUserModelID, Single-Instance IPC)
 
 ### 2.1. Platform Shell (`src/sap/platform/` & `src/sap/presentation/`)
 * **Unified Shell & Activity Rail:** Left vertical navigation rail switching between `Notepad`, `Vault`, and `Scratchpad` (`Ctrl+1`, `Ctrl+2`, `Ctrl+3`) without disturbing background state.
-* **Windows Brand Identity & Icon:** Uses bundled `src/sap/assets/icons/app_sap.ico` for window/taskbar icon (`SetCurrentProcessExplicitAppUserModelID("SAP.WorkPlatform.Desktop")`), `MainShellWindow`, and `SAP.exe` PE icon in `pyinstaller.spec`.
+* **Windows Brand Identity & Icon:** Uses bundled `src/sap/assets/icons/app_sap.ico` for window/taskbar icon (`SetCurrentProcessExplicitAppUserModelID("SAP.WorkPlatform.Desktop")`), `MainShellWindow`, `SAP.exe` PE icon in `pyinstaller.spec`, and Windows Explorer `"Open with SAP Notepad"` context-menu `Icon` value (`SHChangeNotify` icon cache refresh).
 * **Global Command Palette (`Ctrl+Shift+P`):** Fuzzy search across Shell commands and dynamic module commands.
 * **Live Theme & Language Switching:** Instant toggle between Dark (`dark.qss`) and Light (`light.qss`) themes and Vietnamese (`vi`) / English (`en`) locales via `Translator` without restarting.
 * **In-App Bilingual User Guide (`HelpDialog`, `F1` / `?` button):** 5-tab offline documentation (`Quick Start`, `Notepad & Markdown`, `Password Vault`, `Dev Scratchpad`, `Shortcuts & Windows Data Paths`).
@@ -57,20 +57,21 @@ main.py (Composition Root, CLI, Windows AppUserModelID, Single-Instance IPC)
 * **Word-Like Tab & Smart Markdown Editing (`PlainCodeEditor`):**
   * Deep Microsoft-Word-style Tab stops (`~1.27 cm` / `>= 48px` at default font size).
   * Pressing `Tab` indents paragraphs/list items cleanly with `\t`; `Shift+Tab` outdents `\t` or spaces; toolbar includes `Tab` and `Shift+Tab` buttons.
-  * Smart newline (`Enter`) continuation for `- `, `* `, `+ `, `1. `, `- [ ] `, `> `; `Ctrl+Enter` toggles task checkbox; auto-pairing and selection wrapping (`Ctrl+B`, `Ctrl+I`, ``Ctrl+` ``, `Ctrl+K`), move lines (`Alt+Up`/`Alt+Down`), duplicate line (`Ctrl+Shift+D`), zoom (`Ctrl+=`/`-`/`0`, `Ctrl+Wheel`).
+  * Smart newline (`Enter`) continuation for `- `, `* `, `+ `, `1. `, `- [ ] `, `> `; `Ctrl+Enter` toggles task checkbox (or exits a fenced code block when inside one); auto-pairing and selection wrapping (`Ctrl+B`, `Ctrl+I`, ``Ctrl+` ``, `Ctrl+K`), move lines (`Alt+Up`/`Alt+Down`), duplicate line (`Ctrl+Shift+D`), zoom (`Ctrl+=`/`-`/`0`, `Ctrl+Wheel`).
+  * **Combinatorial Layer & Auto-Renumbering Engine (`core/markdown_editing.py`, `markdown_highlighter.py`):** Clean orthogonal decomposition of `indent + quote + heading/list/task` preventing prefix stacking (`> 1. - [ ]` eliminated); automatic sibling renumbering on mid-list `Enter`, empty-item mid-list exit, and `Tab`/`Shift+Tab` nesting/unnesting; **Code Block** toolbar button inserts clean multi-line ```` ```\n\n\n``` ```` blocks below active lines (wrapping selections cleanly or unwrapping on re-toggle), while `Enter` inside fenced blocks preserves indentation without triggering Markdown markers; non-overlapping highlighter protects `` `code` `` and link URLs from italic/pipe interference.
   * Crisp `currentColor` SVG icons for Dark & Light themes across all ribbon controls (`Task` via `task_check.svg`, `Link` via `link.svg`, `Table` via `table.svg`, `Indent`, `Outdent`).
 * **Auto-Save (`3–5s`) & Silent Save on Exit:**
   * Configurable `auto_save` toggle (default `True`) and `auto_save_interval_seconds` (`3–5s`, default `4s`) in Settings, Status Bar toggle chip, and `More` menu.
   * Automatically atomically writes dirty disk-backed files to disk after pausing typing and flushes session drafts.
   * **Silent Save Before Close (`can_close` / `shutdown`):** Saves all modified disk-backed files atomically on app exit with zero confirmation dialogs; untitled drafts persist in `session.json` (when `restore_session` is enabled) or silently save to `%LOCALAPPDATA%\SAP\notepad\autosave\` (when `restore_session` is disabled).
-* **Location Tracking & Windows Explorer Integration (`workspace_sidebar.py`, `platform/explorer.py`):**
+* **Location Tracking & Windows File Explorer Sidebar (`workspace_sidebar.py`, `platform/explorer.py`):**
   * Notepad Location Bar above editor displays current note's parent folder path + *Copy Path*, *Locate* (mounts/highlights in Sidebar), and *Explorer* (`explorer.exe /select,<file>`).
-  * Sidebar *Files* tab shows full root path, quick folder path jump/search input, *Locate current note* button, *Open in Windows Explorer* button, folder+file name filter, and create/rename file/folder operations.
+  * Sidebar *Files* tab acts as an embedded Windows File Explorer (`include_all_files=True`): shows full root path, *Up 1 Level* (`Alt+Up`) button, double-click folder drill-down, quick path jump, *Locate current note*, *Open in Windows Explorer*, tree filter, `+ File` / `+ Folder`, **inline `F2` rename** (live-updating matching open tabs cleanly), **Recycle Bin `Delete`** (`SHFileOperationW` `FOF_ALLOWUNDO` via confirmation), and opening non-`.txt`/`.md` files on double-click/`Enter` via Windows default app (`os.startfile`).
 * **Pure-Qt6 Split Live Preview & Exporters (`markdown_renderer.py`, `markdown_preview.py`, `exporters.py`):**
   * `Edit | Split | Preview` modes (`Ctrl+\`) with relative scroll sync and async `QThreadPool` rendering for files `> 1 MB`.
   * Offline XSS & privacy guard: strips `<script>`/`<iframe>`/`on*`/`javascript:` and blocks remote `http/https` image loads in `QTextBrowser`.
   * Preserves Word-style leading `\t` paragraph indentation (`margin-left: 48px` / `36pt` per tab) without turning indented prose into code blocks (fenced ```` ``` ```` blocks preserved).
-  * Renders unordered/ordered lists via borderless Qt layout tables with `48px` (`~1.27 cm`) marker-to-text gap; renders Task Lists (`- [ ]` / `- [x]`) **without bullet dots** using clean styled checkbox cells.
+  * Renders unordered/ordered lists via borderless Qt layout tables with `48px` (`~1.27 cm`) marker-to-text gap; renders Task Lists (`- [ ]` / `- [x]`) **without bullet dots** using modern **Task Cards** (`table.md-task-card` with colored left accent stripe, crisp vertically centered `☐` / `☑`, and muted strikethrough `.task-done-text` on completed items).
   * **PDF Export (`QPdfWriter`):** Atomic write with standardized print typography (`Heading 1 = 16pt`, `Heading 2..6 = 14pt`, `Normal text = 13pt`) + `FloatingToast` completion banner.
 * **Productivity Panels:** Collapsible Sidebar (*Notes* cards with live filter, *Files* tree, *Outline* `H1–H6`, async *Find in Files* `Ctrl+Shift+F`), inline Find/Replace Regex (`Ctrl+F` / `Ctrl+H`), External File Watcher banner (`Reload` / `Keep`).
 

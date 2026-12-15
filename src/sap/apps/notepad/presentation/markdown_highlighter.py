@@ -1,4 +1,4 @@
-"""Theme-aware Markdown syntax highlighter for PlainCodeEditor."""
+"""Theme-aware Markdown syntax highlighter with non-overlapping nested spans."""
 
 from __future__ import annotations
 
@@ -8,22 +8,26 @@ from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QT
 
 from sap.presentation.themes import get_palette
 
-_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
-_HEADING_RE = re.compile(r"^(#{1,6})\s+.*$")
+_FENCE_RE = re.compile(r"^\s*(?:>\s*)*(?:```|~~~)")
+_HEADING_RE = re.compile(r"^(\s*(?:>\s*)*)(#{1,6})\s+.*$")
 _BOLD_RE = re.compile(r"(\*\*|__)(?=\S)(.+?[*_]*)(?<=\S)\1")
 _ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(?=\S)(.+?)(?<=\S)\*(?!\*)")
 _STRIKE_RE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
-_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
-_QUOTE_RE = re.compile(r"^\s*>.*$")
-_TASK_RE = re.compile(r"^\s*[-*+]\s+\[[ xX]\]")
-_LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
-_LINK_RE = re.compile(r"!?\[[^\]\n]+\]\([^\)\n]+\)")
-_RULE_RE = re.compile(r"^\s*(?:---+|\*\*\*+|___+)\s*$")
+_INLINE_CODE_RE = re.compile(r"`+[^`\n]+`+")
+_QUOTE_PREFIX_RE = re.compile(r"^\s*(?:>\s*)+")
+_TASK_RE = re.compile(r"^(\s*(?:>\s*)*)((?:[-*+]|\d+[.)])\s+\[[ xX]\])(?:\s|$)")
+_LIST_RE = re.compile(r"^(\s*(?:>\s*)*)((?:[-*+]|\d+[.)])\s+)")
+_LINK_RE = re.compile(r"!?\[([^\]\n]+)\]\(([^\)\n]*)\)")
+_RULE_RE = re.compile(r"^\s*(?:>\s*)*(?:---+|\*\*\*+|___+)\s*$")
 _TABLE_PIPE_RE = re.compile(r"\|")
 
 
+def _overlaps(start: int, end: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(start < r_end and end > r_start for r_start, r_end in ranges)
+
+
 class MarkdownSyntaxHighlighter(QSyntaxHighlighter):
-    """Syntax highlighter coloring Markdown blocks and inline spans using ThemePalette."""
+    """Syntax highlighter coloring Markdown blocks and nested inline spans cleanly."""
 
     def __init__(self, document: QTextDocument, *, theme_name: str = "dark") -> None:
         super().__init__(document)
@@ -91,7 +95,7 @@ class MarkdownSyntaxHighlighter(QSyntaxHighlighter):
         self._rule_fmt.setForeground(QColor(p.border))
 
     def highlightBlock(self, text: str) -> None:
-        """Apply block-state fenced code tracking and inline Markdown spans."""
+        """Apply block-state fenced code tracking and non-overlapping inline spans."""
         if not self._enabled:
             self.setCurrentBlockState(0)
             return
@@ -113,32 +117,54 @@ class MarkdownSyntaxHighlighter(QSyntaxHighlighter):
             self.setFormat(0, len(text), self._rule_fmt)
             return
 
+        # Track ranges protected from inline style collisions (code & link URLs)
+        protected: list[tuple[int, int]] = []
+
+        quote_m = _QUOTE_PREFIX_RE.match(text)
+        if quote_m:
+            self.setFormat(0, len(text), self._quote_fmt)
+            self.setFormat(quote_m.start(), quote_m.end() - quote_m.start(), self._list_fmt)
+
         heading_m = _HEADING_RE.match(text)
         if heading_m:
-            self.setFormat(0, len(text), self._heading_fmt)
-            return
-
-        if _QUOTE_RE.match(text):
-            self.setFormat(0, len(text), self._quote_fmt)
+            self.setFormat(
+                heading_m.start(2),
+                len(text) - heading_m.start(2),
+                self._heading_fmt,
+            )
 
         task_m = _TASK_RE.match(text)
         if task_m:
-            self.setFormat(task_m.start(), task_m.end() - task_m.start(), self._task_fmt)
+            self.setFormat(task_m.start(2), task_m.end(2) - task_m.start(2), self._task_fmt)
+            protected.append((task_m.start(2), task_m.end(2)))
         else:
             list_m = _LIST_RE.match(text)
             if list_m:
-                self.setFormat(list_m.start(), list_m.end() - list_m.start(), self._list_fmt)
+                self.setFormat(list_m.start(2), list_m.end(2) - list_m.start(2), self._list_fmt)
+                protected.append((list_m.start(2), list_m.end(2)))
 
-        for pipe_m in _TABLE_PIPE_RE.finditer(text):
-            self.setFormat(pipe_m.start(), 1, self._list_fmt)
-
-        for m in _BOLD_RE.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._bold_fmt)
-        for m in _ITALIC_RE.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._italic_fmt)
-        for m in _STRIKE_RE.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._strike_fmt)
-        for m in _LINK_RE.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._link_fmt)
+        # Inline code takes highest inline precedence
         for m in _INLINE_CODE_RE.finditer(text):
             self.setFormat(m.start(), m.end() - m.start(), self._code_fmt)
+            protected.append((m.start(), m.end()))
+
+        # Links protect URL portion from italic/pipe interference
+        for m in _LINK_RE.finditer(text):
+            if _overlaps(m.start(), m.end(), protected):
+                continue
+            self.setFormat(m.start(), m.end() - m.start(), self._link_fmt)
+            protected.append((m.start(), m.end()))
+
+        for pipe_m in _TABLE_PIPE_RE.finditer(text):
+            if not _overlaps(pipe_m.start(), pipe_m.end(), protected):
+                self.setFormat(pipe_m.start(), 1, self._list_fmt)
+
+        for m in _BOLD_RE.finditer(text):
+            if not _overlaps(m.start(), m.end(), protected):
+                self.setFormat(m.start(), m.end() - m.start(), self._bold_fmt)
+        for m in _ITALIC_RE.finditer(text):
+            if not _overlaps(m.start(), m.end(), protected):
+                self.setFormat(m.start(), m.end() - m.start(), self._italic_fmt)
+        for m in _STRIKE_RE.finditer(text):
+            if not _overlaps(m.start(), m.end(), protected):
+                self.setFormat(m.start(), m.end() - m.start(), self._strike_fmt)

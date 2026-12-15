@@ -1,8 +1,10 @@
-"""Workspace folder tree and multi-file search service for SAP Notepad."""
+"""Workspace folder tree, file operations, and multi-file search service for SAP Notepad."""
 
 from __future__ import annotations
 
+import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from sap.apps.notepad.core import (
@@ -23,11 +25,14 @@ def _validate_child_name(name: str) -> str:
 
 
 class WorkspaceService:
-    """Manages local document workspace folders, safe file creation, and Find in Files."""
+    """Manages local document workspace folders, safe file CRUD, and Find in Files."""
 
-    def load_tree(self, root: Path) -> list[WorkspaceFileNode]:
-        """Return recursive filtered `.txt`/`.md` tree under ``root``."""
-        return scan_workspace_tree(root.resolve())
+    def __init__(self, *, trash_fn: Callable[[Path], None] | None = None) -> None:
+        self._trash_fn = trash_fn
+
+    def load_tree(self, root: Path, *, include_all_files: bool = True) -> list[WorkspaceFileNode]:
+        """Return recursive filtered folder tree under ``root``."""
+        return scan_workspace_tree(root.resolve(), include_all_files=include_all_files)
 
     def create_file(self, folder: Path, filename: str) -> Path:
         """Create an empty `.md`/`.txt` file inside ``folder`` safely."""
@@ -70,6 +75,28 @@ class WorkspaceService:
         except OSError as exc:
             raise DocumentStorageError(f"Failed to rename: {clean}") from exc
         return dest
+
+    def delete_item(self, target: Path, *, root_folder: Path | None = None) -> None:
+        """Delete a file or subfolder via Recycle Bin handler (or disk removal fallback)."""
+        resolved = target.resolve()
+        if not resolved.exists():
+            raise DocumentStorageError(f"Target does not exist: {resolved.name}")
+        if resolved.parent == resolved:
+            raise DocumentStorageError("Refusing to delete filesystem root")
+        if root_folder is not None:
+            root_resolved = root_folder.resolve()
+            if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
+                raise DocumentStorageError("Target is outside active workspace folder")
+
+        try:
+            if self._trash_fn is not None:
+                self._trash_fn(resolved)
+            elif resolved.is_dir():
+                shutil.rmtree(resolved)
+            else:
+                resolved.unlink()
+        except OSError as exc:
+            raise DocumentStorageError(f"Failed to delete: {resolved.name}") from exc
 
     def search_in_files(
         self,

@@ -45,6 +45,8 @@ from sap.apps.notepad.core import (
     ViewMode,
     compute_document_stats,
     extract_markdown_headings,
+    is_markdown_path,
+    is_supported_text_extension,
 )
 from sap.apps.notepad.infrastructure import (
     MarkdownItRenderer,
@@ -61,7 +63,13 @@ from sap.apps.notepad.presentation.notepad_theme import (
 )
 from sap.apps.notepad.presentation.status_bar import NotepadStatusBar
 from sap.apps.notepad.presentation.workspace_sidebar import WorkspaceSidebar
-from sap.presentation.components import FloatingToast, FlowLayout, reveal_in_explorer
+from sap.presentation.components import (
+    FloatingToast,
+    FlowLayout,
+    move_to_recycle_bin,
+    open_with_default_app,
+    reveal_in_explorer,
+)
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, svg_icon, themed_icon
 
@@ -81,6 +89,7 @@ class NotepadWorkspaceView(QWidget):
         search_service: SearchService,
         workspace_service: WorkspaceService | None = None,
         open_explorer_cb: Callable[[Path, bool], bool] | None = None,
+        open_external_cb: Callable[[Path], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -91,10 +100,11 @@ class NotepadWorkspaceView(QWidget):
         self._doc_svc = document_service
         self._session_svc = session_service
         self._search_svc = search_service
-        self._ws_svc = workspace_service or WorkspaceService()
+        self._ws_svc = workspace_service or WorkspaceService(trash_fn=move_to_recycle_bin)
         self._open_explorer_cb: Callable[[Path, bool], bool] = open_explorer_cb or (
             lambda p, sel: reveal_in_explorer(p, select_file=sel)
         )
+        self._open_external_cb: Callable[[Path], bool] = open_external_cb or open_with_default_app
         self._md_renderer = MarkdownItRenderer()
         self._panes: dict[str, MarkdownTabPane] = {}
         self._editors: dict[str, PlainCodeEditor] = {}
@@ -274,6 +284,7 @@ class NotepadWorkspaceView(QWidget):
             translator,
             self._ws_svc,
             theme_name=settings.theme,
+            open_external_cb=self._open_external_cb,
             parent=self.workspace_splitter,
         )
         self.sidebar.hide()
@@ -415,6 +426,8 @@ class NotepadWorkspaceView(QWidget):
         self.sidebar.folder_opened.connect(self._on_folder_opened)
         self.sidebar.locate_current_requested.connect(self.locate_current_note_folder)
         self.sidebar.open_folder_explorer_requested.connect(self.open_folder_in_explorer)
+        self.sidebar.item_renamed.connect(self._on_sidebar_item_renamed)
+        self.sidebar.item_deleted.connect(self._on_sidebar_item_deleted)
 
         self.reload_disk_btn.clicked.connect(self.reload_active_from_disk)
         self.keep_mine_btn.clicked.connect(self.keep_active_buffer)
@@ -439,14 +452,12 @@ class NotepadWorkspaceView(QWidget):
         self.md_code_block_btn.clicked.connect(
             lambda: self._with_editor(lambda e: e.insert_code_block())
         )
-        self.md_quote_btn.clicked.connect(
-            lambda: self._with_editor(lambda e: e.toggle_line_prefix("> "))
-        )
+        self.md_quote_btn.clicked.connect(lambda: self._with_editor(lambda e: e.toggle_quote()))
         self.md_bullet_btn.clicked.connect(
-            lambda: self._with_editor(lambda e: e.toggle_line_prefix("- "))
+            lambda: self._with_editor(lambda e: e.toggle_bullet_list())
         )
         self.md_num_btn.clicked.connect(
-            lambda: self._with_editor(lambda e: e.toggle_line_prefix("1. "))
+            lambda: self._with_editor(lambda e: e.toggle_numbered_list())
         )
         self.md_task_btn.clicked.connect(
             lambda: self._with_editor(lambda e: e.toggle_task_at_cursor())
@@ -502,7 +513,7 @@ class NotepadWorkspaceView(QWidget):
             self._bind_shortcut("Ctrl+K", lambda: self._with_editor(lambda e: e.insert_link())),
             self._bind_shortcut(
                 "Ctrl+Return",
-                lambda: self._with_editor(lambda e: e.toggle_task_at_cursor()),
+                lambda: self._with_editor(lambda e: e.exit_code_block_or_toggle_task()),
             ),
             self._bind_shortcut("Alt+Up", lambda: self._with_editor(lambda e: e.move_lines(-1))),
             self._bind_shortcut("Alt+Down", lambda: self._with_editor(lambda e: e.move_lines(1))),
@@ -1534,6 +1545,63 @@ class NotepadWorkspaceView(QWidget):
         if isinstance(path, Path):
             self.open_files([path])
 
+    def _on_sidebar_item_renamed(self, old_path_obj: object, new_path_obj: object) -> None:
+        if not isinstance(old_path_obj, Path) or not isinstance(new_path_obj, Path):
+            return
+        old_resolved = old_path_obj.resolve()
+        new_resolved = new_path_obj.resolve()
+        changed = False
+        for doc in self._doc_svc.list_documents():
+            if doc.file_path is None:
+                continue
+            cur = doc.file_path.resolve()
+            if cur == old_resolved:
+                updated = new_resolved
+            elif cur.is_relative_to(old_resolved):
+                updated = new_resolved / cur.relative_to(old_resolved)
+            else:
+                continue
+            self._unwatch_path(cur)
+            doc.file_path = updated
+            doc.title = updated.name
+            doc.is_markdown = is_markdown_path(updated)
+            self._watch_path(updated)
+            self._update_tab_title(doc)
+            pane = self._panes.get(doc.doc_id)
+            if pane is not None:
+                pane.set_base_dir(updated.parent)
+                pane.editor.set_markdown_mode(doc.is_markdown)
+            changed = True
+        if changed:
+            self._refresh_header_meta()
+            self._sync_markdown_toolbar()
+            self._sync_sidebar_notes()
+            self._schedule_session_save()
+
+    def _on_sidebar_item_deleted(self, deleted_path_obj: object) -> None:
+        if not isinstance(deleted_path_obj, Path):
+            return
+        deleted_resolved = deleted_path_obj.resolve()
+        changed = False
+        for doc in list(self._doc_svc.list_documents()):
+            if doc.file_path is None:
+                continue
+            cur = doc.file_path.resolve()
+            if cur != deleted_resolved and not cur.is_relative_to(deleted_resolved):
+                continue
+            changed = True
+            self._unwatch_path(cur)
+            if not doc.dirty:
+                self._remove_tab_by_id(doc.doc_id, record_for_reopen=False)
+            else:
+                doc.file_path = None
+                doc.disk_sha256 = ""
+                doc.dirty = True
+                self._update_tab_title(doc)
+        if changed:
+            self._sync_workspace_state()
+            self._schedule_session_save()
+
     def _on_outline_jump(self, line_no: int) -> None:
         editor = self.current_editor()
         if editor is not None:
@@ -1616,8 +1684,15 @@ class NotepadWorkspaceView(QWidget):
             self.close_tab(idx)
 
     def _on_preview_local_link(self, target: object) -> None:
-        if isinstance(target, Path):
+        if not isinstance(target, Path):
+            return
+        if is_supported_text_extension(target):
             self.open_files([target])
+        elif target.is_dir():
+            self.set_sidebar_visible(True)
+            self.sidebar.set_root_folder(target)
+        elif target.is_file():
+            self._open_external_cb(target)
 
     def _remove_tab_by_id(self, doc_id: str, *, record_for_reopen: bool) -> None:
         doc = self._doc_svc.get_document(doc_id)

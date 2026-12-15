@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import sys
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -22,6 +23,14 @@ class RegistryBackendPort(Protocol):
         """Read default REG_SZ value for ``subkey``, or None if absent."""
         ...
 
+    def set_named_value(self, subkey: str, name: str, value: str) -> None:
+        """Write named REG_SZ value for ``subkey`` under HKCU."""
+        ...
+
+    def get_named_value(self, subkey: str, name: str) -> str | None:
+        """Read named REG_SZ value for ``subkey``, or None if absent."""
+        ...
+
     def delete_tree(self, subkey: str) -> None:
         """Delete ``subkey`` and all child keys under HKCU if present."""
         ...
@@ -32,6 +41,7 @@ class InMemoryRegistryBackend:
 
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
+        self.named_values: dict[tuple[str, str], str] = {}
 
     def set_default_value(self, subkey: str, value: str) -> None:
         self.values[subkey] = value
@@ -39,31 +49,45 @@ class InMemoryRegistryBackend:
     def get_default_value(self, subkey: str) -> str | None:
         return self.values.get(subkey)
 
+    def set_named_value(self, subkey: str, name: str, value: str) -> None:
+        self.named_values[(subkey, name)] = value
+
+    def get_named_value(self, subkey: str, name: str) -> str | None:
+        return self.named_values.get((subkey, name))
+
     def delete_tree(self, subkey: str) -> None:
         prefix = subkey.rstrip("\\") + "\\"
         for key in [k for k in self.values if k == subkey or k.startswith(prefix)]:
             del self.values[key]
+        for pair in [p for p in self.named_values if p[0] == subkey or p[0].startswith(prefix)]:
+            del self.named_values[pair]
 
 
 class Win32HkcuRegistryBackend:
     """Per-user Windows HKCU registry adapter (requires zero elevation)."""
 
     def set_default_value(self, subkey: str, value: str) -> None:
+        self.set_named_value(subkey, "", value)
+
+    def get_default_value(self, subkey: str) -> str | None:
+        return self.get_named_value(subkey, "")
+
+    def set_named_value(self, subkey: str, name: str, value: str) -> None:
         if sys.platform != "win32":
             return
         import winreg
 
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_WRITE) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
 
-    def get_default_value(self, subkey: str) -> str | None:
+    def get_named_value(self, subkey: str, name: str) -> str | None:
         if sys.platform != "win32":
             return None
         import winreg
 
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_READ) as key:
-                val, _kind = winreg.QueryValueEx(key, "")
+                val, _kind = winreg.QueryValueEx(key, name)
                 return str(val)
         except OSError:
             return None
@@ -107,6 +131,25 @@ def resolve_sap_launch_command() -> str:
     return f'"{Path(sys.executable).resolve()}" -m sap.main "%1"'
 
 
+def resolve_sap_icon_location() -> str:
+    """Return icon path/resource string referencing ``app_sap.ico`` or embedded EXE icon."""
+    if getattr(sys, "frozen", False):
+        return f"{Path(sys.executable).resolve()},0"
+    dev_icon = Path(__file__).resolve().parent.parent / "assets" / "icons" / "app_sap.ico"
+    if dev_icon.is_file():
+        return str(dev_icon)
+    return f"{Path(sys.executable).resolve()},0"
+
+
+def _notify_shell_assoc_changed() -> None:
+    if sys.platform != "win32":
+        return
+    with contextlib.suppress(Exception):
+        shell32 = getattr(ctypes, "windll", None)
+        if shell32 is not None:
+            shell32.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+
+
 def is_open_with_registered(backend: RegistryBackendPort | None = None) -> bool:
     """Return True if HKCU 'Open with SAP' entries exist for all supported text extensions."""
     reg = backend or Win32HkcuRegistryBackend()
@@ -120,15 +163,20 @@ def register_open_with_sap(
     *,
     label: str = "Open with SAP Notepad",
     launch_command: str | None = None,
+    icon_location: str | None = None,
     backend: RegistryBackendPort | None = None,
 ) -> None:
     """Register opt-in per-user Windows Explorer context menu entries for `.md` & `.txt`."""
     reg = backend or Win32HkcuRegistryBackend()
     cmd = launch_command or resolve_sap_launch_command()
+    icon = icon_location or resolve_sap_icon_location()
     for ext in SUPPORTED_OPEN_WITH_EXTENSIONS:
         base = _shell_subkey(ext)
         reg.set_default_value(base, label)
+        reg.set_named_value(base, "Icon", icon)
         reg.set_default_value(rf"{base}\command", cmd)
+    if backend is None:
+        _notify_shell_assoc_changed()
 
 
 def unregister_open_with_sap(backend: RegistryBackendPort | None = None) -> None:
@@ -136,3 +184,5 @@ def unregister_open_with_sap(backend: RegistryBackendPort | None = None) -> None
     reg = backend or Win32HkcuRegistryBackend()
     for ext in SUPPORTED_OPEN_WITH_EXTENSIONS:
         reg.delete_tree(_shell_subkey(ext))
+    if backend is None:
+        _notify_shell_assoc_changed()

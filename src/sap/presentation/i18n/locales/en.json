@@ -429,7 +429,14 @@
     "folder_path_placeholder": "Enter or paste a folder path to open...",
     "folder_go_btn": "Go",
     "folder_not_found": "Folder path not found: {path}",
-    "draft_location_hint": "Local unsaved draft (not saved to a file yet)"
+    "draft_location_hint": "Local unsaved draft (not saved to a file yet)",
+    "up_folder_tooltip": "Go up one folder level (Alt+Up)",
+    "delete_btn": "Delete",
+    "delete_tooltip": "Move selected item to Recycle Bin (Delete)",
+    "delete_confirm": "Move \"{name}\" to the Recycle Bin?",
+    "rename_f2_tooltip": "Rename selected item inline (F2)",
+    "open_external_error": "Could not open \"{name}\" with the default Windows application.",
+    "open_external_tooltip": "Double-click or press Enter to open with default Windows app"
   },
   "help": {
     "title": "SAP User Guide (Windows)",

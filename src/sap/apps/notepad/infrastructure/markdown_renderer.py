@@ -1,4 +1,4 @@
-"""GFM Markdown renderer with strict HTML sanitization, Qt list spacing, and ThemePalette CSS."""
+"""GFM Markdown renderer with strict HTML sanitization, Task Cards, and ThemePalette CSS."""
 
 from __future__ import annotations
 
@@ -49,13 +49,16 @@ _ALLOWED_TAGS = frozenset(
 )
 _VOID_TAGS = frozenset({"br", "hr", "img"})
 _BLOCKED_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object", "embed", "svg"})
-_SAFE_URL_RE = re.compile(r"^(?:https?://|mailto:|#|/|[a-zA-Z0-9_.\-/\\]+$)", re.IGNORECASE)
+_SAFE_URL_RE = re.compile(
+    r"^(?:https?://\S+|mailto:[^\s]+|#[^\s]*|(?![a-zA-Z][a-zA-Z0-9+.-]*:)[^\x00-\x1f<>\"']+)$",
+    re.IGNORECASE,
+)
 _SAFE_CLASS_RE = re.compile(r"^[a-zA-Z0-9_\- ]+$")
-_SAFE_DIGITS_RE = re.compile(r"^\d{1,4}$")
+_SAFE_DIGITS_RE = re.compile(r"^\d{1,4}(?:%)?$")
 _SAFE_ALIGN_RE = re.compile(r"^(?:left|right|center|justify|top|middle|bottom)$", re.IGNORECASE)
-_TASK_PREFIX_RE = re.compile(r"^\s*\[([ xX])\]\s*(.*)$", re.DOTALL)
-_OUTER_P_RE = re.compile(r"^\s*<p>(.*)</p>\s*$", re.DOTALL)
-_FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
+_TASK_PREFIX_RE = re.compile(r"^\s*(?:<p>\s*)?\[([ xX])\]\s*(.*)$", re.DOTALL)
+_SINGLE_P_RE = re.compile(r"^\s*<p>((?:(?!</p>).)*)</p>\s*$", re.DOTALL)
+_FENCE_LINE_RE = re.compile(r"^\s*(?:>\s*)*(```|~~~)")
 _STRUCTURAL_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s*|#{1,6}\s+|\|)")
 
 
@@ -79,7 +82,7 @@ class _ListContext:
 
 
 class _QtListHtmlTransformer(HTMLParser):
-    """Transforms ``<ul>/<ol>`` into borderless Qt-friendly layout tables with 1.27 cm spacing."""
+    """Transforms ``<ul>/<ol>`` into 1.27 cm spaced lists and modern Task Cards."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
@@ -132,14 +135,16 @@ class _QtListHtmlTransformer(HTMLParser):
             top.active_buf = None
             top.active_sub_lists = []
 
-            p_match = _OUTER_P_RE.match(raw_body)
-            if p_match:
-                raw_body = p_match.group(1).strip()
+            single_p = _SINGLE_P_RE.match(raw_body)
+            if single_p:
+                raw_body = single_p.group(1).strip()
 
             task_match = _TASK_PREFIX_RE.match(raw_body)
             if task_match:
                 done = task_match.group(1).lower() == "x"
                 body_html = task_match.group(2).strip()
+                if raw_body.lstrip().startswith("<p>") and body_html.endswith("</p>"):
+                    body_html = body_html[:-4].strip()
                 top.items.append(
                     _ListItemData(
                         kind="task",
@@ -209,28 +214,32 @@ class _QtListHtmlTransformer(HTMLParser):
                 idx += 1
 
             if is_task:
-                rows: list[str] = []
+                cards: list[str] = []
                 for item in group:
+                    card_cls = "md-task-card md-task-card-done" if item.done else "md-task-card"
                     box_cls = "md-task-box-done" if item.done else "md-task-box-open"
                     span_cls = "task-box-done" if item.done else "task-box-open"
                     glyph = "&#9745;" if item.done else "&#9744;"
-                    body_cls = "md-task-body task-done" if item.done else "md-task-body"
-                    nested = "".join(item.sub_lists)
-                    rows.append(
-                        "<tr>"
-                        f'<td width="28" align="center" valign="top" class="{box_cls}">'
-                        f'<span class="{span_cls}">{glyph}</span></td>'
-                        '<td width="12" class="md-task-gap"></td>'
-                        f'<td valign="top" class="{body_cls}">{item.body_html}{nested}</td>'
-                        "</tr>"
+                    body_cls = "md-task-body-done" if item.done else "md-task-body-open"
+                    text_html = (
+                        f'<span class="task-done-text">{item.body_html}</span>'
+                        if item.done
+                        else item.body_html
                     )
-                chunks.append(
-                    '<table class="md-task-list" border="0" cellspacing="0" cellpadding="3">'
-                    + "".join(rows)
-                    + "</table>"
-                )
+                    nested = "".join(item.sub_lists)
+                    cards.append(
+                        f'<table class="{card_cls}" border="0" '
+                        'cellspacing="0" cellpadding="0" width="100%">'
+                        "<tr>"
+                        f'<td width="32" align="center" valign="middle" class="{box_cls}">'
+                        f'<span class="{span_cls}">{glyph}</span></td>'
+                        f'<td valign="middle" class="{body_cls}">{text_html}{nested}</td>'
+                        "</tr>"
+                        "</table>"
+                    )
+                chunks.append('<div class="md-task-list">' + "".join(cards) + "</div>")
             else:
-                rows = []
+                rows: list[str] = []
                 for item in group:
                     nested = "".join(item.sub_lists)
                     rows.append(
@@ -326,7 +335,7 @@ class _SanitizingHtmlParser(HTMLParser):
                 kept.append(("class", val))
             elif (
                 tag == "table"
-                and key in {"border", "cellspacing", "cellpadding"}
+                and key in {"border", "cellspacing", "cellpadding", "width"}
                 and _SAFE_DIGITS_RE.match(val.strip())
             ):
                 kept.append((key, val.strip()))
@@ -401,16 +410,17 @@ def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
     code_bg = p.bg_elevated
     muted_border = "#243047" if is_dark else "#e2e8f0"
     zebra_bg = "#141b2c" if is_dark else "#f8fafc"
-    task_open_bg = "#1a2338" if is_dark else "#f1f5f9"
-    task_open_border = "#3b4c6b" if is_dark else "#cbd5e1"
-    task_done_bg = "rgba(16, 185, 129, 0.16)" if is_dark else "#ecfdf5"
-    task_done_border = "#10b981" if is_dark else "#6ee7b7"
+    card_open_bg = "#182235" if is_dark else "#f8fafc"
+    card_open_border = "#28354f" if is_dark else "#e2e8f0"
+    card_done_bg = "#14212b" if is_dark else "#f0fdf4"
+    card_done_border = "#1f473d" if is_dark else "#bbf7d0"
 
     if for_pdf:
         body_fs = "13pt"
         h1_fs = "16pt"
         h_other_fs = "14pt"
         code_fs = "11.5pt"
+        task_icon_fs = "14pt"
         indent_unit = "36pt"
         indent_2 = "72pt"
         indent_3 = "108pt"
@@ -421,6 +431,7 @@ def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
         h1_fs = "24px"
         h_other_fs = "19px"
         code_fs = "13px"
+        task_icon_fs = "16px"
         indent_unit = "48px"
         indent_2 = "96px"
         indent_3 = "144px"
@@ -504,7 +515,7 @@ def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
             background-color: {zebra_bg};
             padding: 7px 12px;
         }}
-        table.md-list, table.md-task-list {{
+        table.md-list {{
             border: none;
             border-collapse: collapse;
             margin: 6px 0 10px 0;
@@ -522,35 +533,51 @@ def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
             color: {p.text_primary};
             padding: 3px 0;
         }}
+        div.md-task-list {{
+            margin: 8px 0 12px 0;
+        }}
+        table.md-task-card {{
+            border-collapse: collapse;
+            border: 1px solid {card_open_border};
+            background-color: {card_open_bg};
+            margin: 4px 0;
+        }}
+        table.md-task-card-done {{
+            border: 1px solid {card_done_border};
+            background-color: {card_done_bg};
+        }}
         td.md-task-box-open {{
-            background-color: {task_open_bg};
-            border: 1px solid {task_open_border};
-            padding: 2px 4px;
+            border: none;
+            border-left: 3px solid {p.accent};
+            background-color: {card_open_bg};
+            padding: 7px 4px 7px 10px;
         }}
         td.md-task-box-done {{
-            background-color: {task_done_bg};
-            border: 1px solid {task_done_border};
-            padding: 2px 4px;
-        }}
-        td.md-task-gap {{
             border: none;
-            background-color: transparent;
-            padding: 0;
+            border-left: 3px solid {p.success};
+            background-color: {card_done_bg};
+            padding: 7px 4px 7px 10px;
         }}
-        td.md-task-body {{
+        td.md-task-body-open {{
             border: none;
-            background-color: transparent;
+            background-color: {card_open_bg};
             color: {p.text_primary};
-            padding: 3px 0;
+            padding: 7px 12px 7px 6px;
+        }}
+        td.md-task-body-done {{
+            border: none;
+            background-color: {card_done_bg};
+            color: {p.text_muted};
+            padding: 7px 12px 7px 6px;
         }}
         hr {{
             border: none;
             border-top: 1px solid {muted_border};
             margin: 18px 0;
         }}
-        .task-box-open {{ color: {p.accent}; font-weight: 700; font-size: {body_fs}; }}
-        .task-box-done {{ color: {p.success}; font-weight: 700; font-size: {body_fs}; }}
-        .task-done {{ color: {p.text_muted}; }}
+        .task-box-open {{ color: {p.accent}; font-weight: 700; font-size: {task_icon_fs}; }}
+        .task-box-done {{ color: {p.success}; font-weight: 700; font-size: {task_icon_fs}; }}
+        .task-done-text {{ text-decoration: line-through; color: {p.text_muted}; }}
     """
 
 
@@ -565,7 +592,7 @@ class MarkdownItRenderer:
         )
 
     def render_body_html(self, markdown_text: str) -> str:
-        """Render Markdown to sanitized HTML body fragment with spaced lists & styled tasks."""
+        """Render Markdown to sanitized HTML body fragment with spaced lists & Task Cards."""
         sentinel = f"SAPIND{secrets.token_hex(4)}_"
         prepared = _preprocess_word_indents(markdown_text, sentinel)
         raw_html = self._md.render(prepared)

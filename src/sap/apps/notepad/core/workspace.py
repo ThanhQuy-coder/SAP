@@ -31,8 +31,9 @@ def scan_workspace_tree(
     root: Path,
     *,
     max_entries: int = 3000,
+    include_all_files: bool = False,
 ) -> list[WorkspaceFileNode]:
-    """Scan ``root`` recursively for folders and `.txt`/`.md` files cleanly."""
+    """Scan ``root`` recursively for folders and workspace files cleanly."""
     if not root.is_dir():
         return []
     counter = [0]
@@ -50,7 +51,11 @@ def scan_workspace_tree(
             key=lambda p: p.name.casefold(),
         )
         files = sorted(
-            (e for e in entries if e.is_file() and is_supported_text_extension(e)),
+            (
+                e
+                for e in entries
+                if e.is_file() and (include_all_files or is_supported_text_extension(e))
+            ),
             key=lambda p: p.name.casefold(),
         )
 

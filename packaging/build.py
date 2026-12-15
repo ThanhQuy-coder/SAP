@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import ctypes
 import os
 import shutil
 import subprocess
@@ -13,6 +15,7 @@ from pathlib import Path
 MAX_BUNDLE_SIZE_MB = 60.0
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SPEC_PATH = ROOT_DIR / "packaging" / "pyinstaller.spec"
+ICON_PATH = ROOT_DIR / "src" / "sap" / "assets" / "icons" / "app_sap.ico"
 DIST_DIR = ROOT_DIR / "dist"
 BUILD_DIR = ROOT_DIR / "build"
 
@@ -34,8 +37,39 @@ def create_portable_zip(bundle_dir: Path, zip_path: Path) -> Path:
     return zip_path
 
 
+def _ensure_output_unlocked(exe_path: Path) -> None:
+    """Fail fast with a clear message if an older SAP.exe process locks dist/SAP/SAP.exe."""
+    if not exe_path.exists():
+        return
+    try:
+        with exe_path.open("r+b"):
+            pass
+    except OSError as exc:
+        raise RuntimeError(
+            f"Cannot overwrite '{exe_path}' because another running SAP.exe locks it. "
+            "Close SAP.exe and re-run `uv run python packaging/build.py`."
+        ) from exc
+
+
+def _notify_windows_icon_cache() -> None:
+    """Ask Windows Shell to refresh Explorer/shortcut icon caches after building SAP.exe."""
+    if sys.platform != "win32":
+        return
+    with contextlib.suppress(Exception):
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None:
+            windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+
+
 def run_build(*, check_smoke: bool = True) -> tuple[float, float]:
     """Run PyInstaller, verify < 60 MB target, create portable ZIP, and smoke-test SAP.exe."""
+    if not ICON_PATH.is_file():
+        raise FileNotFoundError(f"Required application icon missing: {ICON_PATH}")
+
+    bundle_dir = DIST_DIR / "SAP"
+    exe_path = bundle_dir / "SAP.exe"
+    _ensure_output_unlocked(exe_path)
+
     pyinstaller_exe = Path(sys.executable).parent / "pyinstaller.exe"
     if not pyinstaller_exe.is_file():
         pyinstaller_exe = Path(shutil.which("pyinstaller") or "pyinstaller")
@@ -52,10 +86,13 @@ def run_build(*, check_smoke: bool = True) -> tuple[float, float]:
     ]
     subprocess.run(cmd, cwd=str(ROOT_DIR), check=True)  # noqa: S603
 
-    bundle_dir = DIST_DIR / "SAP"
-    exe_path = bundle_dir / "SAP.exe"
     if not exe_path.is_file():
         raise FileNotFoundError(f"Expected built executable missing: {exe_path}")
+
+    bundled_icon = bundle_dir / "_internal" / "sap" / "assets" / "icons" / "app_sap.ico"
+    if not bundled_icon.is_file():
+        raise FileNotFoundError(f"Expected bundled app icon missing: {bundled_icon}")
+    _notify_windows_icon_cache()
 
     unpacked_mb = dir_size_bytes(bundle_dir) / (1024 * 1024)
     zip_path = create_portable_zip(bundle_dir, DIST_DIR / "SAP-win64-portable.zip")

@@ -23,8 +23,14 @@ from sap.apps.notepad.core import (
     FindMatch,
     apply_wrap_format,
     compute_smart_newline,
-    toggle_heading_prefix,
-    toggle_task_checkbox,
+    find_fenced_code_block,
+    parse_markdown_line,
+    renumber_ordered_lists,
+    toggle_bullet_lines,
+    toggle_heading_lines,
+    toggle_numbered_lines,
+    toggle_quote_lines,
+    toggle_task_lines,
 )
 from sap.apps.notepad.presentation.markdown_highlighter import MarkdownSyntaxHighlighter
 from sap.presentation.themes import get_palette
@@ -201,66 +207,214 @@ class PlainCodeEditor(QPlainTextEdit):
             suffix,
             placeholder=placeholder,
         )
-        # Apply minimal diff via edit block to keep Undo clean
-        cursor.beginEditBlock()
-        cursor.select(QTextCursor.SelectionType.Document)
-        cursor.insertText(updated)
-        cursor.endEditBlock()
+        if updated != full_text:
+            # Apply minimal local diff to preserve scroll position and undo clarity
+            p_len = 0
+            max_p = min(len(full_text), len(updated))
+            while p_len < max_p and full_text[p_len] == updated[p_len]:
+                p_len += 1
+            s_len = 0
+            max_s = min(len(full_text) - p_len, len(updated) - p_len)
+            while (
+                s_len < max_s
+                and full_text[len(full_text) - 1 - s_len] == updated[len(updated) - 1 - s_len]
+            ):
+                s_len += 1
+            cursor.beginEditBlock()
+            cursor.setPosition(p_len)
+            cursor.setPosition(len(full_text) - s_len, QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(updated[p_len : len(updated) - s_len])
+            cursor.endEditBlock()
         next_cursor = self.textCursor()
         next_cursor.setPosition(new_start)
         next_cursor.setPosition(new_end, QTextCursor.MoveMode.KeepAnchor)
         self.setTextCursor(next_cursor)
 
     def toggle_heading(self, level: int) -> None:
-        """Toggle Markdown ATX heading ``#``..``######`` on the active line."""
-        self._transform_current_line(lambda line: toggle_heading_prefix(line, level))
+        """Toggle Markdown ATX heading ``#``..``######`` on active line(s)."""
+        self._transform_selected_lines(lambda lines: toggle_heading_lines(lines, level))
 
     def toggle_task_at_cursor(self) -> None:
-        """Toggle `- [ ]` <-> `- [x]` on the active line."""
-        self._transform_current_line(toggle_task_checkbox)
+        """Toggle `- [ ]` <-> `- [x]` or convert line(s) to task checklist cleanly."""
+        self._transform_selected_lines(toggle_task_lines)
+
+    def exit_code_block_or_toggle_task(self) -> None:
+        """Exit fenced code block when inside one, or toggle task checklist otherwise."""
+        if self._markdown_mode:
+            lines = self.toPlainText().splitlines()
+            blk_num = self.textCursor().blockNumber()
+            inside, _open_idx, close_idx, _prefix = find_fenced_code_block(lines, blk_num)
+            if inside:
+                doc = self.document()
+                work = self.textCursor()
+                work.beginEditBlock()
+                if close_idx is not None:
+                    close_blk = doc.findBlockByNumber(close_idx)
+                    work.setPosition(close_blk.position() + len(close_blk.text()))
+                    work.insertText("\n")
+                else:
+                    last_blk = doc.lastBlock()
+                    work.setPosition(last_blk.position() + len(last_blk.text()))
+                    work.insertText("\n```\n")
+                work.endEditBlock()
+                self.setTextCursor(work)
+                return
+        self.toggle_task_at_cursor()
+
+    def toggle_quote(self) -> None:
+        """Toggle ``> `` quote layer across active line(s) preserving Tab indentation."""
+        self._transform_selected_lines(toggle_quote_lines)
+
+    def toggle_bullet_list(self) -> None:
+        """Toggle ``- `` bullet prefix across active line(s) without stacking markers."""
+        self._transform_selected_lines(toggle_bullet_lines)
+
+    def toggle_numbered_list(self) -> None:
+        """Toggle sequential ``1. 2. 3.`` list markers across active line(s)."""
+        self._transform_selected_lines(toggle_numbered_lines, renumber_after=True)
 
     def toggle_line_prefix(self, prefix: str) -> None:
-        """Toggle or apply a line prefix (e.g. `> `, `- `, `1. `) on the current line."""
+        """Toggle or apply a line prefix safely across selected line(s)."""
+        if prefix == "> ":
+            self.toggle_quote()
+            return
+        if prefix == "- ":
+            self.toggle_bullet_list()
+            return
+        if prefix == "1. ":
+            self.toggle_numbered_list()
+            return
 
-        def _apply(line: str) -> str:
-            if line.startswith(prefix):
-                return line[len(prefix) :]
-            return f"{prefix}{line}"
+        def _apply(lines: list[str]) -> list[str]:
+            return [ln[len(prefix) :] if ln.startswith(prefix) else f"{prefix}{ln}" for ln in lines]
 
-        self._transform_current_line(_apply)
+        self._transform_selected_lines(_apply)
 
     def insert_code_block(self) -> None:
-        """Insert a fenced Markdown code block wrapping the selection if present."""
+        """Insert or unwrap a clean multi-line fenced Markdown code block."""
         cursor = self.textCursor()
         selected = cursor.selectedText().replace("\u2029", "\n")
-        cursor.beginEditBlock()
+        doc = self.document()
+
         if selected:
-            cursor.insertText(f"```\n{selected}\n```")
+            sel_start = cursor.selectionStart()
+            sel_end = cursor.selectionEnd()
+            start_cur = QTextCursor(doc)
+            start_cur.setPosition(sel_start)
+            end_cur = QTextCursor(doc)
+            end_cur.setPosition(sel_end)
+            before_on_line = start_cur.block().text()[: start_cur.positionInBlock()]
+            after_on_line = end_cur.block().text()[end_cur.positionInBlock() :]
+            lead = "\n" if before_on_line.strip() else ""
+            trail = "\n" if after_on_line.strip() else ""
+            inner = selected.strip("\n")
+            snippet = f"{lead}```\n{inner}\n```{trail}"
+            cursor.beginEditBlock()
+            cursor.setPosition(sel_start)
+            cursor.setPosition(sel_end, QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(snippet)
+            cursor.endEditBlock()
+            self.setTextCursor(cursor)
+            return
+
+        lines = self.toPlainText().splitlines()
+        blk_num = cursor.blockNumber()
+        inside, open_idx, close_idx, _prefix = find_fenced_code_block(lines, blk_num)
+        if inside and open_idx is not None:
+            work = self.textCursor()
+            work.beginEditBlock()
+            if close_idx is not None and close_idx < doc.blockCount():
+                c_blk = doc.findBlockByNumber(close_idx)
+                c_cur = QTextCursor(c_blk)
+                if close_idx > 0:
+                    prev_blk = doc.findBlockByNumber(close_idx - 1)
+                    c_cur.setPosition(prev_blk.position() + len(prev_blk.text()))
+                    c_cur.setPosition(
+                        c_blk.position() + len(c_blk.text()), QTextCursor.MoveMode.KeepAnchor
+                    )
+                else:
+                    c_cur.setPosition(c_blk.position())
+                    c_cur.setPosition(
+                        c_blk.position() + len(c_blk.text()) + 1, QTextCursor.MoveMode.KeepAnchor
+                    )
+                c_cur.removeSelectedText()
+            o_blk = doc.findBlockByNumber(open_idx)
+            o_cur = QTextCursor(o_blk)
+            if o_blk.next().isValid():
+                o_cur.setPosition(o_blk.position())
+                o_cur.setPosition(o_blk.next().position(), QTextCursor.MoveMode.KeepAnchor)
+            else:
+                o_cur.select(QTextCursor.SelectionType.BlockUnderCursor)
+            o_cur.removeSelectedText()
+            work.endEditBlock()
+            return
+
+        block = cursor.block()
+        line_text = block.text()
+        parsed = parse_markdown_line(line_text)
+        prefix = f"{parsed.indent}{parsed.quote_prefix}"
+        cursor.beginEditBlock()
+        if line_text.strip():
+            cursor.setPosition(block.position() + len(line_text))
+            block_txt = f"\n{prefix}```\n{prefix}\n{prefix}\n{prefix}```"
+            cursor.insertText(block_txt)
+            cursor.setPosition(
+                block.position() + len(line_text) + 1 + len(prefix) + 4 + len(prefix)
+            )
         else:
-            start_pos = cursor.position()
-            cursor.insertText("```\n\n```")
-            cursor.setPosition(start_pos + 4)
+            cursor.setPosition(block.position())
+            cursor.setPosition(block.position() + len(line_text), QTextCursor.MoveMode.KeepAnchor)
+            block_txt = f"{prefix}```\n{prefix}\n{prefix}\n{prefix}```"
+            cursor.insertText(block_txt)
+            cursor.setPosition(block.position() + len(prefix) + 4 + len(prefix))
         cursor.endEditBlock()
         self.setTextCursor(cursor)
 
     def insert_link(self) -> None:
-        """Insert a Markdown `[title](https://)` link template wrapping selection."""
+        """Insert a Markdown `[title](https://)` link template wrapping selection cleanly."""
         cursor = self.textCursor()
         selected = cursor.selectedText().replace("\u2029", "\n")
-        label = selected or "link"
-        snippet = f"[{label}](https://)"
         pos = cursor.selectionStart()
-        cursor.insertText(snippet)
-        # Select `https://` or place cursor at URL end
-        url_start = pos + len(label) + 3
-        cursor.setPosition(url_start)
-        cursor.setPosition(url_start + len("https://"), QTextCursor.MoveMode.KeepAnchor)
+        cursor.beginEditBlock()
+        if selected and selected.strip().startswith(("http://", "https://", "mailto:")):
+            url_val = selected.strip()
+            snippet = f"[link]({url_val})"
+            cursor.insertText(snippet)
+            cursor.setPosition(pos + 1)
+            cursor.setPosition(pos + 5, QTextCursor.MoveMode.KeepAnchor)
+        else:
+            label = selected or "link"
+            snippet = f"[{label}](https://)"
+            cursor.insertText(snippet)
+            url_start = pos + len(label) + 3
+            cursor.setPosition(url_start)
+            cursor.setPosition(url_start + len("https://"), QTextCursor.MoveMode.KeepAnchor)
+        cursor.endEditBlock()
         self.setTextCursor(cursor)
 
     def insert_table(self) -> None:
-        """Insert a clean 2-column GFM Markdown table template."""
-        snippet = "\n| Column 1 | Column 2 |\n| :--- | :--- |\n| Value 1 | Value 2 |\n"
-        self.textCursor().insertText(snippet)
+        """Insert a clean 2-column GFM Markdown table on proper blank-line boundaries."""
+        cursor = self.textCursor()
+        block = cursor.block()
+        line_text = block.text()
+        parsed = parse_markdown_line(line_text)
+        prefix = f"{parsed.indent}{parsed.quote_prefix}"
+        rows = (
+            f"{prefix}| Column 1 | Column 2 |\n"
+            f"{prefix}| :--- | :--- |\n"
+            f"{prefix}| Value 1 | Value 2 |\n"
+        )
+        lead = "\n" if line_text.strip() else ""
+        if lead and block.previous().isValid() and block.previous().text().strip():
+            lead = "\n\n"
+        elif not lead and block.previous().isValid() and block.previous().text().strip():
+            lead = "\n"
+        cursor.beginEditBlock()
+        if line_text.strip():
+            cursor.setPosition(block.position() + len(line_text))
+        cursor.insertText(f"{lead}{rows}")
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
 
     def move_lines(self, delta: int) -> None:
         """Move current line up (delta=-1) or down (delta=+1)."""
@@ -441,23 +595,41 @@ class PlainCodeEditor(QPlainTextEdit):
         cursor = self.textCursor()
         if cursor.hasSelection():
             return False
+        lines = self.toPlainText().splitlines()
+        blk_num = cursor.blockNumber()
+        inside_code, _open_idx, _close_idx, _prefix = find_fenced_code_block(lines, blk_num)
         block = cursor.block()
-        prefix_slice = block.text()[: cursor.positionInBlock()]
-        handled, insert_txt, clear_line = compute_smart_newline(prefix_slice)
+        line_text = block.text()
+        pos_in_blk = cursor.positionInBlock()
+        parsed_before = parse_markdown_line(line_text)
+        prefix_slice = line_text[:pos_in_blk]
+
+        handled, insert_txt, clear_line = compute_smart_newline(
+            prefix_slice,
+            inside_code_block=inside_code,
+        )
         if not handled:
             return False
+
         cursor.beginEditBlock()
         if clear_line:
             cursor.setPosition(block.position())
             cursor.setPosition(
-                block.position() + len(block.text()),
+                block.position() + len(line_text),
                 QTextCursor.MoveMode.KeepAnchor,
             )
             cursor.insertText("")
-        else:
-            cursor.insertText(insert_txt)
+            cursor.endEditBlock()
+            self.setTextCursor(cursor)
+            if parsed_before.list_kind == "ordered":
+                self._apply_ordered_list_renumbering()
+            return True
+
+        cursor.insertText(insert_txt)
         cursor.endEditBlock()
         self.setTextCursor(cursor)
+        if not inside_code and parsed_before.list_kind == "ordered":
+            self._apply_ordered_list_renumbering()
         return True
 
     def _try_auto_pair(self, ch: str) -> bool:
@@ -500,26 +672,91 @@ class PlainCodeEditor(QPlainTextEdit):
         self.setTextCursor(cursor)
         return True
 
-    def _transform_current_line(self, transform: Callable[[str], str]) -> None:
+    def _transform_selected_lines(
+        self,
+        transform: Callable[[list[str]], list[str]],
+        *,
+        renumber_after: bool = False,
+    ) -> None:
         cursor = self.textCursor()
-        block = cursor.block()
-        old_text = block.text()
-        new_text = transform(old_text)
-        cursor.beginEditBlock()
-        cursor.setPosition(block.position())
-        cursor.setPosition(block.position() + len(old_text), QTextCursor.MoveMode.KeepAnchor)
-        cursor.insertText(new_text)
-        cursor.endEditBlock()
-        self.setTextCursor(cursor)
+        doc = self.document()
+        start = min(cursor.selectionStart(), cursor.selectionEnd())
+        end = max(cursor.selectionStart(), cursor.selectionEnd())
+        work = self.textCursor()
+        work.setPosition(start)
+        start_blk = work.blockNumber()
+        work.setPosition(end)
+        if end > start and work.positionInBlock() == 0:
+            end_blk = max(start_blk, work.blockNumber() - 1)
+        else:
+            end_blk = work.blockNumber()
+
+        raw_lines = [doc.findBlockByNumber(i).text() for i in range(start_blk, end_blk + 1)]
+        updated_lines = transform(raw_lines)
+
+        first_blk = doc.findBlockByNumber(start_blk)
+        last_blk = doc.findBlockByNumber(end_blk)
+        work.beginEditBlock()
+        work.setPosition(first_blk.position())
+        work.setPosition(
+            last_blk.position() + len(last_blk.text()),
+            QTextCursor.MoveMode.KeepAnchor,
+        )
+        work.insertText("\n".join(updated_lines))
+        work.endEditBlock()
+        self.setTextCursor(work)
+        if renumber_after:
+            self._apply_ordered_list_renumbering()
+
+    def _apply_ordered_list_renumbering(self, *, reset_at_line: int | None = None) -> None:
+        """Renumber ordered lists cleanly while preserving the current cursor block/column."""
+        doc = self.document()
+        lines = [doc.findBlockByNumber(i).text() for i in range(doc.blockCount())]
+        updated = renumber_ordered_lists(lines, reset_at_line=reset_at_line)
+        if updated == lines:
+            return
+
+        cur = self.textCursor()
+        cur_blk_num = cur.blockNumber()
+        cur_col = cur.positionInBlock()
+        old_line = lines[cur_blk_num] if 0 <= cur_blk_num < len(lines) else ""
+        new_line = updated[cur_blk_num] if 0 <= cur_blk_num < len(updated) else old_line
+        col_delta = len(new_line) - len(old_line)
+
+        work = self.textCursor()
+        work.beginEditBlock()
+        for idx, (old_txt, new_txt) in enumerate(zip(lines, updated, strict=True)):
+            if old_txt == new_txt:
+                continue
+            blk = doc.findBlockByNumber(idx)
+            line_cur = QTextCursor(blk)
+            line_cur.setPosition(blk.position())
+            line_cur.setPosition(
+                blk.position() + len(old_txt),
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            line_cur.insertText(new_txt)
+        work.endEditBlock()
+
+        dest_blk = doc.findBlockByNumber(cur_blk_num)
+        if dest_blk.isValid():
+            moved = self.textCursor()
+            next_col = max(0, min(len(dest_blk.text()), cur_col + col_delta))
+            moved.setPosition(dest_blk.position() + next_col)
+            self.setTextCursor(moved)
 
     def _handle_tab_indent(self, *, unindent: bool) -> None:
         cursor = self.textCursor()
+        ordered_touched = False
+        reset_line: int | None = None
+
         if not cursor.hasSelection() and not unindent:
             block = cursor.block()
             line_text = block.text()
             pos_in_block = cursor.positionInBlock()
             leading_len = len(line_text) - len(line_text.lstrip(" \t"))
             is_list_line = self._markdown_mode and bool(_LIST_OR_QUOTE_LINE_RE.match(line_text))
+            parsed = parse_markdown_line(line_text)
             if pos_in_block <= leading_len or is_list_line:
                 work = self.textCursor()
                 work.beginEditBlock()
@@ -529,6 +766,8 @@ class PlainCodeEditor(QPlainTextEdit):
                 moved = self.textCursor()
                 moved.setPosition(block.position() + pos_in_block + 1)
                 self.setTextCursor(moved)
+                if self._markdown_mode and parsed.list_kind == "ordered":
+                    self._apply_ordered_list_renumbering(reset_at_line=block.blockNumber())
                 return
             cursor.insertText("\t")
             return
@@ -551,6 +790,11 @@ class PlainCodeEditor(QPlainTextEdit):
             block = doc.findBlockByNumber(blk_num)
             if not block.isValid():
                 continue
+            parsed = parse_markdown_line(block.text())
+            if parsed.list_kind == "ordered":
+                ordered_touched = True
+                if reset_line is None and not unindent:
+                    reset_line = blk_num
             line_cursor = QTextCursor(block)
             if unindent:
                 text = block.text()
@@ -573,6 +817,8 @@ class PlainCodeEditor(QPlainTextEdit):
             else:
                 line_cursor.insertText("\t")
         work.endEditBlock()
+        if self._markdown_mode and ordered_touched:
+            self._apply_ordered_list_renumbering(reset_at_line=reset_line)
 
     def _update_line_number_area_width(self) -> None:
         self.setViewportMargins(self.line_number_area_width(), 0, 0, 0)

@@ -10,7 +10,12 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from sap.application import AppSettings, SettingsService, default_notepad_dir
-from sap.apps.notepad.application import DocumentService, SearchService, SessionService
+from sap.apps.notepad.application import (
+    DocumentService,
+    SearchService,
+    SessionService,
+    WorkspaceService,
+)
 from sap.apps.notepad.infrastructure import JsonSessionStoreAdapter, LocalFileStorageAdapter
 from sap.apps.notepad.presentation.notepad_view import NotepadWorkspaceView
 from sap.platform.app_module import CommandAction, ModuleBadge
@@ -30,7 +35,9 @@ class NotepadModule(QWidget):
         settings: AppSettings,
         session_dir: Path | None = None,
         autosave_dir: Path | None = None,
+        workspace_service: WorkspaceService | None = None,
         open_explorer_cb: Callable[[Path, bool], bool] | None = None,
+        open_external_cb: Callable[[Path], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -58,7 +65,9 @@ class NotepadModule(QWidget):
             document_service=self.document_service,
             session_service=self.session_service,
             search_service=self.search_service,
+            workspace_service=workspace_service,
             open_explorer_cb=open_explorer_cb,
+            open_external_cb=open_external_cb,
             parent=self,
         )
         layout.addWidget(self.workspace_view)

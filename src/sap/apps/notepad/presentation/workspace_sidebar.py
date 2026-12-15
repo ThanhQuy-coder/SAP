@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -45,8 +45,10 @@ from sap.apps.notepad.core import (
     NotepadDocument,
     WorkspaceFileNode,
     WorkspaceSearchMatch,
+    is_supported_text_extension,
     validate_workspace_query,
 )
+from sap.presentation.components import open_with_default_app
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, themed_icon
 from sap.presentation.workers import WorkerRunnable, run_in_background
@@ -177,6 +179,9 @@ class WorkspaceSidebar(QWidget):
     folder_opened = Signal(object)  # Path
     locate_current_requested = Signal()
     open_folder_explorer_requested = Signal(object)  # Path | None
+    external_file_open_requested = Signal(object)  # Path
+    item_renamed = Signal(object, object)  # old Path, new Path
+    item_deleted = Signal(object)  # Path
 
     def __init__(
         self,
@@ -184,6 +189,7 @@ class WorkspaceSidebar(QWidget):
         workspace_service: WorkspaceService,
         *,
         theme_name: str = "dark",
+        open_external_cb: Callable[[Path], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -191,6 +197,8 @@ class WorkspaceSidebar(QWidget):
         self._translator = translator
         self._ws_svc = workspace_service
         self._theme_name = theme_name
+        self._open_external_cb: Callable[[Path], bool] = open_external_cb or open_with_default_app
+        self._tree_renaming = False
         self._root_folder: Path | None = None
         self._search_cancel: threading.Event | None = None
         self._search_gen = 0
@@ -258,6 +266,9 @@ class WorkspaceSidebar(QWidget):
 
         top_row = QHBoxLayout()
         top_row.setSpacing(4)
+        self.up_folder_btn = QPushButton(self.files_tab)
+        self.up_folder_btn.setObjectName("NpGhostBtn")
+        self.up_folder_btn.setIconSize(QSize(14, 14))
         self.open_folder_btn = QPushButton(self.files_tab)
         self.open_folder_btn.setObjectName("NpGhostBtn")
         self.open_folder_btn.setIconSize(QSize(14, 14))
@@ -270,6 +281,7 @@ class WorkspaceSidebar(QWidget):
         self.refresh_tree_btn = QPushButton(self.files_tab)
         self.refresh_tree_btn.setObjectName("NpGhostBtn")
         self.refresh_tree_btn.setIconSize(QSize(14, 14))
+        top_row.addWidget(self.up_folder_btn)
         top_row.addWidget(self.open_folder_btn, stretch=1)
         top_row.addWidget(self.locate_current_btn)
         top_row.addWidget(self.open_explorer_dir_btn)
@@ -292,7 +304,8 @@ class WorkspaceSidebar(QWidget):
         self.new_file_btn = QPushButton(self.files_tab)
         self.new_folder_btn = QPushButton(self.files_tab)
         self.rename_btn = QPushButton(self.files_tab)
-        for btn in (self.new_file_btn, self.new_folder_btn, self.rename_btn):
+        self.delete_btn = QPushButton(self.files_tab)
+        for btn in (self.new_file_btn, self.new_folder_btn, self.rename_btn, self.delete_btn):
             btn.setObjectName("FilterChipBtn")
             ops_row.addWidget(btn)
         f_layout.addLayout(ops_row)
@@ -311,6 +324,8 @@ class WorkspaceSidebar(QWidget):
         self.file_tree.setObjectName("NpFileTree")
         self.file_tree.setHeaderHidden(True)
         self.file_tree.setIconSize(QSize(15, 15))
+        self.file_tree.setExpandsOnDoubleClick(False)
+        self.file_tree.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
         f_layout.addWidget(self.file_tree, stretch=1)
         self.tabs.addTab(self.files_tab, "")
 
@@ -371,6 +386,7 @@ class WorkspaceSidebar(QWidget):
         self.notes_list.itemActivated.connect(self._on_note_item_activated)
 
         self.tree_filter_edit.textChanged.connect(self._apply_tree_filter)
+        self.up_folder_btn.clicked.connect(self.navigate_up_folder)
         self.open_folder_btn.clicked.connect(self.prompt_open_folder)
         self.locate_current_btn.clicked.connect(self.locate_current_requested.emit)
         self.open_explorer_dir_btn.clicked.connect(
@@ -381,9 +397,21 @@ class WorkspaceSidebar(QWidget):
         self.refresh_tree_btn.clicked.connect(self.refresh_tree)
         self.new_file_btn.clicked.connect(self._on_new_file)
         self.new_folder_btn.clicked.connect(self._on_new_folder)
-        self.rename_btn.clicked.connect(self._on_rename)
+        self.rename_btn.clicked.connect(self.rename_selected_inline)
+        self.delete_btn.clicked.connect(self.delete_selected)
         self.file_tree.itemActivated.connect(self._on_tree_item_activated)
         self.file_tree.itemClicked.connect(self._on_tree_item_clicked)
+        self.file_tree.itemChanged.connect(self._on_tree_item_changed)
+
+        self._sc_f2 = QShortcut(QKeySequence(Qt.Key.Key_F2), self.file_tree)
+        self._sc_f2.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._sc_f2.activated.connect(self.rename_selected_inline)
+        self._sc_delete = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.file_tree)
+        self._sc_delete.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._sc_delete.activated.connect(self.delete_selected)
+        self._sc_up_folder = QShortcut(QKeySequence("Alt+Up"), self.files_tab)
+        self._sc_up_folder.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._sc_up_folder.activated.connect(self.navigate_up_folder)
 
         self.outline_list.itemActivated.connect(self._on_outline_clicked)
         self.outline_list.itemClicked.connect(self._on_outline_clicked)
@@ -396,11 +424,34 @@ class WorkspaceSidebar(QWidget):
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
         self._apply_icons()
+        self._sync_up_folder_state()
 
     @property
     def root_folder(self) -> Path | None:
         """Return currently opened workspace folder path, if any."""
         return self._root_folder
+
+    def _sync_up_folder_state(self) -> None:
+        can_up = (
+            self._root_folder is not None
+            and self._root_folder.parent != self._root_folder
+            and self._root_folder.parent.is_dir()
+        )
+        self.up_folder_btn.setEnabled(can_up)
+
+    def navigate_up_folder(self) -> bool:
+        """Navigate the Sidebar File Explorer one directory level upward cleanly."""
+        if self._root_folder is None:
+            return False
+        parent_dir = self._root_folder.parent
+        if parent_dir == self._root_folder or not parent_dir.is_dir():
+            self._sync_up_folder_state()
+            return False
+        previous_dir = self._root_folder
+        self.set_root_folder(parent_dir)
+        self.tabs.setCurrentWidget(self.files_tab)
+        self.select_path_in_tree(previous_dir)
+        return True
 
     def set_theme(self, theme_name: str) -> None:
         """Refresh sidebar icons and note cards on Dark/Light toggle."""
@@ -441,6 +492,7 @@ class WorkspaceSidebar(QWidget):
         self.folder_lbl.setText(full_path)
         self.folder_lbl.setToolTip(full_path)
         self.folder_path_edit.setText(full_path)
+        self._sync_up_folder_state()
         self.refresh_tree()
         self.folder_opened.emit(self._root_folder)
 
@@ -496,12 +548,17 @@ class WorkspaceSidebar(QWidget):
 
     def refresh_tree(self) -> None:
         """Rescan the active workspace folder and rebuild QTreeWidget items."""
-        self.file_tree.clear()
-        if self._root_folder is None or not self._root_folder.is_dir():
-            return
-        nodes = self._ws_svc.load_tree(self._root_folder)
-        self._populate_tree(self.file_tree.invisibleRootItem(), nodes)
-        self._apply_tree_filter(self.tree_filter_edit.text())
+        self.file_tree.blockSignals(True)
+        try:
+            self.file_tree.clear()
+            self._sync_up_folder_state()
+            if self._root_folder is None or not self._root_folder.is_dir():
+                return
+            nodes = self._ws_svc.load_tree(self._root_folder)
+            self._populate_tree(self.file_tree.invisibleRootItem(), nodes)
+            self._apply_tree_filter(self.tree_filter_edit.text())
+        finally:
+            self.file_tree.blockSignals(False)
 
     def update_outline(self, headings: list[tuple[int, int, str]]) -> None:
         """Populate Outline list from ``(line_1based, level, title)`` tuples."""
@@ -578,6 +635,7 @@ class WorkspaceSidebar(QWidget):
         self.tree_filter_edit.setPlaceholderText(t("notepad.tree_filter_placeholder"))
         self.folder_path_edit.setPlaceholderText(t("notepad.folder_path_placeholder"))
         self.go_folder_btn.setText(t("notepad.folder_go_btn"))
+        self.up_folder_btn.setToolTip(t("notepad.up_folder_tooltip"))
         self.open_folder_btn.setText(t("notepad.open_folder_btn"))
         self.locate_current_btn.setToolTip(t("notepad.locate_current_tooltip"))
         self.open_explorer_dir_btn.setToolTip(t("notepad.open_explorer_tooltip"))
@@ -585,6 +643,9 @@ class WorkspaceSidebar(QWidget):
         self.new_file_btn.setText(t("notepad.new_file_btn"))
         self.new_folder_btn.setText(t("notepad.new_folder_btn"))
         self.rename_btn.setText(t("notepad.rename_btn"))
+        self.rename_btn.setToolTip(t("notepad.rename_f2_tooltip"))
+        self.delete_btn.setText(t("notepad.delete_btn"))
+        self.delete_btn.setToolTip(t("notepad.delete_tooltip"))
         if self._root_folder is None:
             self.folder_lbl.setText(t("notepad.no_folder"))
         else:
@@ -596,10 +657,13 @@ class WorkspaceSidebar(QWidget):
 
     def _apply_icons(self) -> None:
         theme = self._theme_name
+        self.up_folder_btn.setIcon(themed_icon("chevron_up", theme, size=14))
         self.open_folder_btn.setIcon(themed_icon("folder_open", theme, size=14))
         self.locate_current_btn.setIcon(themed_icon("locate", theme, size=14))
         self.open_explorer_dir_btn.setIcon(themed_icon("external_link", theme, size=14))
         self.refresh_tree_btn.setIcon(themed_icon("refresh", theme, size=14))
+        self.rename_btn.setIcon(themed_icon("edit", theme, size=12))
+        self.delete_btn.setIcon(themed_icon("trash", theme, size=12))
 
     def _rebuild_notes_list(self) -> None:
         t = self._translator.t
@@ -694,7 +758,19 @@ class WorkspaceSidebar(QWidget):
             item = QTreeWidgetItem(parent_item, [node.name])
             item.setData(0, Qt.ItemDataRole.UserRole, str(node.path))
             item.setData(0, Qt.ItemDataRole.UserRole + 1, node.is_dir)
-            icon_key = "folder" if node.is_dir else "file_text"
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+            if node.is_dir:
+                icon_key = "folder"
+                item.setToolTip(0, str(node.path))
+            elif is_supported_text_extension(node.path):
+                icon_key = "file_text"
+                item.setToolTip(0, str(node.path))
+            else:
+                icon_key = "external_link"
+                item.setToolTip(
+                    0,
+                    f"{node.path}\n{self._translator.t('notepad.open_external_tooltip')}",
+                )
             item.setIcon(0, themed_icon(icon_key, theme, size=14))
             if node.children:
                 self._populate_tree(item, list(node.children))
@@ -751,6 +827,42 @@ class WorkspaceSidebar(QWidget):
             return
         self.refresh_tree()
 
+    def _restore_tree_item_name(self, item: QTreeWidgetItem, original_name: str) -> None:
+        self._tree_renaming = True
+        try:
+            item.setText(0, original_name)
+        finally:
+            self._tree_renaming = False
+
+    def rename_selected_inline(self) -> None:
+        """Start inline F2 rename on the active tree item cleanly (Windows Explorer style)."""
+        item = self.file_tree.currentItem()
+        if item is None:
+            return
+        self.file_tree.setFocus()
+        self.file_tree.editItem(item, 0)
+
+    def _on_tree_item_changed(self, item: QTreeWidgetItem, col: int) -> None:
+        if col != 0 or self._tree_renaming:
+            return
+        raw = item.data(0, Qt.ItemDataRole.UserRole)
+        if not raw:
+            return
+        old_path = Path(str(raw))
+        new_name = item.text(0).strip()
+        if not new_name or new_name == old_path.name:
+            self._restore_tree_item_name(item, old_path.name)
+            return
+        try:
+            new_path = self._ws_svc.rename_item(old_path, new_name)
+        except DocumentStorageError as exc:
+            self._restore_tree_item_name(item, old_path.name)
+            QMessageBox.warning(self, self._translator.t("errors.title"), str(exc))
+            return
+        self.item_renamed.emit(old_path, new_path)
+        self.refresh_tree()
+        self.select_path_in_tree(new_path)
+
     def _on_rename(self) -> None:
         item = self.file_tree.currentItem()
         if item is None:
@@ -765,21 +877,71 @@ class WorkspaceSidebar(QWidget):
         if not ok or not new_name.strip() or new_name.strip() == target.name:
             return
         try:
-            self._ws_svc.rename_item(target, new_name)
+            new_path = self._ws_svc.rename_item(target, new_name)
         except DocumentStorageError as exc:
             QMessageBox.warning(self, self._translator.t("errors.title"), str(exc))
             return
+        self.item_renamed.emit(target, new_path)
         self.refresh_tree()
+        self.select_path_in_tree(new_path)
+
+    def delete_selected(self) -> bool:
+        """Confirm and send the selected file or subfolder to the Windows Recycle Bin."""
+        item = self.file_tree.currentItem()
+        if item is None:
+            return False
+        raw = item.data(0, Qt.ItemDataRole.UserRole)
+        if not raw:
+            return False
+        target = Path(str(raw))
+        t = self._translator.t
+        answer = QMessageBox.question(
+            self,
+            t("notepad.delete_btn"),
+            t("notepad.delete_confirm", name=target.name),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        try:
+            self._ws_svc.delete_item(target, root_folder=self._root_folder)
+        except DocumentStorageError as exc:
+            QMessageBox.warning(self, t("errors.title"), str(exc))
+            return False
+        self.item_deleted.emit(target)
+        self.refresh_tree()
+        return True
+
+    def _open_external_with_feedback(self, path: Path) -> bool:
+        if self._open_external_cb(path):
+            self.external_file_open_requested.emit(path)
+            return True
+        QMessageBox.warning(
+            self,
+            self._translator.t("errors.title"),
+            self._translator.t("notepad.open_external_error", name=path.name),
+        )
+        return False
 
     def _on_tree_item_clicked(self, item: QTreeWidgetItem, _col: int) -> None:
         is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
-        if not is_dir:
-            self.file_open_requested.emit(Path(str(item.data(0, Qt.ItemDataRole.UserRole))))
+        if is_dir:
+            return
+        path = Path(str(item.data(0, Qt.ItemDataRole.UserRole)))
+        if is_supported_text_extension(path):
+            self.file_open_requested.emit(path)
 
     def _on_tree_item_activated(self, item: QTreeWidgetItem, _col: int) -> None:
+        path = Path(str(item.data(0, Qt.ItemDataRole.UserRole)))
         is_dir = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
-        if not is_dir:
-            self.file_open_requested.emit(Path(str(item.data(0, Qt.ItemDataRole.UserRole))))
+        if is_dir:
+            self.set_root_folder(path)
+            return
+        if is_supported_text_extension(path):
+            self.file_open_requested.emit(path)
+            return
+        self._open_external_with_feedback(path)
 
     def _on_outline_clicked(self, item: QListWidgetItem) -> None:
         line_no = int(item.data(Qt.ItemDataRole.UserRole) or 1)

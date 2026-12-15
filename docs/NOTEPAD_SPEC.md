@@ -142,9 +142,11 @@
     * `[Link text](url)` và `![Alt](img)`, `- [ ]` / `- [x]` Task list checkbox.
 * **Gutter & Hỗ trợ gõ nhanh:**
   * Cột số dòng (Line Numbers) co giãn theo số chữ số, tô sáng dòng con trỏ đang đứng.
-  * **Smart List Continuation (`Enter`):** Tự động nối tiền tố `- `, `* `, `+ `, `> `, `- [ ] `, hoặc `1. ` → `2. ` ở dòng mới; nếu dòng hiện tại chỉ có tiền tố rỗng và nhấn `Enter`, tự động xóa tiền tố để thoát danh sách.
+  * **Smart List Continuation & Auto-Renumbering (`Enter`, `Tab`/`Shift+Tab`):** Tự động nối tiền tố `- `, `* `, `+ `, `> `, `- [ ] `, hoặc `1. ` → `2. ` ở dòng mới; khi nhấn `Enter` giữa danh sách đánh số, thoát dòng trống giữa danh sách hoặc thụt/giảm lề (`Tab`/`Shift+Tab`), tự động đánh lại số thứ tự cùng cấp một cách nhất quán (bỏ qua bên trong khối mã fenced).
+  * **Code Block đa dòng thông minh:** Nhấn nút **Code Block** tạo khối ```` ```\n\n\n``` ```` đa dòng sạch sẽ (hoặc bọc vùng chọn đa dòng / tháo fence khi con trỏ đã ở trong block); nhấn `Enter` bên trong Code Block giữ nguyên thụt lề code và không kích hoạt tiền tố Markdown (`- `, `> `, `1.`); nhấn `Ctrl+Enter` bên trong Code Block để thoát xuống dưới block.
   * **Auto-Pairing & Selection Wrap:** Tự động đóng cặp `**`, `*`, `` ` ``, `[ ]`, `( )`, `" "` khi gõ; nếu đang bôi đen đoạn text rồi bấm cặp ký tự hoặc nhấn phím tắt (`Ctrl+B`, `Ctrl+I`, `` Ctrl+` ``), tự động bọc đoạn text thay vì xóa mất.
-  * **Task List Toggle (`Ctrl+Enter`):** Đảo nhanh `- [ ]` ↔ `- [x]` ngay tại dòng con trỏ.
+  * **Phối hợp lớp Markdown không chồng chéo:** Tầng phân tích thuần Python phân tách độc lập `indent + quote + heading/list/task` để phối hợp `List`, `Quote`, `Task`, `Tab`, `Shift+Tab`, `Link`, `Table` không bị chồng tiền tố; highlighter bảo vệ `` `inline code` `` và URL link khỏi xung đột in nghiêng/gạch chéo.
+  * **Task List Toggle (`Ctrl+Enter`):** Đảo nhanh `- [ ]` ↔ `- [x]` ngay tại dòng con trỏ (ngoài Code Block).
   * **Thao tác dòng năng suất:** Di chuyển dòng/khối lên xuống (`Alt+Up` / `Alt+Down`), nhân bản dòng (`Ctrl+Shift+D`), thụt/giảm lề cả khối (`Tab` / `Shift+Tab` khi bôi đen nhiều dòng), thu phóng cỡ chữ (`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+Wheel`).
 * **Format Toolbar gọn nhẹ:**
   * Sử dụng `FlowLayout` giống thanh công cụ hiện tại của SAP để tự xuống dòng gọn trên màn hình nhỏ: `H1/H2/H3`, `Bold`, `Italic`, `Strike`, `Code`, `Code Block`, `Quote`, `Bullet`, `Numbered`, `Task`, `Link`, `Table`, kèm bộ chuyển chế độ `Edit | Split | Preview`.
@@ -161,7 +163,8 @@
     * Bảng GFM (`<table>`) có viền và nền xen kẽ dễ đọc.
     * Code block & inline code dùng font monospace + nền `bg_elevated`.
     * Blockquote có thanh nhấn trái `accent` + nền dịu.
-    * Task list (`[ ]` / `[x]`) hiển thị ký hiệu rõ ràng (`☐` / `☑` hoặc styled checkbox).
+    * Danh sách dấu chấm / đánh số đặt khoảng cách giữa ký hiệu và chữ ~`1,27 cm` (`48px`), thụt lề đoạn văn `\t` kiểu Word được giữ nguyên trong preview.
+    * Task list (`[ ]` / `[x]`) hiển thị dạng **Task Card** hiện đại (loại bỏ dấu chấm đầu dòng, viền trái nhấn màu trạng thái, ô checkbox căn giữa và gạch ngang chữ khi hoàn thành).
 * **Hiệu năng & Đồng bộ cuộn:**
   * Debounce cập nhật preview `150 ms` sau lần gõ cuối; đối với tệp lớn hơn `large_file_preview_limit_bytes` (mặc định `1 MB`), chạy render trên `QThreadPool` hoặc hiển thị nút "Render Preview theo yêu cầu" để không bao giờ block GUI thread.
   * Đồng bộ vị trí cuộn theo tỷ lệ phần trăm giữa khung Editor và khung Preview (có nút bật/tắt Sync Scroll).
@@ -177,9 +180,10 @@
 
 ## 5. Đặc Tả Mở Rộng Năng Suất Công Việc — Pha 2 (Work Workspace)
 
-1. **Folder Tree Sidebar (Có thể ẩn/hiện qua `Ctrl+B` phụ hoặc `Ctrl+Shift+E`):**
-   * Mở một thư mục tài liệu/dự án (`Open Folder...`), hiển thị cây thư mục lọc các tệp `.txt`, `.md` (loại trừ `.git`, `.venv`, `node_modules`, `__pycache__`).
-   * Cho phép tạo tệp mới (`.md`/`.txt`), tạo thư mục con, đổi tên, xóa vào thùng rác hoặc mở trực tiếp vào tab.
+1. **File Explorer & Folder Tree Sidebar (Có thể ẩn/hiện qua `Ctrl+B` phụ hoặc `Ctrl+Shift+E`):**
+   * Mở một thư mục tài liệu (`Open Folder...`), dán nhanh đường dẫn thư mục, định vị thư mục của ghi chú đang mở, hoặc quay lên 1 cấp thư mục (`Up`, `Alt+Up`); nhấn đúp vào thư mục để đi sâu vào thư mục đó như Windows Explorer.
+   * Hiển thị toàn bộ tệp (loại trừ `.git`, `.venv`, `node_modules`, `__pycache__`): nhấp để mở tệp `.txt`/`.md` trong tab Notepad, hoặc **nhấn đúp / Enter vào tệp khác định dạng** (ảnh, PDF, Office...) để mở bằng ứng dụng mặc định trên Windows.
+   * Cho phép tạo tệp mới (`.md`/`.txt`), tạo thư mục con, **đổi tên nhanh bằng phím `F2`** (tự động đồng bộ đường dẫn/tiêu đề tab đang mở), hoặc **xóa (`Delete`) vào Thùng rác Windows** có hộp thoại xác nhận.
 2. **Document Outline (Mục lục `H1–H6`):**
    * Trích xuất danh sách heading từ Markdown (bỏ qua `#` nằm bên trong fenced code blocks ```` ``` ````!).
    * Nhấp vào một heading để cuộn tức thì tới dòng tương ứng trên cả Editor và Preview.
@@ -190,7 +194,7 @@
    * Theo dõi thay đổi từ tiến trình ngoài (`git pull`, trình biên tập khác) cho các tab đã gắn đường dẫn đĩa; khi nội dung đĩa đổi khác hash lần đọc/lưu cuối, hiển thị thanh thông báo không chặn (non-blocking info bar) cho phép **Reload from Disk** hoặc **Keep Current Buffer**.
 5. **Export HTML & PDF (Zero `QtWebEngine`/`QtPdf`):**
    * **Export `.html`:** Xuất bản HTML tự chứa (embedded CSS theo Dark hoặc Light theme tùy chọn).
-   * **Export `.pdf`:** Dùng `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) để xuất tài liệu Markdown thành PDF sạch đẹp phục vụ gửi báo cáo/tài liệu công việc mà không làm phình dung lượng bundle.
+   * **Export `.pdf`:** Dùng `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) để xuất tài liệu Markdown thành PDF sạch đẹp chuẩn cỡ chữ (`H1 = 16pt`, `H2–H6 = 14pt`, chữ thường `13pt`) kèm thông báo nổi `FloatingToast` có nút mở thư mục đích.
 
 ---
 
@@ -214,7 +218,8 @@
 | **Notepad** | `Ctrl + F` / `Ctrl + H` | Tìm kiếm / Tìm & Thay thế (Regex) |
 | **Notepad** | `Ctrl + \` | Chuyển vòng chế độ `Edit -> Split -> Preview` |
 | **Notepad** | `Ctrl + B` / `Ctrl + I` / `` Ctrl + ` `` / `Ctrl + K` | Bôi đậm / In nghiêng / Inline Code / Chèn Link |
-| **Notepad** | `Ctrl + Enter` | Đảo trạng thái Task List (`- [ ]` ↔ `- [x]`) |
+| **Notepad** | `Ctrl + Enter` | Đảo trạng thái Task List (`- [ ]` ↔ `- [x]`) hoặc thoát khỏi Code Block |
+| **Notepad (Sidebar)** | `F2` / `Delete` / `Alt + Up` | Đổi tên trực tiếp / Xóa vào Thùng rác / Quay lên 1 cấp thư mục |
 | **Notepad** | `Alt + Up` / `Alt + Down` | Di chuyển dòng lên / xuống |
 | **Notepad (Pha 2)** | `Ctrl + Shift + E` / `Ctrl + Shift + F` | Bật tắt Folder Sidebar / Tìm xuyên thư mục |
 | **Vault (khi focus)** | `Ctrl + F`, `Ctrl + N`, `Ctrl + C`, `Ctrl + Shift + C`, `Ctrl + L` | Giữ nguyên 100% hành vi hiện hành trong `MainVaultView` |

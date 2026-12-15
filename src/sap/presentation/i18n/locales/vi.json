@@ -429,7 +429,14 @@
     "folder_path_placeholder": "Nhập hoặc dán đường dẫn thư mục để mở nhanh...",
     "folder_go_btn": "Đi tới",
     "folder_not_found": "Không tìm thấy đường dẫn thư mục: {path}",
-    "draft_location_hint": "Bản nháp cục bộ (chưa lưu ra tệp riêng)"
+    "draft_location_hint": "Bản nháp cục bộ (chưa lưu ra tệp riêng)",
+    "up_folder_tooltip": "Quay lên 1 cấp thư mục (Alt+Up)",
+    "delete_btn": "Xóa",
+    "delete_tooltip": "Chuyển tệp/thư mục đã chọn vào Thùng rác (Delete)",
+    "delete_confirm": "Chuyển \"{name}\" vào Thùng rác?",
+    "rename_f2_tooltip": "Đổi tên nhanh trực tiếp (F2)",
+    "open_external_error": "Không thể mở \"{name}\" bằng ứng dụng mặc định của Windows.",
+    "open_external_tooltip": "Nhấn đúp hoặc Enter để mở bằng ứng dụng mặc định trên Windows"
   },
   "help": {
     "title": "Hướng dẫn sử dụng SAP (Windows)",
