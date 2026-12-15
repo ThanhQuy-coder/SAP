@@ -1,23 +1,25 @@
 <p align="center">
-  <img src="src/sap/assets/icons/sap_shield.svg" alt="SAP Logo" width="72" height="72" />
+  <img src="src/sap/assets/icons/app_sap.ico" alt="SAP Logo" width="72" height="72" />
 </p>
 
 <h1 align="center">SAP — Nền Tảng Đa Ứng Dụng Cục Bộ Cho Công Việc</h1>
 
 <p align="center">
-  <strong>Local-First • Hệ Sinh Thái Đa Module (Vault &amp; Notepad) • Gọn nhẹ (&lt; 60 MB) • Bảo Mật Chuẩn Hiện Đại</strong>
+  <strong>Phiên bản hiện tại: V1.1.1 • Windows 10/11 (x64) • Local-First • Vault &amp; Notepad • Gọn nhẹ (&lt; 60 MB)</strong>
 </p>
 
 **SAP** là **nền tảng đa ứng dụng cục bộ phục vụ công việc cá nhân** chuyên biệt cho **Windows 10/11** *(hỗ trợ macOS/Linux đặt ở lộ trình phát triển thêm)*:
 
-1. **SAP Vault (Đã hoàn thiện v1.0–v2.0):** Kho lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu ngoại tuyến chuẩn mật mã hiện đại với tệp `.vault` tự chứa.
-2. **SAP Notepad (Lộ trình v3.0+ — M7–M12+):** Trình soạn thảo `.txt` & **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Word-like `Tab`, Tự động lưu 3–5s & Tự lưu khi đóng, Định vị/Mở Windows Explorer, Syntax Highlighting, Split Live Preview thuần Qt6, Xuất HTML/PDF kèm thông báo nổi), **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung App Shell, Dark/Light Theme, i18n `vi`/`en`, Hướng dẫn sử dụng tích hợp (`F1`) và Command Palette.
+1. **SAP Vault (Từ V1.0):** Kho lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu ngoại tuyến chuẩn mật mã hiện đại với tệp `.vault` tự chứa.
+2. **SAP Notepad &amp; Dev Scratchpad (Từ V1.1 — Nâng cấp tại V1.1.1):** Trình soạn thảo `.txt` &amp; **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Sidebar File Explorer đầy đủ `F2`/`Delete`/`Alt+Up`/mở tệp ngoài, Word-like `Tab`, Task Cards, tự đánh số Numbered List, Code Block đa dòng, Tự động lưu `3–5s` &amp; lưu âm thầm khi đóng, Split Live Preview thuần Qt6, Export HTML/PDF kèm thông báo nổi) và tiện ích offline **Dev Scratchpad** — **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung Shell, Dark/Light Theme, i18n `vi`/`en`, Hướng dẫn sử dụng (`F1`) và Command Palette.
 
 <p align="center">
-  <a href="#lo-trinh-notepad">Nền tảng &amp; Notepad (Mới)</a> •
-  <a href="#huong-dan-su-dung">Hướng dẫn sử dụng Vault</a> •
+  <a href="#lich-su-phien-ban">Lịch sử phiên bản (V1.1.1)</a> •
+  <a href="#lo-trinh-notepad">Nền tảng &amp; Notepad</a> •
   <a href="#giao-dien">Giao diện thực tế</a> •
   <a href="#tinh-nang">Tính năng nổi bật</a> •
+  <a href="#huong-dan-notepad">Hướng dẫn Notepad &amp; Scratchpad</a> •
+  <a href="#huong-dan-su-dung">Hướng dẫn Vault</a> •
   <a href="#phim-tat">Phím tắt &amp; Dữ liệu</a> •
   <a href="#kien-truc">Kiến trúc</a> •
   <a href="#lap-trinh-vien">Dành cho lập trình viên</a>
@@ -25,17 +27,30 @@
 
 ---
 
+<a id="lich-su-phien-ban"></a>
+
+## Lịch sử phiên bản (`V1.1.1` • `V1.1` • `V1.0`)
+
+| Phiên bản | Trạng thái | Điểm nổi bật |
+| :--- | :--- | :--- |
+| **`V1.1.1`** | **Hiện tại** *(12/2026)* | Hoàn thiện trải nghiệm **SAP Notepad**, sửa lỗi &amp; tối ưu thuần **Windows 10/11**: nâng cấp Sidebar thành **File Explorer** (nút lên 1 cấp `Alt+Up`, mở sâu thư mục, `F2` đổi tên đồng bộ tab đang mở, `Delete` vào Thùng rác, nhấp đúp mở tệp ngoài `.md`/`.txt` bằng app mặc định); nâng cấp UI **Task Cards** (không dấu chấm đầu dòng, viền trái nhấn màu trạng thái); tự động đánh lại số **Numbered List**; **Code Block đa dòng** giữ thụt lề khi `Enter` &amp; thoát bằng `Ctrl+Enter`; sửa triệt để phối hợp `List` / `Quote` / `Task` / `Tab` / `Shift+Tab` / `Link` / `Table` + Highlighter bảo vệ `` `code` `` &amp; URL; hỗ trợ **`Tab` kiểu Word** (`~1,27 cm`); **Tự động lưu (`3–5s`)** &amp; tự lưu không hỏi khi đóng app; **Floating Toast** mở thư mục sau Export; hộp thoại **Hướng dẫn sử dụng (`F1`)**; fix tab Cài đặt **Mật mã · Sao lưu** khi Vault đang khóa; chuẩn hóa cỡ chữ **PDF (`16pt / 14pt / 13pt`)**; icon Light/Dark `currentColor`; chuẩn hóa icon vuông 6 kích thước **`app_sap.ico`** (`16..256`) cho `SAP.exe`, Taskbar, menu Explorer &amp; Desktop Shortcut (`~32.49 MB` ZIP). |
+| **`V1.1`** | Đã phát hành | Mở rộng từ trình quản lý mật khẩu sang **Nền tảng đa ứng dụng cục bộ**: `MainShellWindow`, Activity Rail (`Ctrl+1/2/3`), Command Palette (`Ctrl+Shift+P`), Single-Instance IPC, **SAP Notepad** (Multi-Tab, Syntax Highlighting Dark/Light, Split Live Preview thuần Qt6, Find &amp; Replace Regex, Heading Outline, Find in Files, File Watcher, Export HTML/PDF), **Dev Scratchpad** offline và tích hợp *"Open with SAP Notepad"* trong Windows Explorer (HKCU). |
+| **`V1.0`** | Khởi tạo ứng dụng | Phiên bản nền tảng đầu tiên của **SAP Vault**: mã hóa **Envelope (`DEK`/`KEK`)** với `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305`, SQLite Blind Storage, **Recovery Key 32 ký tự**, Multi-Vault, phân loại tùy chỉnh, bộ sinh mật khẩu + `zxcvbn`, TOTP 2FA, Security Audit, Backup `.vault` &amp; Export `.xlsx` trong RAM, Google Drive Sync, Keyfile 2FA, bảo vệ Clipboard chống `Win+V` &amp; Smart Auto-Clear `20s`, tự khóa `Win+L`/Sleep và **Windows DPAPI Quick Unlock** (re-auth 5 phút). |
+
+---
+
 <a id="lo-trinh-notepad"></a>
 
-## Nền tảng Đa Ứng Dụng & SAP Notepad (Lộ Trình Mới v3.0+)
+## Nền tảng Đa Ứng Dụng & SAP Notepad (`V1.1` → `V1.1.1`)
 
-* **Tách biệt nhưng chung một hệ sinh thái:** Mở SAP cho phép dùng **Notepad** ngay lập tức không cần nhập Master Password; khi **Vault** tự khóa (`Win+L`, idle `5` phút, `Ctrl+L`), dữ liệu RAM `DEK` bị xóa sạch trong phân hệ Vault nhưng toàn bộ tab `.txt`/`.md` và draft đang soạn bên Notepad vẫn giữ nguyên an toàn.
+* **Tách biệt tuyệt đối nhưng chung một hệ sinh thái:** Mở SAP cho phép dùng **Notepad** và **Dev Scratchpad** ngay lập tức không cần nhập Master Password; khi **Vault** tự khóa (`Win+L`, idle `5` phút, `Ctrl+L`, `Ctrl+Alt+L`), dữ liệu RAM `DEK` bị xóa sạch trong phân hệ Vault nhưng toàn bộ tab `.txt`/`.md` và draft đang soạn bên Notepad vẫn giữ nguyên an toàn.
 * **Viết Markdown vượt trội Windows Notepad:**
   * Mở & lưu chuẩn `.txt` / `.md` (tương thích Git, VS Code, Explorer; bảo toàn `UTF-8`/`CRLF`/`LF`; ghi file atomic).
-  * Multi-Tab + tự động khôi phục phiên/draft cục bộ + Drag & Drop + Find/Replace Regex.
-  * Tô sáng cú pháp Markdown theo theme Dark/Light, Line Numbers, tự động nối danh sách/task (`- [ ]`), `Ctrl+Enter` đánh dấu hoàn thành, thanh định dạng nhanh và **Split Live Preview (`Edit | Split | Preview`)** thuần Qt6 (`< 60 MB`, không dùng `QtWebEngine`).
-  * Mở rộng pha tiếp theo (M10): Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files, File Watcher, Export HTML/PDF.
-* **Kiến trúc đa ứng dụng & Dev Scratchpad (M7–M11 hoàn thiện):** Tích hợp thêm **Dev Scratchpad** (`JSON`, `Base64`, `URL Encode/Decode`, `UUID v4`, `Unix Timestamp`, `SHA-256/512` offline), tùy chọn chuột phải **Mở bằng SAP Notepad** (HKCU không cần quyền Admin) và hướng dẫn mở rộng nền tảng tại [docs/EXTENDING_SAP.md](docs/EXTENDING_SAP.md).
+  * Multi-Tab + tự động lưu `3–5s` + lưu âm thầm khi đóng ứng dụng + Drag & Drop + Find/Replace Regex.
+  * Hỗ trợ phím **`Tab` kiểu Word** (`~1,27 cm`), tự đánh lại số **Numbered List** giữa danh sách và khi đổi thụt lề, **Code Block đa dòng** thông minh (`Enter` giữ thụt lề / `Ctrl+Enter` thoát), phối hợp mượt mà `List` / `Quote` / `Task` / `Tab` / `Link` / `Table`, thanh định dạng nhanh với icon `currentColor` sắc nét cho Dark/Light.
+  * **Split Live Preview (`Edit | Split | Preview`)** thuần Qt6 (`< 60 MB`, không dùng `QtWebEngine`) hiển thị **Task Cards** hiện đại, bảng GFM, thụt lề Word và ngăn chặn XSS/tài nguyên mạng từ xa.
+  * **Sidebar File Explorer & Export:** Duyệt cây thư mục đầy đủ như Windows Explorer thu gọn (`Alt+Up` quay lên 1 cấp, `F2` đổi tên đồng bộ tab đang mở, `Delete` vào Thùng rác, nhấp đúp mở tệp ngoài bằng app mặc định), Heading Outline (`H1–H6`), Find in Files đa luồng, File Watcher, Location Bar định vị/mở Explorer và Export **HTML / PDF (`16pt / 14pt / 13pt`)** kèm thông báo nổi **Floating Toast**.
+* **Tiện ích lập trình & Mở rộng nền tảng:** Tích hợp **Dev Scratchpad** (`JSON`, `Base64`, `URL Encode/Decode`, `UUID v4`, `Unix Timestamp`, `SHA-256/512` offline), hộp thoại hướng dẫn sử dụng tích hợp (`F1`), tùy chọn chuột phải **Mở bằng SAP Notepad** (HKCU không cần quyền Admin) và hướng dẫn mở rộng nền tảng tại [docs/EXTENDING_SAP.md](docs/EXTENDING_SAP.md).
 * **Xem đặc tả & lộ trình chi tiết:** [Lộ trình Platform & Notepad (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md) • [Đặc tả Notepad (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md) • [Hướng dẫn mở rộng App (docs/EXTENDING_SAP.md)](docs/EXTENDING_SAP.md).
 
 ---
@@ -68,7 +83,7 @@
 * **Tích hợp sẵn mã xác thực 2FA (TOTP):** Lưu secret 2FA cho từng tài khoản và hiển thị mã OTP 6 số kèm thời gian đếm ngược ngay trong khung chi tiết.
 * **Kiểm tra sức khỏe mật khẩu (Security Audit):** Quét toàn bộ Vault để phát hiện mật khẩu yếu, mật khẩu dùng chung giữa nhiều dịch vụ hoặc đã quá `365` ngày chưa đổi.
 * **Giao diện hiện đại & song ngữ trực tiếp:** Hỗ trợ **Dark / Light Mode** và chuyển đổi tức thì **Tiếng Việt / English**; mọi tác vụ mã hóa nặng chạy ngầm để cửa sổ không bao giờ bị treo (*Not Responding*).
-* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh, gói nén phân phối chỉ **`~32.26 MB`** (vượt xa mục tiêu `< 60 MB`).
+* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh kèm icon `app_sap.ico` chuẩn đa kích thước, gói nén phân phối chỉ **`~32.49 MB`** (vượt xa mục tiêu `< 60 MB`).
 
 ### 2. Kiến trúc bảo vệ dữ liệu chuyên sâu (Under the Hood)
 * **Envelope Encryption (`DEK` / `KEK`) & Recovery Key:** Toàn bộ Vault được mã hóa bởi khóa dữ liệu `DEK 256-bit` giữ trong `bytearray` và bị ghi đè `0x00` qua `ctypes.memset` ngay khi khóa. Lớp mở khóa hàng ngày dùng `Argon2id` (`64 MiB`, `time_cost=3`, `parallelism=4`), đi kèm **Recovery Key** 32 ký tự Crockford Base32 để khôi phục khi quên mật khẩu.
@@ -92,11 +107,33 @@ Bạn **không cần cài Python hay gõ bất kỳ dòng lệnh nào** để s�
    * Nhấp chuột phải vào tệp `.zip` → chọn **Extract All... (Giải nén)** vào một thư mục cố định (ví dụ `D:\Tools\SAP\`).
    * Mở thư mục vừa giải nén và nhấp đúp **`SAP.exe`** để mở ứng dụng ngay (*không cần cài đặt*).
    * *(Nếu Windows hiện thông báo xanh **"Windows protected your PC"** vì app chưa ký chứng chỉ thương mại)*: bấm **More info** → chọn **Run anyway** (chỉ thực hiện khi bạn tải từ nguồn chính thức).
-2. **Đổi ngôn ngữ & Giao diện:** Ở góc trên bên phải màn hình mở khóa, nhấn **`EN`** / **`VI`** để chuyển đổi **Tiếng Việt / English**, nhấn **`Sáng (Light)`** / **`Tối (Dark)`** để đổi nền sáng/tối tùy thích.
-3. **3 khái niệm bạn cần nhớ (chỉ mất 30 giây):**
+2. **Đổi ngôn ngữ, Giao diện & Xem hướng dẫn trong app:** Nhấn **`EN` / `VI`**, **`Sáng (Light)` / `Tối (Dark)`**, dùng **Activity Rail** bên trái (`Ctrl+1 / 2 / 3`) để chuyển giữa **Notepad**, **Vault**, **Dev Scratchpad**, hoặc nhấn **`F1`** / biểu tượng **`?`** để mở **Hướng dẫn sử dụng** ngay bên trong ứng dụng.
+3. **3 khái niệm cốt lõi của SAP Vault (chỉ mất 30 giây):**
    * **Tệp Vault (`.vault`):** Giống như một chiếc **két sắt kỹ thuật số** nằm trên máy tính của bạn. Toàn bộ mật khẩu được khóa bên trong tệp này. Bạn có thể tạo nhiều tệp `.vault` riêng (ví dụ `personal.vault`, `congviec.vault`).
    * **Master Password:** Chiếc **chìa khóa mở két hàng ngày**. Hãy đặt thật chắc và dễ nhớ với riêng bạn (*tối thiểu 12 ký tự*).
    * **Recovery Key:** **Chìa khóa dự phòng khẩn cấp** gồm 32 ký tự dùng để mở két sắt nếu bạn chẳng may quên Master Password.
+
+---
+
+<a id="huong-dan-notepad"></a>
+
+### Hướng dẫn nhanh SAP Notepad & Dev Scratchpad (`V1.1` → `V1.1.1`)
+
+Bạn có thể sử dụng **Notepad** và **Dev Scratchpad** ngay lập tức mỗi khi mở `SAP.exe` (hoặc kéo thả / nhấp chuột phải **"Open with SAP Notepad"** từ Windows Explorer):
+
+1. **Quản lý thư mục & tệp bằng Sidebar File Explorer (`Ctrl + Shift + E`):**
+   * Nhấn **Mở thư mục...** hoặc dán đường dẫn trực tiếp vào ô nhảy nhanh ở tab **Tệp**, nhấn **Quay lên 1 cấp** (`Alt + Up`) hoặc nhấp đúp vào thư mục con để duyệt giống Windows Explorer.
+   * Thanh định vị phía trên khung soạn thảo hiển thị thư mục chứa ghi chú hiện tại kèm nút **Copy Path**, **Định vị** (focus vào Sidebar) và **Explorer** (`explorer.exe /select`).
+   * Nhấn **`F2`** để đổi tên tệp/thư mục trực tiếp (tự động cập nhật tab đang mở); nhấn **`Delete`** để chuyển vào Thùng rác Windows; nhấp đúp tệp khác định dạng `.md`/`.txt` (ảnh, PDF, Office...) để mở bằng ứng dụng mặc định trên Windows.
+2. **Soạn thảo Markdown & Thụt lề kiểu Word:**
+   * Chuyển chế độ `Soạn thảo | Chia đôi | Xem trước` qua **`Ctrl + \`**.
+   * Dùng **`Tab`** / **`Shift + Tab`** để thụt/giảm lề sâu chuẩn Word (`~1,27 cm`) trên đoạn văn hoặc danh sách lồng nhau; nhấn **`Ctrl + Tab`** / **`Ctrl + Shift + Tab`** để chuyển giữa các tab đang mở.
+   * Danh sách đánh số (`1. 2. 3.`) tự động đánh lại số khi nhấn `Enter` hoặc `Tab`/`Shift+Tab`; danh sách công việc (`- [ ]`) hiển thị dạng **Task Card** gọn đẹp và đảo nhanh qua **`Ctrl + Enter`**.
+   * Nhấn nút **Code Block** để chèn khung mã đa dòng ```` ``` ````; bên trong block, `Enter` giữ nguyên thụt lề code và `Ctrl + Enter` để thoát xuống dưới block.
+3. **Tự động lưu (`3–5s`), Lưu khi thoát & Export HTML/PDF:**
+   * Bật/tắt **Tự lưu** ngay trên thanh trạng thái phía dưới hoặc chỉnh chu kỳ `3–5` giây trong *Cài đặt → Notepad*. Khi đóng SAP, mọi tệp đang sửa đều được lưu tự động không cần hỏi.
+   * Vào **Khác → Xuất HTML / Xuất PDF** (`H1: 16pt`, `H2–H6: 14pt`, chữ thường `13pt`); thông báo nổi góc dưới-phải (**Floating Toast**) cho phép bấm **Mở thư mục** ngay lập tức.
+4. **Dev Scratchpad (`Ctrl + 3`):** Dán dữ liệu cần định dạng **JSON**, mã hóa/giải mã **Base64 / URL**, tạo **UUID v4**, quy đổi **Unix Timestamp** hoặc băm **SHA-256 / SHA-512** hoàn toàn ngoại tuyến.
 
 ---
 
@@ -192,7 +229,7 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 * **Tab `Giao diện · Khóa`:**
   * Đổi **Ngôn ngữ** (`Tiếng Việt` / `English`) và **Giao diện** (`Tối (Dark)` / `Sáng (Light)`).
   * Điều chỉnh **Tự động khóa khi rảnh** (`1–30` phút), **Tự xóa Clipboard** (`10–60` giây), và bật/tắt tùy chọn **Khóa Vault khi thu nhỏ cửa sổ**.
-* **Tab `Mật mã · Sao lưu`:**
+* **Tab `Mật mã · Sao lưu`:** *(Lưu ý: nếu chưa mở khóa Vault, tab hiển thị thông báo hướng dẫn cùng nút **Mở khóa Vault ngay**)*:
   * **Đổi Master Password:** Nhập mật khẩu hiện tại & mật khẩu mới. Nên giữ hoặc tích **`Xoay vòng DEK mới + cấp lại Recovery Key`** nếu bạn nghi máy tính từng bị người khác truy cập *(hãy nhớ lưu lại **Recovery Key mới** hiện lên sau khi đổi!)*.
   * **Sao lưu định kỳ (Khuyên dùng):** Bấm **`Xuất tệp .vault mã hóa`** để lưu bản dự phòng sang USB, ổ cứng ngoài hoặc tải tệp `.vault` này lên Google Drive / OneDrive cá nhân. Tệp `.vault` đã được mã hóa toàn bộ bên trong nên an toàn ngay cả khi lưu trên đám mây. Khi đổi máy mới, bạn chỉ cần mở SAP ở máy mới → bấm **`Nhập tệp .vault`** → mở bằng Master Password như bình thường.
   * **Xuất Excel (`.xlsx`) được bảo vệ *(chỉ dùng khi thật sự cần)*:** SAP sẽ hiện cảnh báo đỏ và bắt bạn xác nhận lại Master Password + đặt mật khẩu bảo vệ cho tệp `.xlsx` (tệp Excel được mã hóa hoàn toàn trong bộ nhớ, không lưu tệp tạm trên máy). *Không gửi mật khẩu mở tệp Excel qua tin nhắn/email chung với tệp Excel.*
@@ -227,20 +264,31 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 
 <a id="phim-tat"></a>
 
-## Phím tắt & Đường dẫn dữ liệu
+## Phím tắt & Đường dẫn dữ liệu (Windows)
 
-| Phím tắt | Chức năng |
-| :--- | :--- |
-| `Ctrl + F` | Focus thanh tìm kiếm real-time |
-| `Ctrl + N` | Tạo tài khoản mới |
-| `Ctrl + C` | Sao chép mật khẩu tài khoản đang chọn (kèm Smart Auto-Clear) |
-| `Ctrl + Shift + C` | Sao chép tên đăng nhập |
-| `Ctrl + L` | Khóa Vault khẩn cấp và xóa sạch `DEK` khỏi RAM |
+| Phạm vi | Phím tắt | Chức năng |
+| :--- | :--- | :--- |
+| **Toàn cục (Shell)** | `F1` | Mở hộp thoại **Hướng dẫn sử dụng** (`vi` / `en`) |
+| **Toàn cục (Shell)** | `Ctrl + Shift + P` | Mở **Command Palette** |
+| **Toàn cục (Shell)** | `Ctrl + 1` / `Ctrl + 2` / `Ctrl + 3` | Chuyển nhanh sang **Notepad** / **Vault** / **Dev Scratchpad** |
+| **Toàn cục (Shell)** | `Ctrl + ,` | Mở **Cài đặt** (*Giao diện · Khóa*, *Mật mã · Sao lưu*, *Notepad*) |
+| **Toàn cục (Shell)** | `Ctrl + Alt + L` | Khóa khẩn cấp **Vault** từ bất kỳ màn hình nào (không ảnh hưởng tab Notepad) |
+| **Notepad** | `Ctrl + N` / `Ctrl + O` / `Ctrl + S` | Tạo tab mới / Mở tệp `.txt`, `.md` / Lưu tệp |
+| **Notepad** | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Chuyển tab tiếp theo / trước đó |
+| **Notepad** | `Tab` / `Shift + Tab` | Thụt lề kiểu Word (`~1,27 cm`) / Giảm lề (tự đánh lại số nếu đang ở danh sách đánh số) |
+| **Notepad** | `Ctrl + \` | Chuyển vòng chế độ `Soạn thảo -> Chia đôi -> Xem trước` |
+| **Notepad** | `Ctrl + B` / `Ctrl + I` / `` Ctrl + ` `` / `Ctrl + K` | Bôi đậm / In nghiêng / Inline Code / Chèn liên kết |
+| **Notepad** | `Ctrl + Enter` | Đảo trạng thái **Task Card** (`- [ ]` ↔ `- [x]`) hoặc thoát khỏi Code Block |
+| **Notepad** | `Ctrl + Shift + E` / `Ctrl + Shift + F` | Bật tắt **Sidebar File Explorer** / Tìm xuyên thư mục |
+| **File Explorer (Sidebar)** | `F2` / `Delete` / `Alt + Up` | Đổi tên trực tiếp / Xóa vào Thùng rác / Quay lên 1 cấp thư mục |
+| **Vault** | `Ctrl + F` / `Ctrl + N` | Focus thanh tìm kiếm real-time / Tạo tài khoản mới |
+| **Vault** | `Ctrl + C` / `Ctrl + Shift + C` / `Ctrl + L` | Sao chép mật khẩu (chống `Win+V`, auto-clear) / Copy Username / Khóa Vault |
 
 * **Vault gợi ý mặc định:** `%LOCALAPPDATA%\SAP\vaults\` (hỗ trợ Multi-Vault tại bất kỳ vị trí nào trên đĩa)
 * **Cấu hình không nhạy cảm:** `%LOCALAPPDATA%\SAP\config\settings.json`
+* **Phiên & nháp Notepad:** `%LOCALAPPDATA%\SAP\notepad\sessions\` và `%LOCALAPPDATA%\SAP\notepad\autosave\`
+* **DPAPI Quick Unlock & IPC:** `%LOCALAPPDATA%\SAP\quick_unlock\` · `%LOCALAPPDATA%\SAP\run\ipc.json`
 * **Log đã lọc secret:** `%LOCALAPPDATA%\SAP\logs\sap.log`
-* **DPAPI Quick Unlock blobs:** `%LOCALAPPDATA%\SAP\quick_unlock\`
 
 ---
 
@@ -321,7 +369,7 @@ uv run sap
 # Chạy kiểm tra khởi động nhanh (không mở cửa sổ GUI)
 uv run sap --check
 
-# (Tùy chọn) Cài thêm dependencies cho plugin Face Auth (v2.0)
+# (Tùy chọn) Cài thêm dependencies cho plugin Face Auth (tách rời core bundle)
 uv sync --extra face-auth
 ```
 
@@ -353,21 +401,22 @@ uv run python packaging/build.py
 ```
 
 Đầu ra tại `dist/`:
-* `dist/SAP/SAP.exe` — thư mục chạy độc lập (`~77.50 MB` giải nén).
-* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~32.26 MB`, dưới ngưỡng mục tiêu `60 MB`).
-* Tự động chạy kiểm thử `--smoke` trực tiếp trên `SAP.exe` để xác minh resource, crypto, SQLite, Excel export và khởi tạo GUI.
+* `dist/SAP/SAP.exe` — thư mục chạy độc lập kèm icon vuông đa kích thước `app_sap.ico` (`~77.76 MB` giải nén).
+* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~32.49 MB`, dưới ngưỡng mục tiêu `60 MB`).
+* Tự động kiểm tra tính hợp lệ đa kích thước của `app_sap.ico` và chạy kiểm thử `--smoke` trực tiếp trên `SAP.exe` để xác minh resource, crypto, SQLite, Excel export và khởi tạo GUI.
 
 ---
 
 ## Tài liệu dự án & AI Agent Rules
 
-* [Lộ trình Platform & Notepad M7–M11 (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md)
+* [Tài liệu ngữ cảnh tính năng cho AI (docs/context/15_12_2026_Context_Feature.md)](docs/context/15_12_2026_Context_Feature.md)
+* [Lộ trình Platform & Notepad (docs/ROADMAP_NOTEPAD.md)](docs/ROADMAP_NOTEPAD.md)
 * [Hướng dẫn mở rộng AppModulePort (docs/EXTENDING_SAP.md)](docs/EXTENDING_SAP.md)
 * [Đặc tả Platform Shell & Notepad Markdown (docs/NOTEPAD_SPEC.md)](docs/NOTEPAD_SPEC.md)
 * [Chuẩn GitHub Actions & Kiểm thử tự động (docs/CI_CD.md)](docs/CI_CD.md)
 * [Đặc tả kỹ thuật & Threat Model Vault (docs/SPEC.md)](docs/SPEC.md)
 * [Kiến trúc & Luồng thực thi (docs/ARCHITECTURE.md)](docs/ARCHITECTURE.md)
-* [Lộ trình phát triển Vault M0–M6 (docs/ROADMAP.md)](docs/ROADMAP.md)
+* [Lộ trình phát triển Vault (docs/ROADMAP.md)](docs/ROADMAP.md)
 * [Luật cốt lõi cho AI Coding Agent (GEMINI.md)](GEMINI.md)
 * Bộ kỹ năng chuyên biệt tại `.agents/skills/`:
   * [crypto-security-audit](.agents/skills/crypto-security-audit/SKILL.md)
