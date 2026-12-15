@@ -63,7 +63,7 @@ def _validate_square_multisize_ico(icon_path: Path) -> set[tuple[int, int]]:
 
     sizes: set[tuple[int, int]] = set()
     for idx in range(count):
-        b_w, b_h, _colors, _res, _planes, _bpp, _bytes_in_res, _offset = struct.unpack_from(
+        b_w, b_h, _colors, _res, _planes, _bpp, size, offset = struct.unpack_from(
             "<BBBBHHII", data, 6 + idx * 16
         )
         width = 256 if b_w == 0 else b_w
@@ -72,6 +72,27 @@ def _validate_square_multisize_ico(icon_path: Path) -> set[tuple[int, int]]:
             raise ValueError(
                 f"Windows Desktop shortcuts require square ICO layers, got {width}x{height}"
             )
+        if offset + size > len(data):
+            raise ValueError(f"ICO layer {width}x{height} extends beyond {icon_path}")
+        if data[offset : offset + 8] != b"\x89PNG\r\n\x1a\n":
+            if size < 40:
+                raise ValueError(f"ICO layer {width}x{height} has an incomplete DIB header")
+            dib_size, dib_width, dib_height, planes, bit_count, compression = struct.unpack_from(
+                "<IiiHHI", data, offset
+            )
+            if (
+                dib_size < 40
+                or dib_width != width
+                or dib_height != height * 2
+                or planes != 1
+                or bit_count != 32
+                or compression != 0
+            ):
+                raise ValueError(f"ICO layer {width}x{height} has an invalid 32-bit DIB header")
+            xor_stride = ((width * bit_count + 31) // 32) * 4
+            mask_stride = ((width + 31) // 32) * 4
+            if size < dib_size + (xor_stride + mask_stride) * height:
+                raise ValueError(f"ICO layer {width}x{height} is missing its transparency mask")
         sizes.add((width, height))
 
     required = {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)}
