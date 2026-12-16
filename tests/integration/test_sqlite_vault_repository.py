@@ -30,6 +30,7 @@ from sap.core.models import (
     VaultMeta,
 )
 from sap.infrastructure.database import migrations
+from sap.infrastructure.database import sqlite_repo as sqlite_repo_module
 from sap.infrastructure.database.sqlite_repo import SqliteVaultRepository
 
 
@@ -252,6 +253,105 @@ def test_validate_vault_file_and_slot_corruption_edge_cases(tmp_path: Path) -> N
             repo.list_key_slots()
     finally:
         repo.close()
+
+
+def test_inspect_quick_unlock_metadata_and_invalid_vaults(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Quick-unlock metadata requires a valid vault and reports whether its slot exists."""
+    repo = SqliteVaultRepository()
+    vault_path = tmp_path / "quick_unlock.vault"
+    vault_id, _ = _create_sample_vault(repo, vault_path)
+    try:
+        assert repo.inspect_quick_unlock_meta(tmp_path / "missing.vault") is None
+
+        invalid_file = tmp_path / "invalid.vault"
+        invalid_file.write_text("not a sqlite file", encoding="utf-8")
+        assert repo.inspect_quick_unlock_meta(invalid_file) is None
+        assert repo.inspect_quick_unlock_meta(vault_path) == (vault_id, False)
+
+        assert repo._conn is not None
+        repo._conn.execute(
+            """
+            INSERT INTO key_slots (
+                slot_id, slot_type, kdf_id, kdf_params, salt,
+                cipher_id, nonce, wrapped_dek, created_at, updated_at
+            )
+            SELECT 'slot-quick', 'quick_unlock', kdf_id, kdf_params, salt,
+                   cipher_id, nonce, wrapped_dek, created_at, updated_at
+            FROM key_slots WHERE slot_type = 'password'
+            """
+        )
+        assert repo.inspect_quick_unlock_meta(vault_path) == (vault_id, True)
+
+        repo._conn.execute("DELETE FROM key_slots WHERE slot_type = 'password';")
+        assert repo.inspect_quick_unlock_meta(vault_path) is None
+    finally:
+        repo.close()
+
+    empty_db = tmp_path / "empty.vault"
+    with sqlite3.connect(empty_db) as conn:
+        conn.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")
+    assert repo.inspect_quick_unlock_meta(empty_db) is None
+
+    no_meta = tmp_path / "no_meta.vault"
+    _create_sample_vault(repo, no_meta)
+    repo.close()
+    with sqlite3.connect(no_meta) as conn:
+        conn.execute("DELETE FROM vault_meta;")
+    assert repo.inspect_quick_unlock_meta(no_meta) is None
+
+    def fail_connect(*_args: object, **_kwargs: object) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("simulated invalid vault")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", fail_connect)
+        assert repo.inspect_quick_unlock_meta(vault_path) is None
+        assert repo.validate_vault_file(vault_path) is False
+
+
+def test_create_vault_removes_partial_database_on_initialization_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A failed schema initialization closes and removes the temporary database."""
+    path = tmp_path / "failed.vault"
+    meta = VaultMeta(
+        format_version=1,
+        vault_id="vault-failed",
+        default_cipher_id=CipherAlgorithm.AES_256_GCM,
+        created_at="2026-12-14T00:00:00Z",
+        updated_at="2026-12-14T00:00:00Z",
+    )
+
+    def fail_migration(*_args: object) -> None:
+        raise RuntimeError("simulated initialization failure")
+
+    monkeypatch.setattr(sqlite_repo_module, "apply_migrations", fail_migration)
+    with pytest.raises(RuntimeError, match="simulated initialization failure"):
+        SqliteVaultRepository().create_vault(path, meta, [])
+
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_backup_connection_atomic_maps_sqlite_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """SQLite backup failures are translated to StorageError."""
+    source = sqlite3.connect(":memory:")
+
+    def fail_connect(*_args: object, **_kwargs: object) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("simulated backup failure")
+
+    monkeypatch.setattr(sqlite3, "connect", fail_connect)
+    try:
+        with pytest.raises(StorageError, match="Failed to backup vault database"):
+            migrations.backup_connection_atomic(source, tmp_path / "backup.vault")
+    finally:
+        source.close()
 
 
 def test_sqlite_error_rollback_and_corrupt_types(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from sap.core.crypto import (
@@ -29,6 +31,7 @@ from sap.core.crypto import (
     wrap_dek,
     zero_bytearray,
 )
+from sap.core.crypto.ciphers import build_aead_cipher
 from sap.core.exceptions import (
     CryptoError,
     InvalidCredentialsError,
@@ -143,6 +146,56 @@ def test_aead_and_kdf_validation_errors() -> None:
 
     with pytest.raises(VaultCorruptedError):
         KdfParams.from_json('{"memory_cost": 65536}')
+
+
+def test_reusable_aead_context_validation() -> None:
+    """Reusable AEAD contexts are whitelisted, correctly typed, and accept valid keys."""
+    key = b"\x01" * KEY_SIZE
+    aad = b"sap:v1:test:aad"
+    nonce = b"\x02" * NONCE_SIZE
+
+    aes = build_aead_cipher(CipherAlgorithm.AES_256_GCM, key)
+    chacha = build_aead_cipher(CipherAlgorithm.CHACHA20_POLY1305, key)
+    assert encrypt_aead(CipherAlgorithm.AES_256_GCM, key, b"data", aad, nonce=nonce, aead=aes)[1]
+    assert encrypt_aead(
+        CipherAlgorithm.CHACHA20_POLY1305, key, b"data", aad, nonce=nonce, aead=chacha
+    )[1]
+
+    with pytest.raises(CryptoError):
+        build_aead_cipher(CipherAlgorithm.AES_256_GCM, b"short")
+
+    with pytest.raises(UnsupportedCipherError):
+        build_aead_cipher(cast(CipherAlgorithm, "unsupported"), key)
+
+    with pytest.raises(CryptoError):
+        encrypt_aead(
+            CipherAlgorithm.AES_256_GCM,
+            b"short",
+            b"data",
+            aad,
+            nonce=nonce,
+            aead=aes,
+        )
+
+    with pytest.raises(UnsupportedCipherError):
+        encrypt_aead(
+            cast(CipherAlgorithm, "unsupported"),
+            key,
+            b"data",
+            aad,
+            nonce=nonce,
+            aead=aes,
+        )
+
+    with pytest.raises(CryptoError):
+        encrypt_aead(
+            CipherAlgorithm.CHACHA20_POLY1305,
+            key,
+            b"data",
+            aad,
+            nonce=nonce,
+            aead=aes,
+        )
 
 
 def test_argon2id_baseline_and_envelope_wrap_unwrap() -> None:
