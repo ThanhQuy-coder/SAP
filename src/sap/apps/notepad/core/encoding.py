@@ -26,6 +26,8 @@ def is_supported_text_extension(path: Path) -> bool:
 
 def normalize_to_lf(text: str) -> str:
     """Normalize CRLF/CR line breaks to internal LF representation."""
+    if "\r" not in text:
+        return text
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

@@ -199,6 +199,7 @@ class WorkspaceSidebar(QWidget):
         self._theme_name = theme_name
         self._open_external_cb: Callable[[Path], bool] = open_external_cb or open_with_default_app
         self._tree_renaming = False
+        self._tree_dirty = False
         self._root_folder: Path | None = None
         self._search_cancel: threading.Event | None = None
         self._search_gen = 0
@@ -421,6 +422,7 @@ class WorkspaceSidebar(QWidget):
         self.search_results_list.itemActivated.connect(self._on_search_result_activated)
         self.search_results_list.itemClicked.connect(self._on_search_result_activated)
 
+        self.tabs.currentChanged.connect(self._on_sidebar_tab_changed)
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
         self._apply_icons()
@@ -454,12 +456,84 @@ class WorkspaceSidebar(QWidget):
         return True
 
     def set_theme(self, theme_name: str) -> None:
-        """Refresh sidebar icons and note cards on Dark/Light toggle."""
+        """Refresh sidebar icons and note cards on Dark/Light toggle without disk rescan."""
         self._theme_name = theme_name
         self._note_delegate.set_theme(theme_name)
         self.notes_list.viewport().update()
         self._apply_icons()
-        self.refresh_tree()
+        self._refresh_tree_icons(self.file_tree.invisibleRootItem())
+
+    def _refresh_tree_icons(self, parent_item: QTreeWidgetItem) -> None:
+        theme = self._theme_name
+        for idx in range(parent_item.childCount()):
+            child = parent_item.child(idx)
+            if child is None:
+                continue
+            raw_path = child.data(0, Qt.ItemDataRole.UserRole)
+            is_dir = bool(child.data(0, Qt.ItemDataRole.UserRole + 1))
+            if is_dir:
+                icon_key = "folder"
+            elif raw_path and is_supported_text_extension(Path(str(raw_path))):
+                icon_key = "file_text"
+            else:
+                icon_key = "external_link"
+            child.setIcon(0, themed_icon(icon_key, theme, size=14))
+            if child.childCount() > 0:
+                self._refresh_tree_icons(child)
+
+    def _on_sidebar_tab_changed(self, _index: int) -> None:
+        if self.tabs.currentWidget() is self.files_tab:
+            self.ensure_tree_loaded()
+
+    def ensure_tree_loaded(self) -> None:
+        """Execute a deferred folder scan when the user accesses the Files tree."""
+        if self._tree_dirty:
+            self.refresh_tree()
+
+    def update_single_note(self, doc: NotepadDocument, active_doc_id: str | None) -> bool:
+        """Update one existing note card in O(1) without rebuilding the entire list."""
+        for idx, cached in enumerate(self._cached_docs):
+            if cached.doc_id == doc.doc_id:
+                self._cached_docs[idx] = doc
+                break
+        else:
+            return False
+
+        self._active_doc_id = active_doc_id
+        query = self.notes_search_edit.text().strip()
+        if query or self.filter_md_btn.isChecked() or self.filter_dirty_btn.isChecked():
+            return False
+
+        target_item: QListWidgetItem | None = None
+        target_row = -1
+        for row in range(self.notes_list.count()):
+            item = self.notes_list.item(row)
+            if item is not None and item.data(_ROLE_DOC_ID) == doc.doc_id:
+                target_item = item
+                target_row = row
+                break
+        if target_item is None:
+            return False
+
+        empty_fallback = self._translator.t("notepad.notes_untitled_preview")
+        snippet = self._extract_snippet(doc.content) or empty_fallback
+        ext_badge = (
+            doc.file_path.suffix.lstrip(".").upper()
+            if doc.file_path and doc.file_path.suffix
+            else ("MD" if doc.is_markdown else "TXT")
+        )
+        target_item.setText(doc.title)
+        target_item.setData(_ROLE_SNIPPET, snippet)
+        target_item.setData(_ROLE_BADGE, ext_badge[:4])
+        target_item.setData(_ROLE_DIRTY, doc.dirty)
+        if doc.file_path is not None:
+            target_item.setToolTip(str(doc.file_path))
+        if doc.doc_id == active_doc_id and target_row >= 0:
+            self.notes_list.blockSignals(True)
+            self.notes_list.setCurrentRow(target_row)
+            self.notes_list.blockSignals(False)
+        self.notes_list.viewport().update()
+        return True
 
     def update_notes(
         self,
@@ -483,7 +557,7 @@ class WorkspaceSidebar(QWidget):
             self.set_root_folder(Path(selected))
             self.tabs.setCurrentWidget(self.files_tab)
 
-    def set_root_folder(self, folder: Path) -> None:
+    def set_root_folder(self, folder: Path, *, defer_scan: bool = False) -> None:
         """Load ``folder`` into the workspace file explorer."""
         if not folder.is_dir():
             return
@@ -493,11 +567,15 @@ class WorkspaceSidebar(QWidget):
         self.folder_lbl.setToolTip(full_path)
         self.folder_path_edit.setText(full_path)
         self._sync_up_folder_state()
-        self.refresh_tree()
+        if defer_scan and self.tabs.currentWidget() is not self.files_tab:
+            self._tree_dirty = True
+        else:
+            self.refresh_tree()
         self.folder_opened.emit(self._root_folder)
 
     def select_path_in_tree(self, target_path: Path) -> bool:
         """Select and scroll to ``target_path`` inside the workspace file tree if present."""
+        self.ensure_tree_loaded()
         resolved = target_path.resolve()
         root_item = self.file_tree.invisibleRootItem()
         found = self._find_tree_item(root_item, resolved)
@@ -548,6 +626,7 @@ class WorkspaceSidebar(QWidget):
 
     def refresh_tree(self) -> None:
         """Rescan the active workspace folder and rebuild QTreeWidget items."""
+        self._tree_dirty = False
         self.file_tree.blockSignals(True)
         try:
             self.file_tree.clear()

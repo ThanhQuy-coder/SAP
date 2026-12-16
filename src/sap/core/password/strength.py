@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from zxcvbn import zxcvbn
-
 from sap.core.exceptions import WeakPasswordPolicyError
+
+# zxcvbn dictionary tables are imported lazily inside analyze_password_strength().
 
 MASTER_PASSWORD_MIN_LENGTH = 12
 
@@ -94,6 +94,8 @@ def analyze_password_strength(
             meets_master_policy=False,
             requires_warning_ack=False,
         )
+
+    from zxcvbn import zxcvbn
 
     result = zxcvbn(password, user_inputs=list(user_inputs))
     score = int(result["score"])

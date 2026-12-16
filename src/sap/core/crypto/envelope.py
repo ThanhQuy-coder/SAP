@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sap.core.crypto.ciphers import KEY_SIZE, decrypt_aead, encrypt_aead
+from sap.core.crypto.ciphers import KEY_SIZE, AeadCipher, decrypt_aead, encrypt_aead
 from sap.core.exceptions import InvalidCredentialsError, VaultCorruptedError
 from sap.core.models.entry import VaultEntry
 from sap.core.models.vault import CipherAlgorithm, EncryptedEntryRecord, SlotType
@@ -71,12 +71,13 @@ def encrypt_entry(
     entry: VaultEntry,
     *,
     cipher_id: CipherAlgorithm | None = None,
+    aead: AeadCipher | None = None,
 ) -> EncryptedEntryRecord:
     """Serialize and encrypt a ``VaultEntry`` into an ``EncryptedEntryRecord``."""
     target_cipher = entry.cipher_id if cipher_id is None else cipher_id
     aad = build_entry_aad(vault_id, entry.entry_id, entry.record_version, target_cipher)
     payload = entry.to_payload_bytes()
-    nonce, blob = encrypt_aead(target_cipher, dek, payload, aad)
+    nonce, blob = encrypt_aead(target_cipher, dek, payload, aad, aead=aead)
     return EncryptedEntryRecord(
         entry_id=entry.entry_id,
         record_version=entry.record_version,
@@ -90,6 +91,8 @@ def decrypt_entry(
     dek: bytes | bytearray,
     vault_id: str,
     record: EncryptedEntryRecord,
+    *,
+    aead: AeadCipher | None = None,
 ) -> VaultEntry:
     """Decrypt and verify an ``EncryptedEntryRecord`` into a ``VaultEntry``."""
     aad = build_entry_aad(vault_id, record.entry_id, record.record_version, record.cipher_id)
@@ -99,6 +102,7 @@ def decrypt_entry(
         record.nonce,
         record.encrypted_blob,
         aad,
+        aead=aead,
     )
     return VaultEntry.from_payload_bytes(
         record.entry_id,

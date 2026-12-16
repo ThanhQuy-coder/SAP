@@ -72,7 +72,8 @@ class NotepadModule(QWidget):
         )
         layout.addWidget(self.workspace_view)
 
-        self.workspace_view.dirty_count_changed.connect(lambda _c: self.badge_changed.emit())
+        self._saved_on_close = False
+        self.workspace_view.dirty_count_changed.connect(self._on_dirty_count_changed)
 
     @property
     def module_id(self) -> str:
@@ -226,14 +227,21 @@ class NotepadModule(QWidget):
             tooltip=self._translator.t("platform.module_notepad"),
         )
 
+    def _on_dirty_count_changed(self, _count: int) -> None:
+        self._saved_on_close = False
+        self.badge_changed.emit()
+
     def can_close(self) -> bool:
         """Auto-save all unsaved disk files and persist drafts cleanly without prompting."""
         self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        self._saved_on_close = True
         return True
 
     def shutdown(self) -> None:
         """Persist final unsaved edits/session snapshot and stop timers on exit."""
-        self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        if not self._saved_on_close:
+            self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        self._saved_on_close = False
         self.workspace_view.shutdown_timers()
 
     def closeEvent(self, event: QCloseEvent) -> None:

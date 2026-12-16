@@ -87,6 +87,7 @@ _EXCLUDED_BINARY_PREFIXES = (
     "qt6network",
     "qt6opengl",
     "qt6virtualkeyboard",
+    "qdirect2d",
 )
 a.binaries = [
     entry

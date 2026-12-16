@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from functools import partial
 from pathlib import Path
 
@@ -102,13 +103,13 @@ class MarkdownTabPane(QWidget):
             self.preview.show()
             self.splitter.setSizes([1, 1])
             self.refresh_preview_now()
-            if was_edit:
+            if was_edit and self.isVisible():
                 fade_in_widget(self.preview, duration_ms=140)
         else:
             self.editor.hide()
             self.preview.show()
             self.refresh_preview_now()
-            if was_edit:
+            if was_edit and self.isVisible():
                 fade_in_widget(self.preview, duration_ms=140)
 
     def cycle_view_mode(self) -> ViewMode:
@@ -129,7 +130,8 @@ class MarkdownTabPane(QWidget):
         self._render_generation += 1
         gen = self._render_generation
 
-        if len(text.encode("utf-8")) <= self._large_file_limit:
+        async_limit = min(self._large_file_limit, 16_384)
+        if len(text) <= async_limit:
             html_doc = self._renderer.render_html(text, theme_name=theme)
             self.preview.set_markdown_html(
                 html_doc,
@@ -148,11 +150,12 @@ class MarkdownTabPane(QWidget):
     def _on_async_render_done(self, gen: int, ratio: float, html_doc: object) -> None:
         if gen != self._render_generation or not isinstance(html_doc, str):
             return
-        self.preview.set_markdown_html(
-            html_doc,
-            base_dir=self._base_dir,
-            scroll_ratio=ratio,
-        )
+        with contextlib.suppress(RuntimeError):
+            self.preview.set_markdown_html(
+                html_doc,
+                base_dir=self._base_dir,
+                scroll_ratio=ratio,
+            )
 
     def _on_text_changed(self) -> None:
         if self._view_mode is not ViewMode.EDIT:

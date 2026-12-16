@@ -154,3 +154,23 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
 * **Tiêu chí hoàn thành (DoD):**
   * Thêm app mẫu thứ 3 vào `src/sap/apps/` không cần sửa bất kỳ dòng code nào của `Vault` hay `Notepad`.
   * Giữ nguyên 100% cổng kiểm định chất lượng CI/CD, bảo mật Vault và ngưỡng đóng gói `< 60 MB`.
+
+---
+
+### Hậu M11 (`V1.1.1`) — Khắc Phục Crash Khởi Động & Tối Ưu Hiệu Năng Cốt Lõi
+
+* **Mục tiêu:** Loại bỏ hoàn toàn hiện tượng mở app phải double-click 2 lần trên Windows 10/11 và tối ưu toàn diện chuỗi khởi động, lõi Vault/SQLite và trình soạn thảo Notepad nhưng vẫn giữ nguyên 100% bất biến bảo mật và tách biệt zero-bridge.
+* **Các hạng mục đã hoàn tất & kiểm chứng thực tế:**
+  1. **Sửa lỗi gốc P0:**
+     * Sửa `FlowLayout` truyền nhầm `self.empty_card` thay vì `actions_wrap` trong `NotepadWorkspaceView`, loại bỏ 100% cảnh báo `QLayout` và lỗi `0xc0000005` trong `Qt6Widgets.dll` lúc khởi tạo Focus Chain.
+     * Sửa self-deadlock `2.000 ms` giữa `_lock` và `_ready.wait()` trong `Win32SessionMonitor.start()` (`~10.8 ms` sau sửa).
+     * Bổ sung `faulthandler` ghi ra `%LOCALAPPDATA%\SAP\logs\crash.log` và `QSplashScreen` hiển thị phản hồi ngay khi mở app.
+  2. **Tối ưu Khởi động & Platform (`~4.9×` nhanh hơn):**
+     * Kiểm tra CLI `--check` và Single-Instance IPC trước khi nạp `PySide6`; chuyển lazy-import cho `argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py` và thuộc tính `sap.platform`; truyền sẵn `AppSettings` đã load cho `build_main_window()`; cập nhật từng nút thay vì lặp lại trên mỗi lần `register_module()`.
+     * Đo thực tế: `SAP.exe --check` `~614–662 ms`; Warm `import sap.main` `~523 ms`; Warm `build_main_window` `~1.39s`.
+  3. **Tối ưu Vault Core & SQLite:**
+     * Tái sử dụng `AeadCipher` (`build_aead_cipher`) theo lô (`decrypt_entry x1000` còn `~14.6 ms`); gom xóa Trash thành 1 transaction (`empty_trash` 50 mục còn `~10.4 ms`); kiểm tra Quick Unlock 1 pass read-only (`~3.6 ms`); cache `_search_index` in-memory tự hủy khi Lock (`search_entries` 1.000 mục còn `~0.70 ms`); chạy Security Audit bất đồng bộ trên `QThreadPool` và `Workbook(write_only=True)` khi Export Excel.
+  4. **Tối ưu Notepad & Markdown:**
+     * Gộp transformer danh sách + XSS sanitizer thành 1-pass `_SafeQtListHtmlTransformer`, cache CSS `@lru_cache`, hạ ngưỡng preview bất đồng bộ xuống `min(limit, 16 KB)`; chuyển quét thư mục sang `os.scandir` (`~8.5 ms` / 288 tệp) kèm `defer_scan`; thuật toán đánh số Ordered List `O(N)` (`~16 ms` / 2.000 dòng trống); tách `update_cursor`/`update_quick` + debounce stats `180 ms`; gộp lưu khi đóng không trùng lặp giữa `can_close()` và `shutdown()`; Export HTML/PDF tương tác chạy nền.
+  5. **Đóng gói & Kiểm định:**
+     * Loại thêm plugin `qdirect2d` không dùng: `dist/SAP` đạt `76.75 MB`, `dist/SAP-win64-portable.zip` đạt **`32.06 MB`** (`< 60 MB`), `SAP.exe --smoke` pass sạch, 159/159 test pass với độ phủ `crypto` `100%` và `database` `97%`.

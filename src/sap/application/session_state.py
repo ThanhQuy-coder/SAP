@@ -10,7 +10,7 @@ from pathlib import Path
 from sap.core.crypto import zero_bytearray
 from sap.core.exceptions import CryptoError
 from sap.core.interfaces import MemoryWiperPort
-from sap.core.models import EntryCategory, VaultEntry, VaultMeta, normalize_category
+from sap.core.models import EntryCategory, VaultEntry, VaultMeta, category_slug, normalize_category
 
 DEFAULT_SENSITIVE_REAUTH_SECONDS = 300
 
@@ -42,6 +42,8 @@ class UnlockedSession:
         self._time_fn = time_fn
         self._sensitive_verified_at: float | None = None
         self._custom_categories: list[str] = []
+        self._categories_version: int = 0
+        self._search_index: dict[str, str] = {}
         self._locked = False
 
         for entry in entries.values():
@@ -112,6 +114,36 @@ class UnlockedSession:
             if existing.casefold() == folded:
                 return existing
         self._custom_categories.append(normalized)
+        self._categories_version += 1
+        return normalized
+
+    @property
+    def categories_version(self) -> int:
+        """Return monotonically increasing version bumped when session custom categories grow."""
+        return self._categories_version
+
+    def get_normalized_haystack(
+        self,
+        entry: VaultEntry,
+        normalizer: Callable[[str], str],
+    ) -> str:
+        """Return cached normalized search haystack for an entry, building it once."""
+        if self._locked:
+            raise CryptoError("Vault session is locked")
+        cached = self._search_index.get(entry.entry_id)
+        if cached is not None:
+            return cached
+        haystack = " ".join(
+            [
+                entry.title,
+                entry.username,
+                entry.url,
+                category_slug(entry.category),
+                " ".join(entry.tags),
+            ]
+        )
+        normalized = normalizer(haystack)
+        self._search_index[entry.entry_id] = normalized
         return normalized
 
     def list_custom_categories(self) -> list[str]:
@@ -151,12 +183,14 @@ class UnlockedSession:
             raise CryptoError("Vault session is locked")
         self.register_custom_category(entry.category)
         self._entries[entry.entry_id] = entry
+        self._search_index.pop(entry.entry_id, None)
 
     def remove_entry(self, entry_id: str) -> None:
         """Remove an entry from the in-memory session cache."""
         if self._locked:
             raise CryptoError("Vault session is locked")
         self._entries.pop(entry_id, None)
+        self._search_index.pop(entry_id, None)
 
     def lock(self) -> None:
         """Clear decrypted entries, zero the DEK buffer in RAM, and clear reauth state."""
@@ -167,6 +201,7 @@ class UnlockedSession:
             entry.notes = ""
             entry.totp_secret = ""
         self._entries.clear()
+        self._search_index.clear()
         self._custom_categories.clear()
         self._sensitive_verified_at = None
         zero_bytearray(self._dek, wiper=self._wiper)

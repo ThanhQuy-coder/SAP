@@ -158,7 +158,7 @@
   * `Split`: Raw Editor bên trái + Live Preview (`QTextBrowser`) bên phải thông qua `QSplitter` có thể kéo chỉnh tỷ lệ.
   * `Preview`: 100% không gian đọc tài liệu đã render.
 * **Parser GFM & Render CSS:**
-  * Dùng parser Markdown chuẩn CommonMark/GFM thuần Python (`markdown-it-py` + extension bảng, strikethrough, task list, autolink) chuyển Markdown → HTML sạch → CSS nội tuyến sinh động theo `ThemePalette` (`dark` / `light`), hỗ trợ hiển thị đẹp:
+  * Dùng parser Markdown chuẩn CommonMark/GFM thuần Python (`markdown-it-py` khởi tạo lười lần đầu + extension bảng, strikethrough) chuyển Markdown → bộ biến đổi HTML một lượt (`_SafeQtListHtmlTransformer` vừa dựng list/Task Card vừa lọc whitelist XSS) → CSS nội tuyến cache qua `@lru_cache` theo `ThemePalette` (`dark` / `light`), hỗ trợ hiển thị đẹp:
     * Tiêu đề có đường gạch chân/khoảng cách thoáng.
     * Bảng GFM (`<table>`) có viền và nền xen kẽ dễ đọc.
     * Code block & inline code dùng font monospace + nền `bg_elevated`.
@@ -166,8 +166,8 @@
     * Danh sách dấu chấm / đánh số đặt khoảng cách giữa ký hiệu và chữ ~`1,27 cm` (`48px`), thụt lề đoạn văn `\t` kiểu Word được giữ nguyên trong preview.
     * Task list (`[ ]` / `[x]`) hiển thị dạng **Task Card** hiện đại (loại bỏ dấu chấm đầu dòng, viền trái nhấn màu trạng thái, ô checkbox căn giữa và gạch ngang chữ khi hoàn thành).
 * **Hiệu năng & Đồng bộ cuộn:**
-  * Debounce cập nhật preview `150 ms` sau lần gõ cuối; đối với tệp lớn hơn `large_file_preview_limit_bytes` (mặc định `1 MB`), chạy render trên `QThreadPool` hoặc hiển thị nút "Render Preview theo yêu cầu" để không bao giờ block GUI thread.
-  * Đồng bộ vị trí cuộn theo tỷ lệ phần trăm giữa khung Editor và khung Preview (có nút bật/tắt Sync Scroll).
+  * Debounce cập nhật preview `150 ms` sau lần gõ cuối; đối với tài liệu vượt ngưỡng `min(large_file_preview_limit_bytes, 16 KB)`, tự động đẩy render sang `QThreadPool` theo generation counter để không bao giờ block GUI thread (`50 KB` chỉ `~307 ms` trong worker).
+  * Đồng bộ vị trí cuộn theo tỷ lệ phần trăm giữa khung Editor và khung Preview (có nút bật/tắt Sync Scroll); lưu giữ bộ lọc đường dẫn, chỉ tính lại `DocumentStats` theo debounce `180 ms` khi gõ, và cập nhật cursor trực tiếp `update_cursor` (`O(1)`) khi di chuyển con trỏ.
 
 ### 4.4. Find & Replace và Status Bar
 
@@ -181,7 +181,7 @@
 ## 5. Đặc Tả Mở Rộng Năng Suất Công Việc — Pha 2 (Work Workspace)
 
 1. **File Explorer & Folder Tree Sidebar (Có thể ẩn/hiện qua `Ctrl+B` phụ hoặc `Ctrl+Shift+E`):**
-   * Mở một thư mục tài liệu (`Open Folder...`), dán nhanh đường dẫn thư mục, định vị thư mục của ghi chú đang mở, hoặc quay lên 1 cấp thư mục (`Up`, `Alt+Up`); nhấn đúp vào thư mục để đi sâu vào thư mục đó như Windows Explorer.
+   * Quét thư mục workspace bằng `os.scandir` (`~8.5 ms` cho ~300 node, nhanh hơn ~31× so với `Path.iterdir`) và hoãn quét (`defer_scan`) lúc khởi động nếu đang mở tab Ghi chú; mở thư mục làm việc (`Open Folder...`), dán nhanh đường dẫn thư mục, định vị thư mục của ghi chú đang mở, hoặc quay lên 1 cấp thư mục (`Up`, `Alt+Up`); nhấn đúp vào thư mục để đi sâu vào thư mục đó như Windows Explorer.
    * Hiển thị toàn bộ tệp (loại trừ `.git`, `.venv`, `node_modules`, `__pycache__`): nhấp để mở tệp `.txt`/`.md` trong tab Notepad, hoặc **nhấn đúp / Enter vào tệp khác định dạng** (ảnh, PDF, Office...) để mở bằng ứng dụng mặc định trên Windows.
    * Cho phép tạo tệp mới (`.md`/`.txt`), tạo thư mục con, **đổi tên nhanh bằng phím `F2`** (tự động đồng bộ đường dẫn/tiêu đề tab đang mở), hoặc **xóa (`Delete`) vào Thùng rác Windows** có hộp thoại xác nhận.
 2. **Document Outline (Mục lục `H1–H6`):**
@@ -193,8 +193,8 @@
 4. **External File Watcher:**
    * Theo dõi thay đổi từ tiến trình ngoài (`git pull`, trình biên tập khác) cho các tab đã gắn đường dẫn đĩa; khi nội dung đĩa đổi khác hash lần đọc/lưu cuối, hiển thị thanh thông báo không chặn (non-blocking info bar) cho phép **Reload from Disk** hoặc **Keep Current Buffer**.
 5. **Export HTML & PDF (Zero `QtWebEngine`/`QtPdf`):**
-   * **Export `.html`:** Xuất bản HTML tự chứa (embedded CSS theo Dark hoặc Light theme tùy chọn).
-   * **Export `.pdf`:** Dùng `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) để xuất tài liệu Markdown thành PDF sạch đẹp chuẩn cỡ chữ (`H1 = 16pt`, `H2–H6 = 14pt`, chữ thường `13pt`) kèm thông báo nổi `FloatingToast` có nút mở thư mục đích.
+   * **Export `.html`:** Xuất bản HTML tự chứa (embedded CSS theo Dark hoặc Light theme tùy chọn); thao tác từ menu/Command Palette chạy nền trên `QThreadPool`.
+   * **Export `.pdf`:** Worker `QThreadPool` render trước tài liệu HTML theo light palette, sau đó `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) xuất PDF sạch đẹp chuẩn cỡ chữ (`H1 = 16pt`, `H2–H6 = 14pt`, chữ thường `13pt`) và ghi atomic kèm thông báo nổi `FloatingToast` có nút mở thư mục đích.
 
 ---
 
@@ -229,6 +229,6 @@
 ## 7. Ngân Sách Đóng Gói & Kiểm Định (`< 60 MB` & CI/CD)
 
 * **Thư viện bổ sung dự kiến:** `markdown-it-py` (thuần Python, MIT, ~250 KB; hoặc thêm `mdit-py-plugins` nếu cần plugin mở rộng nhẹ). Không thêm thư viện native C/C++ hay GPLv3.
-* **Module Qt loại trừ giữ nguyên:** Tiếp tục giữ `QtWebEngine*`, `QtQuick*`, `QtQml*`, `QtMultimedia*`, `Qt3D*`, `QtPdf*`, `QtSql`, `QtNetwork` trong `excludes` của [pyinstaller.spec](../packaging/pyinstaller.spec).
-* **Mục tiêu kích thước:** `dist/SAP-win64-portable.zip` (hiện `~31.3 MB`) sau khi tích hợp đầy đủ nền tảng Shell + Notepad vẫn duy trì **< 38 MB** (thấp hơn rất nhiều so với trần `< 60 MB`).
+* **Module Qt loại trừ giữ nguyên:** Tiếp tục giữ `QtWebEngine*`, `QtQuick*`, `QtQml*`, `QtMultimedia*`, `Qt3D*`, `QtPdf*`, `QtSql`, `QtNetwork` và DLL `qdirect2d` trong `excludes` / bộ lọc binary của [pyinstaller.spec](../packaging/pyinstaller.spec).
+* **Mục tiêu kích thước:** `dist/SAP-win64-portable.zip` hiện đạt **`~32.06 MB`** (`dist/SAP` giải nén **`~76.75 MB`**) dù đã tích hợp đầy đủ nền tảng Shell + Notepad + Dev Scratchpad — thấp hơn rất nhiều so với trần `< 60 MB`.
 * **Kiểm thử tự động trên GitHub Actions:** Mọi PR và push nhánh chính phải pass đầy đủ pipeline 3 tầng (`static-analysis`, `test-suite` với `QT_QPA_PLATFORM=offscreen` + test Zero-Bridge AST + coverage gate, và `packaging-smoke` chạy `packaging/build.py` `--smoke`) theo tiêu chuẩn tại [CI_CD.md](CI_CD.md).

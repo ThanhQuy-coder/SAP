@@ -35,6 +35,7 @@ from sap.apps.notepad.application import (
 )
 from sap.apps.notepad.core import (
     BinaryFileError,
+    DocumentStats,
     DocumentStorageError,
     EncodingKind,
     FindMatch,
@@ -52,6 +53,7 @@ from sap.apps.notepad.infrastructure import (
     MarkdownItRenderer,
     export_markdown_html,
     export_markdown_pdf,
+    write_rendered_html_to_pdf,
 )
 from sap.apps.notepad.presentation.editor_widget import PlainCodeEditor
 from sap.apps.notepad.presentation.find_replace_bar import FindReplaceBar
@@ -72,6 +74,7 @@ from sap.presentation.components import (
 )
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, svg_icon, themed_icon
+from sap.presentation.workers import WorkerRunnable, run_in_background
 
 
 class NotepadWorkspaceView(QWidget):
@@ -114,6 +117,8 @@ class NotepadWorkspaceView(QWidget):
         self._externally_changed_ids: set[str] = set()
         self._watcher = QFileSystemWatcher(self)
         self._saving_active = False
+        self._cached_stats: dict[str, DocumentStats] = {}
+        self._export_worker: WorkerRunnable | None = None
 
         self.setAcceptDrops(True)
 
@@ -393,6 +398,11 @@ class NotepadWorkspaceView(QWidget):
         self._outline_timer.setInterval(200)
         self._outline_timer.timeout.connect(self._refresh_outline)
 
+        self._stats_timer = QTimer(self)
+        self._stats_timer.setSingleShot(True)
+        self._stats_timer.setInterval(180)
+        self._stats_timer.timeout.connect(self._recompute_active_stats)
+
         self._saving_pulse_timer = QTimer(self)
         self._saving_pulse_timer.setSingleShot(True)
         self._saving_pulse_timer.setInterval(320)
@@ -568,20 +578,18 @@ class NotepadWorkspaceView(QWidget):
         self.empty_subtitle_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_subtitle_lbl.setWordWrap(True)
 
-        actions_row = FlowLayout(self.empty_card, margin=4, h_spacing=8, v_spacing=8)
-        self.empty_new_btn = QPushButton(self.empty_card)
+        actions_wrap = QWidget(self.empty_card)
+        actions_wrap.setObjectName("TransparentRow")
+        actions_row = FlowLayout(actions_wrap, margin=4, h_spacing=8, v_spacing=8)
+        self.empty_new_btn = QPushButton(actions_wrap)
         self.empty_new_btn.setObjectName("NpPrimaryPill")
-        self.empty_open_btn = QPushButton(self.empty_card)
+        self.empty_open_btn = QPushButton(actions_wrap)
         self.empty_open_btn.setObjectName("NpGhostBtn")
-        self.empty_folder_btn = QPushButton(self.empty_card)
+        self.empty_folder_btn = QPushButton(actions_wrap)
         self.empty_folder_btn.setObjectName("NpGhostBtn")
         for btn in (self.empty_new_btn, self.empty_open_btn, self.empty_folder_btn):
             btn.setIconSize(QSize(15, 15))
             actions_row.addWidget(btn)
-
-        actions_wrap = QWidget(self.empty_card)
-        actions_wrap.setObjectName("TransparentRow")
-        actions_wrap.setLayout(actions_row)
 
         self.empty_recent_heading_lbl = QLabel(self.empty_card)
         self.empty_recent_heading_lbl.setObjectName("MutedLabel")
@@ -619,7 +627,7 @@ class NotepadWorkspaceView(QWidget):
         if self._settings.notepad.recent_folders:
             first_dir = Path(self._settings.notepad.recent_folders[0])
             if first_dir.is_dir():
-                self.sidebar.set_root_folder(first_dir)
+                self.sidebar.set_root_folder(first_dir, defer_scan=True)
         if self._settings.notepad.restore_session:
             snapshot = self._session_svc.load()
             if snapshot is not None and snapshot.tabs:
@@ -852,7 +860,7 @@ class NotepadWorkspaceView(QWidget):
         return True
 
     def export_current_html_dialog(self) -> Path | None:
-        """Export active document to self-contained themed HTML file."""
+        """Export active document to self-contained themed HTML file asynchronously."""
         doc = self.current_document()
         if doc is None:
             return None
@@ -868,7 +876,20 @@ class NotepadWorkspaceView(QWidget):
         )
         if not selected:
             return None
-        return self.export_current_to_html(Path(selected))
+        dest = Path(selected)
+        theme_name = self._settings.theme
+        self._export_worker = run_in_background(
+            export_markdown_html,
+            dest,
+            doc.content,
+            theme_name=theme_name,
+            renderer=self._md_renderer,
+            on_success=lambda written: self._on_async_export_success(
+                "notepad.export_html_done", written
+            ),
+            on_error=self._on_async_export_error,
+        )
+        return dest.resolve()
 
     def export_current_to_html(self, dest: Path) -> Path | None:
         """Programmatically export active document as HTML."""
@@ -885,7 +906,7 @@ class NotepadWorkspaceView(QWidget):
         return written
 
     def export_current_pdf_dialog(self) -> Path | None:
-        """Export active document to PDF via QPdfWriter."""
+        """Export active document to PDF via background HTML render + QPdfWriter."""
         doc = self.current_document()
         if doc is None:
             return None
@@ -901,7 +922,39 @@ class NotepadWorkspaceView(QWidget):
         )
         if not selected:
             return None
-        return self.export_current_to_pdf(Path(selected))
+        dest = Path(selected)
+        self._export_worker = run_in_background(
+            self._md_renderer.render_html,
+            doc.content,
+            theme_name="light",
+            for_pdf=True,
+            on_success=partial(self._on_async_pdf_html_ready, dest),
+            on_error=self._on_async_export_error,
+        )
+        return dest.resolve()
+
+    def _on_async_pdf_html_ready(self, dest: Path, html_doc: object) -> None:
+        if not isinstance(html_doc, str):
+            return
+        try:
+            written = write_rendered_html_to_pdf(dest, html_doc)
+        except DocumentStorageError as exc:
+            self._on_async_export_error(exc)
+            return
+        self._on_async_export_success("notepad.export_pdf_done", written)
+
+    def _on_async_export_success(self, msg_key: str, written: object) -> None:
+        self._export_worker = None
+        if isinstance(written, Path):
+            self.export_toast.show_export_success(msg_key, written)
+
+    def _on_async_export_error(self, _exc: Exception) -> None:
+        self._export_worker = None
+        QMessageBox.warning(
+            self,
+            self._translator.t("errors.title"),
+            self._translator.t("errors.storage"),
+        )
 
     def export_current_to_pdf(self, dest: Path) -> Path | None:
         """Programmatically export active document as PDF using QPdfWriter."""
@@ -982,6 +1035,7 @@ class NotepadWorkspaceView(QWidget):
         self._auto_save_timer.stop()
         self._session_timer.stop()
         self._outline_timer.stop()
+        self._stats_timer.stop()
         self._saving_pulse_timer.stop()
         self.export_toast.dismiss()
 
@@ -1440,7 +1494,7 @@ class NotepadWorkspaceView(QWidget):
         self._sync_markdown_toolbar()
         self._refresh_outline()
         self._refresh_header_meta()
-        self._refresh_status_bar()
+        self._refresh_status_bar(force_stats=True)
         self._sync_sidebar_notes()
         self._emit_dirty_count()
 
@@ -1699,6 +1753,7 @@ class NotepadWorkspaceView(QWidget):
         if doc is not None and doc.file_path is not None:
             self._unwatch_path(doc.file_path)
         self._externally_changed_ids.discard(doc_id)
+        self._cached_stats.pop(doc_id, None)
         self._editors.pop(doc_id, None)
         pane = self._panes.pop(doc_id, None)
         if pane is not None:
@@ -1798,11 +1853,23 @@ class NotepadWorkspaceView(QWidget):
         self._update_tab_title(doc)
         if editor is self.current_editor():
             self._refresh_header_meta()
-            self._refresh_status_bar()
+            if doc_id not in self._cached_stats:
+                self._refresh_status_bar(force_stats=True)
+            else:
+                self.status_bar.update_quick(
+                    line=doc.cursor_line,
+                    col=doc.cursor_col,
+                    dirty=doc.dirty,
+                    saving=self._saving_active,
+                )
+                self._stats_timer.start()
             self._outline_timer.start()
             if self.find_bar.isVisible():
                 self._run_find(self.find_bar.current_query(), preserve_index=self._match_idx)
-        self._sync_sidebar_notes()
+        active_doc = self.current_document()
+        active_id = active_doc.doc_id if active_doc is not None else None
+        if not self.sidebar.update_single_note(doc, active_id):
+            self._sync_sidebar_notes()
         self._schedule_session_save()
         self._schedule_auto_save()
         self._emit_dirty_count()
@@ -1813,7 +1880,7 @@ class NotepadWorkspaceView(QWidget):
             doc.cursor_line = line
             doc.cursor_col = col
         if self._editors.get(doc_id) is self.current_editor():
-            self._refresh_status_bar()
+            self.status_bar.update_cursor(line, col)
 
     def _on_active_tab_changed(self, _index: int) -> None:
         self._sync_workspace_state()
@@ -1931,12 +1998,18 @@ class NotepadWorkspaceView(QWidget):
         if editor is not None:
             editor.set_font_size(self._settings.notepad.font_size)
 
-    def _refresh_status_bar(self) -> None:
+    def _recompute_active_stats(self) -> None:
+        self._refresh_status_bar(force_stats=True)
+
+    def _refresh_status_bar(self, *, force_stats: bool = False) -> None:
         doc = self.current_document()
         if doc is None:
             self.status_bar.set_empty_state()
             return
-        stats = compute_document_stats(doc.content)
+        stats = self._cached_stats.get(doc.doc_id)
+        if force_stats or stats is None:
+            stats = compute_document_stats(doc.content)
+            self._cached_stats[doc.doc_id] = stats
         self.status_bar.update_state(
             line=doc.cursor_line,
             col=doc.cursor_col,

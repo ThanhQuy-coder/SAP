@@ -80,6 +80,10 @@ class VaultRepository(Protocol):
         """Permanently delete an entry row (overwritten via PRAGMA secure_delete=ON)."""
         ...
 
+    def delete_entries_permanent(self, entry_ids: Sequence[str]) -> None:
+        """Permanently delete multiple entry rows in a single atomic transaction."""
+        ...
+
     def replace_all_crypto(
         self,
         default_cipher_id: CipherAlgorithm,
@@ -96,4 +100,8 @@ class VaultRepository(Protocol):
 
     def validate_vault_file(self, path: Path) -> bool:
         """Verify SQLite header, schema tables, and presence of a password slot."""
+        ...
+
+    def inspect_quick_unlock_meta(self, path: Path) -> tuple[str, bool] | None:
+        """Read ``(vault_id, has_quick_unlock_slot)`` in one read-only SQLite pass."""
         ...

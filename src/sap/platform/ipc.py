@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from sap.application import default_app_data_dir
+from sap.application.settings_service import default_app_data_dir
 
 _MAX_PAYLOAD_BYTES = 65_536
 

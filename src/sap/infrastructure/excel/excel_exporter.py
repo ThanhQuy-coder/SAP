@@ -8,11 +8,10 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
-from msoffcrypto.format.ooxml import OOXMLFile
-from openpyxl import Workbook
-
 from sap.core.exceptions import ExportError
 from sap.core.models.entry import VaultEntry, category_slug
+
+# Heavy Excel dependencies (`openpyxl`, `msoffcrypto`) load lazily inside `export_encrypted`.
 
 _HEADERS = (
     "Entry ID",
@@ -58,13 +57,14 @@ class MsOffCryptoExcelExporter:
         resolved.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = resolved.parent / f".{resolved.name}.{uuid.uuid4().hex}.tmp"
 
+        from msoffcrypto.format.ooxml import OOXMLFile
+        from openpyxl import Workbook
+        from openpyxl.cell import WriteOnlyCell
+
         plain_buf = io.BytesIO()
-        wb = Workbook()
+        wb = Workbook(write_only=True)
         try:
-            ws = wb.active
-            if ws is None:  # pragma: no cover
-                raise ExportError("Failed to initialize Excel worksheet")
-            ws.title = "SAP Vault"
+            ws = wb.create_sheet(title="SAP Vault")
             ws.append(list(_HEADERS))
 
             for entry in entries:
@@ -82,12 +82,13 @@ class MsOffCryptoExcelExporter:
                     entry.updated_at,
                     entry.password_updated_at,
                 ]
-                ws.append(row_values)
-                row_idx = ws.max_row
-                for col_idx in range(1, len(row_values) + 1):
-                    cell = ws.cell(row=row_idx, column=col_idx)
+                row_cells = []
+                for val in row_values:
+                    cell = WriteOnlyCell(ws, value=val)
                     cell.data_type = "s"
                     cell.number_format = "@"
+                    row_cells.append(cell)
+                ws.append(row_cells)
 
             wb.save(plain_buf)
             plain_buf.seek(0)

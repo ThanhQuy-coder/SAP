@@ -13,6 +13,12 @@ _TASK_LINE_RE = re.compile(r"^(\s*(?:>\s*)*)([-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)
 _UNORDERED_LINE_RE = re.compile(r"^(\s*(?:>\s*)*)([-*+])\s+(.*)$")
 _ORDERED_LINE_RE = re.compile(r"^(\s*(?:>\s*)*)(\d+)([.)])\s+(.*)$")
 _SPLIT_HEAD_RE = re.compile(r"^(\s*)((?:>\s*)*)(.*)$")
+_TASK_REST_RE = re.compile(r"^([-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)$")
+_ORD_MARKER_RE = re.compile(r"^(\d+)([.)])$")
+_UNORD_REST_RE = re.compile(r"^([-*+])\s+(.*)$")
+_ORD_REST_RE = re.compile(r"^(\d+)([.)])\s+(.*)$")
+_HEAD_REST_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_OUTER_QUOTE_RE = re.compile(r"^>\s?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,12 +42,12 @@ def parse_markdown_line(line: str) -> ParsedMarkdownLine:
     indent = head_m.group(1) if head_m else ""
     raw_quotes = head_m.group(2) if head_m else ""
     rest = head_m.group(3) if head_m else line
-    quote_prefix = "".join("> " for _ in re.finditer(r">", raw_quotes))
+    quote_prefix = "> " * raw_quotes.count(">")
 
-    task_m = re.match(r"^([-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)$", rest)
+    task_m = _TASK_REST_RE.match(rest)
     if task_m:
         marker, state, body = task_m.groups()
-        ord_m = re.match(r"^(\d+)([.)])$", marker)
+        ord_m = _ORD_MARKER_RE.match(marker)
         return ParsedMarkdownLine(
             indent=indent,
             quote_prefix=quote_prefix,
@@ -54,7 +60,7 @@ def parse_markdown_line(line: str) -> ParsedMarkdownLine:
             body=body,
         )
 
-    unord_m = re.match(r"^([-*+])\s+(.*)$", rest)
+    unord_m = _UNORD_REST_RE.match(rest)
     if unord_m:
         marker, body = unord_m.groups()
         return ParsedMarkdownLine(
@@ -69,7 +75,7 @@ def parse_markdown_line(line: str) -> ParsedMarkdownLine:
             body=body,
         )
 
-    ord_line_m = re.match(r"^(\d+)([.)])\s+(.*)$", rest)
+    ord_line_m = _ORD_REST_RE.match(rest)
     if ord_line_m:
         num_str, sep, body = ord_line_m.groups()
         return ParsedMarkdownLine(
@@ -84,7 +90,7 @@ def parse_markdown_line(line: str) -> ParsedMarkdownLine:
             body=body,
         )
 
-    heading_m = re.match(r"^(#{1,6})\s+(.*)$", rest)
+    heading_m = _HEAD_REST_RE.match(rest)
     if heading_m:
         hashes, body = heading_m.groups()
         return ParsedMarkdownLine(
@@ -227,7 +233,7 @@ def toggle_quote_lines(lines: list[str]) -> list[str]:
         rest = m.group(3) if m else line
         if all_quoted:
             # Remove exactly one outer '>' marker cleanly
-            stripped = re.sub(r"^>\s?", "", raw_quotes, count=1)
+            stripped = _OUTER_QUOTE_RE.sub("", raw_quotes, count=1)
             out.append(f"{indent}{stripped}{rest}")
         else:
             out.append(f"{indent}> {raw_quotes}{rest}")
@@ -325,6 +331,14 @@ def renumber_ordered_lists(
     blank line when subsequent numbered items do not explicitly restart at ``1``.
     """
     result = list(lines)
+    n_lines = len(result)
+    next_non_blank_idx = [-1] * n_lines
+    next_seen = -1
+    for i in range(n_lines - 1, -1, -1):
+        if result[i].strip():
+            next_seen = i
+        next_non_blank_idx[i] = next_seen
+
     # Key: (indent, quote_prefix) -> next expected number
     counters: dict[tuple[str, str], int] = {}
     in_fence = False
@@ -349,12 +363,9 @@ def renumber_ordered_lists(
             continue
 
         if not line.strip():
-            # Check next non-blank line to decide if blank line separates distinct lists
-            next_parsed: ParsedMarkdownLine | None = None
-            for look_idx in range(idx + 1, len(result)):
-                if result[look_idx].strip():
-                    next_parsed = parse_markdown_line(result[look_idx])
-                    break
+            # O(1) lookup of next non-blank line to decide if blank line separates distinct lists
+            look_idx = next_non_blank_idx[idx]
+            next_parsed = parse_markdown_line(result[look_idx]) if look_idx != -1 else None
             if next_parsed is not None and next_parsed.list_kind == "ordered":
                 key = (next_parsed.indent, next_parsed.quote_prefix)
                 if key in counters and next_parsed.ordered_num == 1:

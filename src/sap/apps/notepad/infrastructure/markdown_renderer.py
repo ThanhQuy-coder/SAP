@@ -6,11 +6,16 @@ import html
 import re
 import secrets
 from dataclasses import dataclass, field
+from functools import lru_cache
 from html.parser import HTMLParser
-
-from markdown_it import MarkdownIt
+from typing import TYPE_CHECKING
 
 from sap.presentation.themes import get_palette
+
+if TYPE_CHECKING:
+    from markdown_it import MarkdownIt
+
+# Heavy MarkdownIt parser is imported lazily on first MarkdownItRenderer initialization.
 
 _ALLOWED_TAGS = frozenset(
     {
@@ -81,16 +86,17 @@ class _ListContext:
     active_sub_lists: list[str] = field(default_factory=list)
 
 
-class _QtListHtmlTransformer(HTMLParser):
-    """Transforms ``<ul>/<ol>`` into 1.27 cm spaced lists and modern Task Cards."""
+class _SafeQtListHtmlTransformer(HTMLParser):
+    """Single-pass XSS-sanitizing ``<ul>/<ol>`` transformer emitting spaced lists & Task Cards."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self._root_out: list[str] = []
         self._stack: list[_ListContext] = []
+        self._blocked_depth = 0
 
     def result(self) -> str:
-        """Return transformed HTML fragment."""
+        """Return sanitized and transformed HTML fragment."""
         return "".join(self._root_out)
 
     def _emit_html(self, fragment: str) -> None:
@@ -103,6 +109,11 @@ class _QtListHtmlTransformer(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower = tag.lower()
+        if lower in _BLOCKED_CONTENT_TAGS:
+            self._blocked_depth += 1
+            return
+        if self._blocked_depth > 0 or lower not in _ALLOWED_TAGS:
+            return
         if lower in {"ul", "ol"}:
             start = 1
             if lower == "ol":
@@ -118,16 +129,25 @@ class _QtListHtmlTransformer(HTMLParser):
             top.active_sub_lists = []
             return
 
-        attr_str = self._format_attrs(attrs)
+        safe_attrs = _SanitizingHtmlParser._filter_attrs(lower, attrs)
+        attr_str = "".join(f' {k}="{html.escape(v, quote=True)}"' for k, v in safe_attrs)
         self._emit_html(f"<{lower}{attr_str}>")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower = tag.lower()
-        attr_str = self._format_attrs(attrs)
+        if self._blocked_depth > 0 or lower not in _ALLOWED_TAGS:
+            return
+        safe_attrs = _SanitizingHtmlParser._filter_attrs(lower, attrs)
+        attr_str = "".join(f' {k}="{html.escape(v, quote=True)}"' for k, v in safe_attrs)
         self._emit_html(f"<{lower}{attr_str}>")
 
     def handle_endtag(self, tag: str) -> None:
         lower = tag.lower()
+        if lower in _BLOCKED_CONTENT_TAGS:
+            self._blocked_depth = max(0, self._blocked_depth - 1)
+            return
+        if self._blocked_depth > 0 or lower not in _ALLOWED_TAGS:
+            return
         if lower == "li" and self._stack:
             top = self._stack[-1]
             raw_body = "".join(top.active_buf or []).strip()
@@ -188,17 +208,16 @@ class _QtListHtmlTransformer(HTMLParser):
             self._emit_html(f"</{lower}>")
 
     def handle_data(self, data: str) -> None:
-        self._emit_html(html.escape(data, quote=False))
+        if self._blocked_depth == 0:
+            self._emit_html(html.escape(data, quote=False))
 
     def handle_entityref(self, name: str) -> None:
-        self._emit_html(f"&{name};")
+        if self._blocked_depth == 0:
+            self._emit_html(f"&{name};")
 
     def handle_charref(self, name: str) -> None:
-        self._emit_html(f"&#{name};")
-
-    @staticmethod
-    def _format_attrs(attrs: list[tuple[str, str | None]]) -> str:
-        return "".join(f' {k}="{html.escape(v or "", quote=True)}"' for k, v in attrs)
+        if self._blocked_depth == 0:
+            self._emit_html(f"&#{name};")
 
     @staticmethod
     def _render_list_context(ctx: _ListContext) -> str:
@@ -254,6 +273,9 @@ class _QtListHtmlTransformer(HTMLParser):
                     + "</table>"
                 )
         return "".join(chunks)
+
+
+_QtListHtmlTransformer = _SafeQtListHtmlTransformer
 
 
 class _SanitizingHtmlParser(HTMLParser):
@@ -401,6 +423,7 @@ def _preprocess_word_indents(markdown_text: str, sentinel: str) -> str:
     return result
 
 
+@lru_cache(maxsize=8)
 def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
     """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette."""
     p = get_palette("light" if for_pdf else theme_name)
@@ -585,31 +608,38 @@ class MarkdownItRenderer:
     """Offline-first GFM renderer backed by ``markdown-it-py`` (zero QtWebEngine)."""
 
     def __init__(self) -> None:
-        self._md = (
-            MarkdownIt("commonmark", {"html": False, "breaks": True})
-            .enable(["table", "strikethrough"])
-            .disable("code")
-        )
+        self._md: MarkdownIt | None = None
+
+    def _get_md(self) -> MarkdownIt:
+        if self._md is None:
+            from markdown_it import MarkdownIt
+
+            self._md = (
+                MarkdownIt("commonmark", {"html": False, "breaks": True})
+                .enable(["table", "strikethrough"])
+                .disable("code")
+            )
+        return self._md
 
     def render_body_html(self, markdown_text: str) -> str:
         """Render Markdown to sanitized HTML body fragment with spaced lists & Task Cards."""
         sentinel = f"SAPIND{secrets.token_hex(4)}_"
         prepared = _preprocess_word_indents(markdown_text, sentinel)
-        raw_html = self._md.render(prepared)
+        md = self._get_md()
+        raw_html = md.render(prepared)
         with_tables = raw_html.replace(
             "<table>",
             '<table class="md-table" border="1" cellspacing="0" cellpadding="6">',
         )
-        transformer = _QtListHtmlTransformer()
+        transformer = _SafeQtListHtmlTransformer()
         transformer.feed(with_tables)
         transformer.close()
         transformed = transformer.result()
-        transformed = re.sub(
+        return re.sub(
             rf"<p>{re.escape(sentinel)}([1-4]):",
             r'<p class="md-indent-\1">',
             transformed,
         )
-        return sanitize_html_fragment(transformed)
 
     def render_html(
         self,

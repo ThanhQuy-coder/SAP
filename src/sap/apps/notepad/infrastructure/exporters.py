@@ -77,18 +77,10 @@ def export_markdown_html(
     return resolved
 
 
-def export_markdown_pdf(
-    dest: Path,
-    markdown_text: str,
-    *,
-    theme_name: str,
-    renderer: MarkdownItRenderer,
-) -> Path:
-    """Export rendered Markdown to PDF atomically using PySide6.QtGui.QPdfWriter."""
-    _ = theme_name  # PDF print output always uses clean light paper palette
+def write_rendered_html_to_pdf(dest: Path, html_doc: str) -> Path:
+    """Print pre-rendered HTML5 into an A4 PDF file atomically on the GUI thread."""
     resolved = dest.resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    html_doc = renderer.render_html(markdown_text, theme_name="light", for_pdf=True)
     tmp_path = resolved.parent / f".{resolved.name}.{uuid.uuid4().hex}.tmp"
 
     try:
@@ -110,3 +102,16 @@ def export_markdown_pdf(
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
     return resolved
+
+
+def export_markdown_pdf(
+    dest: Path,
+    markdown_text: str,
+    *,
+    theme_name: str,
+    renderer: MarkdownItRenderer,
+) -> Path:
+    """Export rendered Markdown to PDF atomically using PySide6.QtGui.QPdfWriter."""
+    _ = theme_name  # PDF print output always uses clean light paper palette
+    html_doc = renderer.render_html(markdown_text, theme_name="light", for_pdf=True)
+    return write_rendered_html_to_pdf(dest, html_doc)

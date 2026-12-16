@@ -41,36 +41,42 @@ def scan_workspace_tree(
     def _walk_dir(current: Path) -> list[WorkspaceFileNode]:
         if counter[0] >= max_entries:
             return []
+        raw_dirs: list[tuple[str, Path]] = []
+        raw_files: list[tuple[str, Path]] = []
         try:
-            entries = list(current.iterdir())
+            with os.scandir(current) as it:
+                for entry in it:
+                    name = entry.name
+                    try:
+                        if entry.is_dir(follow_symlinks=True):
+                            if name not in IGNORED_WORKSPACE_DIRS:
+                                raw_dirs.append((name, Path(entry.path)))
+                        elif entry.is_file(follow_symlinks=True):
+                            path_obj = Path(entry.path)
+                            if include_all_files or is_supported_text_extension(path_obj):
+                                raw_files.append((name, path_obj))
+                    except OSError:
+                        continue
         except OSError:
             return []
 
-        dirs = sorted(
-            (e for e in entries if e.is_dir() and e.name not in IGNORED_WORKSPACE_DIRS),
-            key=lambda p: p.name.casefold(),
-        )
-        files = sorted(
-            (
-                e
-                for e in entries
-                if e.is_file() and (include_all_files or is_supported_text_extension(e))
-            ),
-            key=lambda p: p.name.casefold(),
-        )
+        raw_dirs.sort(key=lambda item: item[0].casefold())
+        raw_files.sort(key=lambda item: item[0].casefold())
 
         nodes: list[WorkspaceFileNode] = []
-        for d in dirs:
+        for dir_name, dir_path in raw_dirs:
             if counter[0] >= max_entries:
                 break
             counter[0] += 1
-            children = tuple(_walk_dir(d))
-            nodes.append(WorkspaceFileNode(name=d.name, path=d, is_dir=True, children=children))
-        for f in files:
+            children = tuple(_walk_dir(dir_path))
+            nodes.append(
+                WorkspaceFileNode(name=dir_name, path=dir_path, is_dir=True, children=children)
+            )
+        for file_name, file_path in raw_files:
             if counter[0] >= max_entries:
                 break
             counter[0] += 1
-            nodes.append(WorkspaceFileNode(name=f.name, path=f, is_dir=False))
+            nodes.append(WorkspaceFileNode(name=file_name, path=file_path, is_dir=False))
         return nodes
 
     return _walk_dir(root)

@@ -4,53 +4,35 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import faulthandler
+import os
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication
+from typing import TYPE_CHECKING, Any
 
 from sap import __version__
-from sap.application import (
-    AuthService,
-    BackupService,
-    ClipboardService,
-    EntryService,
-    SettingsService,
-)
-from sap.apps.notepad.core import EncodingKind, LineEnding
-from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
-from sap.apps.notepad.presentation import NotepadModule
-from sap.apps.scratchpad.presentation import ScratchpadModule
-from sap.core.interfaces import ClipboardPort
-from sap.core.models import EntryCategory
-from sap.core.password import generate_password, parse_wordlist
-from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
-from sap.infrastructure.os_clipboard import (
-    InMemoryClipboardAdapter,
-    PosixClipboardAdapter,
-    Win32ClipboardAdapter,
-)
+from sap.application.settings_service import AppSettings, SettingsService
 from sap.infrastructure.resources import resource_path
-from sap.infrastructure.security import (
-    CtypesMemoryWiper,
-    Win32DpapiQuickUnlockStore,
-    Win32SessionMonitor,
-    configure_logging,
-)
-from sap.platform import MainShellWindow, SingleInstanceBridge
-from sap.platform.vault_module import VaultModule
-from sap.presentation.i18n import Translator
+from sap.infrastructure.security.logging_config import configure_logging, default_log_dir
+from sap.platform.ipc import SingleInstanceBridge
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QSplashScreen
+
+    from sap.platform.shell_window import MainShellWindow
 
 
-class _IpcDispatcher(QObject):
-    """Bridges background SingleInstanceBridge notifications onto the Qt GUI thread."""
+def _create_ipc_dispatcher(parent: Any) -> Any:
+    """Create a QObject bridge delivering IPC open requests onto the GUI thread."""
+    from PySide6.QtCore import QObject, Signal
 
-    request_received = Signal(object, object)
+    class _IpcDispatcher(QObject):
+        request_received = Signal(object, object)
+
+    return _IpcDispatcher(parent)
 
 
 def parse_cli_args(args: Sequence[str]) -> tuple[bool, bool, str | None, list[Path]]:
@@ -73,6 +55,8 @@ def apply_external_open_request(
     file_paths: Sequence[Path],
 ) -> None:
     """Open forwarded files in Notepad or switch module cleanly without disturbing Vault."""
+    from sap.apps.notepad.presentation import NotepadModule
+
     if file_paths:
         shell.activate_module("notepad")
         notepad = shell.registry.get("notepad")
@@ -90,8 +74,37 @@ def apply_external_open_request(
     shell.activateWindow()
 
 
-def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
+def build_main_window(
+    *,
+    headless_clipboard: bool = False,
+    settings: AppSettings | None = None,
+) -> MainShellWindow:
     """Wire all Clean Architecture dependencies and construct MainShellWindow."""
+    from sap.application import (
+        AuthService,
+        BackupService,
+        ClipboardService,
+        EntryService,
+    )
+    from sap.apps.notepad.presentation import NotepadModule
+    from sap.apps.scratchpad.presentation import ScratchpadModule
+    from sap.core.interfaces import ClipboardPort
+    from sap.infrastructure.database import SqliteVaultRepository
+    from sap.infrastructure.excel import MsOffCryptoExcelExporter
+    from sap.infrastructure.os_clipboard import (
+        InMemoryClipboardAdapter,
+        PosixClipboardAdapter,
+        Win32ClipboardAdapter,
+    )
+    from sap.infrastructure.security import (
+        CtypesMemoryWiper,
+        Win32DpapiQuickUnlockStore,
+        Win32SessionMonitor,
+    )
+    from sap.platform.shell_window import MainShellWindow
+    from sap.platform.vault_module import VaultModule
+    from sap.presentation.i18n import Translator
+
     repository = SqliteVaultRepository()
     wiper = CtypesMemoryWiper()
     clipboard: ClipboardPort
@@ -110,24 +123,24 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
     clipboard_service = ClipboardService(clipboard)
     backup_service = BackupService(repository, auth_service, excel_exporter)
     settings_service = SettingsService()
-    settings = settings_service.load()
-    translator = Translator(settings.language)
+    loaded_settings = settings if settings is not None else settings_service.load()
+    translator = Translator(loaded_settings.language)
 
     shell = MainShellWindow(
         translator=translator,
         settings_service=settings_service,
-        settings=settings,
+        settings=loaded_settings,
     )
     notepad_module = NotepadModule(
         translator=translator,
         settings_service=settings_service,
-        settings=settings,
+        settings=loaded_settings,
         parent=shell,
     )
     vault_module = VaultModule(
         translator=translator,
         settings_service=settings_service,
-        settings=settings,
+        settings=loaded_settings,
         auth_service=auth_service,
         entry_service=entry_service,
         clipboard_service=clipboard_service,
@@ -138,7 +151,7 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
     )
     scratchpad_module = ScratchpadModule(
         translator=translator,
-        settings=settings,
+        settings=loaded_settings,
         parent=shell,
     )
     shell.register_module(notepad_module)
@@ -150,6 +163,18 @@ def build_main_window(*, headless_clipboard: bool = False) -> MainShellWindow:
 
 def _run_frozen_smoke_suite() -> int:
     """Verify bundled resources, crypto, SQLite, Excel, Markdown, and GUI initialization."""
+    from PySide6.QtWidgets import QApplication
+
+    from sap.application import AuthService, BackupService, ClipboardService, EntryService
+    from sap.apps.notepad.core import EncodingKind, LineEnding
+    from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
+    from sap.core.models import EntryCategory
+    from sap.core.password import generate_password, parse_wordlist
+    from sap.infrastructure.database import SqliteVaultRepository
+    from sap.infrastructure.excel import MsOffCryptoExcelExporter
+    from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
+    from sap.infrastructure.security import CtypesMemoryWiper
+
     for rel in (
         "presentation/i18n/locales/vi.json",
         "presentation/i18n/locales/en.json",
@@ -230,6 +255,8 @@ def _set_windows_app_user_model_id() -> None:
 
 def _resolve_app_icon() -> QIcon:
     """Return the primary Windows .ico application icon, falling back to SVG shield."""
+    from PySide6.QtGui import QIcon
+
     for rel in ("assets/icons/app_sap.ico", "assets/icons/sap_shield.svg"):
         candidate = resource_path(rel)
         if candidate.is_file():
@@ -239,55 +266,116 @@ def _resolve_app_icon() -> QIcon:
     return QIcon()
 
 
+def _create_startup_splash(app_icon: QIcon, theme_name: str) -> QSplashScreen | None:
+    """Create a lightweight non-blocking splash card for immediate launch feedback."""
+    if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return None
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtWidgets import QSplashScreen
+
+    is_dark = theme_name != "light"
+    bg = QColor("#111622" if is_dark else "#F8FAFC")
+    border = QColor("#2A3447" if is_dark else "#CBD5E1")
+    title_col = QColor("#F1F5F9" if is_dark else "#0F172A")
+    sub_col = QColor("#94A3B8" if is_dark else "#475569")
+
+    pixmap = QPixmap(300, 150)
+    pixmap.fill(bg)
+    painter = QPainter(pixmap)
+    painter.setPen(border)
+    painter.drawRect(0, 0, 299, 149)
+    if not app_icon.isNull():
+        app_icon.paint(painter, 126, 24, 48, 48)
+    painter.setPen(title_col)
+    painter.drawText(0, 82, 300, 24, Qt.AlignmentFlag.AlignCenter, f"SAP v{__version__}")
+    painter.setPen(sub_col)
+    painter.drawText(0, 106, 300, 20, Qt.AlignmentFlag.AlignCenter, "Vault · Notepad · Scratchpad")
+    painter.end()
+
+    splash = QSplashScreen(pixmap, Qt.WindowType.WindowStaysOnTopHint)
+    splash.show()
+    return splash
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Launch SAP PySide6 desktop application (supports CLI files, --app, --check, --smoke)."""
     args = list(sys.argv[1:] if argv is None else argv)
     logger = configure_logging()
     logger.info("Starting SAP v%s", __version__)
 
-    is_check, is_smoke, app_id, file_paths = parse_cli_args(args)
-    if is_check:
-        return 0
-    if is_smoke:
-        return _run_frozen_smoke_suite()
-
-    settings = SettingsService().load()
-    ipc = SingleInstanceBridge()
-    if settings.platform.single_instance and ipc.try_send_to_existing(
-        app_id=app_id,
-        file_paths=file_paths,
-    ):
-        logger.info("Forwarded CLI open request to running SAP instance.")
-        return 0
-
-    _set_windows_app_user_model_id()
-    app = QApplication(args)
-    app.setStyle("Fusion")
-    app.setApplicationName("SAP")
-    app.setApplicationVersion(__version__)
-    app_icon = _resolve_app_icon()
-    if not app_icon.isNull():
-        app.setWindowIcon(app_icon)
-
-    window = build_main_window()
-    if file_paths or app_id:
-        apply_external_open_request(window, app_id, file_paths)
-
-    dispatcher = _IpcDispatcher(window)
-    dispatcher.request_received.connect(
-        lambda req_app, req_files: apply_external_open_request(window, req_app, req_files),
-        Qt.ConnectionType.QueuedConnection,
-    )
-    if settings.platform.single_instance:
-        ipc.start_server(
-            lambda req_app, req_files: dispatcher.request_received.emit(req_app, req_files)
-        )
+    crash_log_file = None
+    try:
+        crash_log_path = default_log_dir() / "crash.log"
+        crash_log_path.parent.mkdir(parents=True, exist_ok=True)
+        crash_log_file = crash_log_path.open("a", encoding="utf-8")
+        faulthandler.enable(file=crash_log_file, all_threads=True)
+    except OSError:
+        crash_log_file = None
 
     try:
-        window.show()
-        return int(app.exec())
+        is_check, is_smoke, app_id, file_paths = parse_cli_args(args)
+        if is_check:
+            return 0
+        if is_smoke:
+            return _run_frozen_smoke_suite()
+
+        settings = SettingsService().load()
+        ipc = SingleInstanceBridge()
+        if settings.platform.single_instance and ipc.try_send_to_existing(
+            app_id=app_id,
+            file_paths=file_paths,
+        ):
+            logger.info("Forwarded CLI open request to running SAP instance.")
+            return 0
+
+        _set_windows_app_user_model_id()
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+
+        qt_args = [sys.argv[0], *args]
+        app = QApplication(qt_args)
+        app.setStyle("Fusion")
+        app.setApplicationName("SAP")
+        app.setApplicationVersion(__version__)
+        app_icon = _resolve_app_icon()
+        if not app_icon.isNull():
+            app.setWindowIcon(app_icon)
+
+        splash = _create_startup_splash(app_icon, settings.theme)
+        if splash is not None:
+            app.processEvents()
+
+        window = build_main_window(settings=settings)
+        if file_paths or app_id:
+            apply_external_open_request(window, app_id, file_paths)
+
+        dispatcher = _create_ipc_dispatcher(window)
+        dispatcher.request_received.connect(
+            lambda req_app, req_files: apply_external_open_request(window, req_app, req_files),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        if settings.platform.single_instance:
+            ipc.start_server(
+                lambda req_app, req_files: dispatcher.request_received.emit(req_app, req_files)
+            )
+
+        try:
+            window.show()
+            window.raise_()
+            window.activateWindow()
+            if splash is not None:
+                splash.finish(window)
+            return int(app.exec())
+        finally:
+            ipc.stop()
     finally:
-        ipc.stop()
+        if crash_log_file is not None:
+            try:
+                faulthandler.disable()
+                crash_log_file.close()
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

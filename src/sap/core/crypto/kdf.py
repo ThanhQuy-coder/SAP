@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import secrets
 
-from argon2.low_level import Type, hash_secret_raw
-
 from sap.core.crypto.memory import zero_bytearray
 from sap.core.exceptions import CryptoError, InvalidCredentialsError
 from sap.core.interfaces.memory import MemoryWiperPort
 from sap.core.models.vault import KdfParams
+
+# Argon2id CFFI binding is imported lazily inside derive_kek() to avoid startup overhead.
 
 SALT_LEN = 16
 DEFAULT_KDF_PARAMS = KdfParams(
@@ -41,6 +41,8 @@ def derive_kek(
     secret_buf = bytearray(secret.encode("utf-8")) if isinstance(secret, str) else bytearray(secret)
     if len(secret_buf) == 0:
         raise InvalidCredentialsError("Empty secret cannot derive a key")
+
+    from argon2.low_level import Type, hash_secret_raw
 
     try:
         derived = hash_secret_raw(

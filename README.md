@@ -33,7 +33,7 @@
 
 | Phiên bản | Trạng thái | Điểm nổi bật |
 | :--- | :--- | :--- |
-| **`V1.1.1`** | **Hiện tại** *(12/2026)* | Hoàn thiện trải nghiệm **SAP Notepad**, sửa lỗi &amp; tối ưu thuần **Windows 10/11**: nâng cấp Sidebar thành **File Explorer** (nút lên 1 cấp `Alt+Up`, mở sâu thư mục, `F2` đổi tên đồng bộ tab đang mở, `Delete` vào Thùng rác, nhấp đúp mở tệp ngoài `.md`/`.txt` bằng app mặc định); nâng cấp UI **Task Cards** (không dấu chấm đầu dòng, viền trái nhấn màu trạng thái); tự động đánh lại số **Numbered List**; **Code Block đa dòng** giữ thụt lề khi `Enter` &amp; thoát bằng `Ctrl+Enter`; sửa triệt để phối hợp `List` / `Quote` / `Task` / `Tab` / `Shift+Tab` / `Link` / `Table` + Highlighter bảo vệ `` `code` `` &amp; URL; hỗ trợ **`Tab` kiểu Word** (`~1,27 cm`); **Tự động lưu (`3–5s`)** &amp; tự lưu không hỏi khi đóng app; **Floating Toast** mở thư mục sau Export; hộp thoại **Hướng dẫn sử dụng (`F1`)**; fix tab Cài đặt **Mật mã · Sao lưu** khi Vault đang khóa; chuẩn hóa cỡ chữ **PDF (`16pt / 14pt / 13pt`)**; icon Light/Dark `currentColor`; chuẩn hóa icon vuông 6 kích thước **`app_sap.ico`** (`16..256`) cho `SAP.exe`, Taskbar, menu Explorer &amp; Desktop Shortcut (`~32.49 MB` ZIP). |
+| **`V1.1.1`** | **Hiện tại** *(12/2026)* | Hoàn thiện trải nghiệm **SAP Notepad**, sửa triệt để lỗi khởi động &amp; tối ưu hiệu năng cốt lõi thuần **Windows 10/11**: khắc phục dứt điểm crash khởi động do xung đột `QLayout` trên `empty_card` và sửa deadlock `2.000 ms` trong `Win32SessionMonitor`; lazy-load các dependency nặng (`PySide6`, `argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py`) cùng `QSplashScreen` khởi động nhanh (`SAP.exe --check` `~0,62s`, Warm Window `~1,39s`); tái sử dụng ngữ cảnh AEAD, probe Quick Unlock read-only 1 pass, cache chỉ mục tìm kiếm in-memory &amp; xóa batch trong 1 transaction SQLite, chạy **Security Audit** bất đồng bộ trên `QThreadPool`; nâng cấp **Markdown Preview** 1-pass an toàn XSS (`&gt; 16 KB` render nền), duyệt thư mục bằng `os.scandir` (`~8,5 ms`), đánh số lại Ordered List `O(N)` và nâng cấp **File Explorer**, **Task Cards**, **Word `Tab`**, **Tự lưu `3–5s`**, **Floating Toast**, **`F1` Help**, **PDF (`16pt / 14pt / 13pt`)**, icon **`app_sap.ico`** 6 kích thước (`~32.06 MB` ZIP). |
 | **`V1.1`** | Đã phát hành | Mở rộng từ trình quản lý mật khẩu sang **Nền tảng đa ứng dụng cục bộ**: `MainShellWindow`, Activity Rail (`Ctrl+1/2/3`), Command Palette (`Ctrl+Shift+P`), Single-Instance IPC, **SAP Notepad** (Multi-Tab, Syntax Highlighting Dark/Light, Split Live Preview thuần Qt6, Find &amp; Replace Regex, Heading Outline, Find in Files, File Watcher, Export HTML/PDF), **Dev Scratchpad** offline và tích hợp *"Open with SAP Notepad"* trong Windows Explorer (HKCU). |
 | **`V1.0`** | Khởi tạo ứng dụng | Phiên bản nền tảng đầu tiên của **SAP Vault**: mã hóa **Envelope (`DEK`/`KEK`)** với `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305`, SQLite Blind Storage, **Recovery Key 32 ký tự**, Multi-Vault, phân loại tùy chỉnh, bộ sinh mật khẩu + `zxcvbn`, TOTP 2FA, Security Audit, Backup `.vault` &amp; Export `.xlsx` trong RAM, Google Drive Sync, Keyfile 2FA, bảo vệ Clipboard chống `Win+V` &amp; Smart Auto-Clear `20s`, tự khóa `Win+L`/Sleep và **Windows DPAPI Quick Unlock** (re-auth 5 phút). |
 
@@ -83,7 +83,7 @@
 * **Tích hợp sẵn mã xác thực 2FA (TOTP):** Lưu secret 2FA cho từng tài khoản và hiển thị mã OTP 6 số kèm thời gian đếm ngược ngay trong khung chi tiết.
 * **Kiểm tra sức khỏe mật khẩu (Security Audit):** Quét toàn bộ Vault để phát hiện mật khẩu yếu, mật khẩu dùng chung giữa nhiều dịch vụ hoặc đã quá `365` ngày chưa đổi.
 * **Giao diện hiện đại & song ngữ trực tiếp:** Hỗ trợ **Dark / Light Mode** và chuyển đổi tức thì **Tiếng Việt / English**; mọi tác vụ mã hóa nặng chạy ngầm để cửa sổ không bao giờ bị treo (*Not Responding*).
-* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh kèm icon `app_sap.ico` chuẩn đa kích thước, gói nén phân phối chỉ **`~32.49 MB`** (vượt xa mục tiêu `< 60 MB`).
+* **Đóng gói gọn nhẹ, chạy độc lập:** Build Windows `--onedir` khởi động nhanh kèm `QSplashScreen` và icon `app_sap.ico` chuẩn đa kích thước, gói nén phân phối chỉ **`~32.06 MB`** (vượt xa mục tiêu `< 60 MB`).
 
 ### 2. Kiến trúc bảo vệ dữ liệu chuyên sâu (Under the Hood)
 * **Envelope Encryption (`DEK` / `KEK`) & Recovery Key:** Toàn bộ Vault được mã hóa bởi khóa dữ liệu `DEK 256-bit` giữ trong `bytearray` và bị ghi đè `0x00` qua `ctypes.memset` ngay khi khóa. Lớp mở khóa hàng ngày dùng `Argon2id` (`64 MiB`, `time_cost=3`, `parallelism=4`), đi kèm **Recovery Key** 32 ký tự Crockford Base32 để khôi phục khi quên mật khẩu.
@@ -401,8 +401,8 @@ uv run python packaging/build.py
 ```
 
 Đầu ra tại `dist/`:
-* `dist/SAP/SAP.exe` — thư mục chạy độc lập kèm icon vuông đa kích thước `app_sap.ico` (`~77.76 MB` giải nén).
-* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~32.49 MB`, dưới ngưỡng mục tiêu `60 MB`).
+* `dist/SAP/SAP.exe` — thư mục chạy độc lập kèm icon vuông đa kích thước `app_sap.ico` (`~76.75 MB` giải nén).
+* `dist/SAP-win64-portable.zip` — gói nén phân phối (`~32.06 MB`, dưới ngưỡng mục tiêu `60 MB`).
 * Tự động kiểm tra tính hợp lệ đa kích thước của `app_sap.ico` và chạy kiểm thử `--smoke` trực tiếp trên `SAP.exe` để xác minh resource, crypto, SQLite, Excel export và khởi tạo GUI.
 
 ---

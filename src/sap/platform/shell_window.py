@@ -225,10 +225,10 @@ class MainShellWindow(QMainWindow):
         if callable(open_settings_fn) and self._settings_callback is None:
             self.set_settings_callback(open_settings_fn)
 
-        self._retranslate_shell()
-        self._refresh_shell_icons()
+        self._update_window_title()
+        self._retranslate_module_button(module)
+        self._refresh_module_icon(module)
         self._refresh_module_visibility()
-        self._refresh_module_badge(module.module_id)
 
         if self._active_module_id is None and self._is_module_enabled(module.module_id):
             self.activate_module(module.module_id)
@@ -372,12 +372,32 @@ class MainShellWindow(QMainWindow):
         if isinstance(app, QApplication):
             app.setStyleSheet(load_stylesheet(theme_name))
 
-    def _retranslate_shell(self) -> None:
+    def _update_window_title(self) -> None:
         t = self._translator.t
         subtitle_key = (
             "app.platform_subtitle" if len(self._registry.module_ids()) > 1 else "app.subtitle"
         )
         self.setWindowTitle(f"{t('app.name')} — {t(subtitle_key)}")
+
+    def _retranslate_module_button(self, mod: AppModulePort) -> None:
+        t = self._translator.t
+        btn = self._rail_buttons.get(mod.module_id)
+        if btn is not None:
+            title = t(mod.title_key)
+            badge = mod.badge_state()
+            tip = f"{title} — {badge.tooltip}" if badge is not None and badge.tooltip else title
+            btn.setToolTip(tip)
+            btn.setAccessibleName(title)
+        self._refresh_module_badge(mod.module_id)
+
+    def _refresh_module_icon(self, mod: AppModulePort) -> None:
+        btn = self._rail_buttons.get(mod.module_id)
+        if btn is not None:
+            btn.setIcon(themed_icon(mod.icon_name, self._settings.theme, size=22))
+
+    def _retranslate_shell(self) -> None:
+        t = self._translator.t
+        self._update_window_title()
         self.palette_btn.setToolTip(t("platform.command_palette_btn"))
         self.palette_btn.setAccessibleName(t("platform.command_palette_title"))
         self.lang_rail_btn.setText("EN" if self._settings.language == "vi" else "VI")
@@ -388,14 +408,7 @@ class MainShellWindow(QMainWindow):
         self.settings_rail_btn.setToolTip(t("platform.cmd_open_settings"))
 
         for mod in self._registry.list_modules():
-            btn = self._rail_buttons.get(mod.module_id)
-            if btn is not None:
-                title = t(mod.title_key)
-                badge = mod.badge_state()
-                tip = f"{title} — {badge.tooltip}" if badge is not None and badge.tooltip else title
-                btn.setToolTip(tip)
-                btn.setAccessibleName(title)
-            self._refresh_module_badge(mod.module_id)
+            self._retranslate_module_button(mod)
 
     def _refresh_shell_icons(self) -> None:
         theme = self._settings.theme
@@ -406,9 +419,7 @@ class MainShellWindow(QMainWindow):
         self.settings_rail_btn.setIcon(themed_icon("settings", theme, size=20))
 
         for mod in self._registry.list_modules():
-            btn = self._rail_buttons.get(mod.module_id)
-            if btn is not None:
-                btn.setIcon(themed_icon(mod.icon_name, theme, size=22))
+            self._refresh_module_icon(mod)
 
     def _refresh_module_badge(self, module_id: str) -> None:
         mod = self._registry.get(module_id)

@@ -73,6 +73,7 @@ class DocumentService:
             content="",
             file_path=None,
             saved_content_sha256=empty_hash,
+            saved_content_len=0,
             disk_sha256="",
             encoding=EncodingKind.UTF8,
             line_ending=self._default_eol,
@@ -97,6 +98,7 @@ class DocumentService:
             content=content,
             file_path=resolved,
             saved_content_sha256=compute_sha256_hex(content),
+            saved_content_len=len(content),
             disk_sha256=disk_sha256,
             encoding=encoding,
             line_ending=eol,
@@ -117,6 +119,7 @@ class DocumentService:
         doc.encoding = encoding
         doc.line_ending = eol
         doc.saved_content_sha256 = compute_sha256_hex(content)
+        doc.saved_content_len = len(content)
         doc.disk_sha256 = disk_sha256
         doc.dirty = False
         return doc
@@ -154,7 +157,13 @@ class DocumentService:
         doc.content = normalized
         doc.cursor_line = max(1, cursor_line)
         doc.cursor_col = max(1, cursor_col)
-        doc.dirty = compute_sha256_hex(normalized) != doc.saved_content_sha256
+        if doc.saved_content_len >= 0 and len(normalized) != doc.saved_content_len:
+            doc.dirty = True
+        else:
+            is_dirty = compute_sha256_hex(normalized) != doc.saved_content_sha256
+            doc.dirty = is_dirty
+            if not is_dirty and doc.saved_content_len < 0:
+                doc.saved_content_len = len(normalized)
         return doc
 
     def save_document(
@@ -178,6 +187,7 @@ class DocumentService:
         doc.title = resolved.name
         doc.is_markdown = is_markdown_path(resolved)
         doc.saved_content_sha256 = compute_sha256_hex(doc.content)
+        doc.saved_content_len = len(doc.content)
         doc.disk_sha256 = disk_sha256
         doc.dirty = False
         return doc
@@ -293,10 +303,12 @@ class DocumentService:
         return doc
 
     def _to_draft(self, doc: NotepadDocument) -> SessionTabDraft:
+        # Clean disk-backed tabs reload directly from disk, avoiding duplicate JSON content.
+        stored_content = "" if (doc.file_path is not None and not doc.dirty) else doc.content
         return SessionTabDraft(
             doc_id=doc.doc_id,
             title=doc.title,
-            content=doc.content,
+            content=stored_content,
             file_path=str(doc.file_path) if doc.file_path is not None else None,
             saved_content_sha256=doc.saved_content_sha256,
             disk_sha256=doc.disk_sha256,
@@ -328,6 +340,7 @@ class DocumentService:
             content=content,
             file_path=path,
             saved_content_sha256=draft.saved_content_sha256 or compute_sha256_hex(""),
+            saved_content_len=-1 if dirty else len(content),
             disk_sha256=draft.disk_sha256,
             encoding=encoding,
             line_ending=eol,

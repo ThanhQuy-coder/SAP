@@ -11,6 +11,8 @@ from pathlib import Path
 from sap.application.session_state import UnlockedSession
 from sap.core.crypto import (
     DEFAULT_KDF_PARAMS,
+    AeadCipher,
+    build_aead_cipher,
     combine_password_and_keyfile,
     decrypt_entry,
     derive_kek,
@@ -192,9 +194,17 @@ class AuthService:
                 zero_bytearray(kek, wiper=self._wiper)
 
             entries: dict[str, VaultEntry] = {}
-            for record in self._repo.list_entries():
-                decrypted = decrypt_entry(dek, meta.vault_id, record)
-                entries[decrypted.entry_id] = decrypted
+            aead_cache: dict[CipherAlgorithm, AeadCipher] = {}
+            try:
+                for record in self._repo.list_entries():
+                    cipher = aead_cache.get(record.cipher_id)
+                    if cipher is None:
+                        cipher = build_aead_cipher(record.cipher_id, dek)
+                        aead_cache[record.cipher_id] = cipher
+                    decrypted = decrypt_entry(dek, meta.vault_id, record, aead=cipher)
+                    entries[decrypted.entry_id] = decrypted
+            finally:
+                aead_cache.clear()
 
             return UnlockedSession(
                 vault_path=path,
@@ -253,21 +263,13 @@ class AuthService:
 
     def is_quick_unlock_available(self, path: Path, quick_port: QuickUnlockPort) -> bool:
         """Return True if ``path`` has both a quick_unlock slot and local DPAPI secret."""
-        if not quick_port.is_available() or not self._repo.validate_vault_file(path):
+        if not quick_port.is_available():
             return False
-        was_open = self._repo.db_path
-        try:
-            self._repo.open(path)
-            meta = self._repo.load_vault_meta()
-            slot = self._repo.get_key_slot(SlotType.QUICK_UNLOCK)
-            return slot is not None and quick_port.has_secret(meta.vault_id)
-        except Exception:
+        info = self._repo.inspect_quick_unlock_meta(path)
+        if info is None:
             return False
-        finally:
-            if was_open is None:
-                self._repo.close()
-            elif self._repo.db_path != was_open:
-                self._repo.open(was_open)
+        vault_id, has_slot = info
+        return has_slot and quick_port.has_secret(vault_id)
 
     def enable_quick_unlock(self, session: UnlockedSession, quick_port: QuickUnlockPort) -> None:
         """Protect a random quick-unlock secret via DPAPI and add QUICK_UNLOCK slot."""
@@ -620,12 +622,19 @@ class AuthService:
 
             reencrypted_records = []
             updated_entries: list[VaultEntry] = []
+            batch_aead = build_aead_cipher(cipher_id, new_dek)
             for entry in session.list_entries():
                 entry.record_version += 1
                 entry.cipher_id = cipher_id
                 entry.updated_at = now
                 reencrypted_records.append(
-                    encrypt_entry(new_dek, session.vault_id, entry, cipher_id=cipher_id)
+                    encrypt_entry(
+                        new_dek,
+                        session.vault_id,
+                        entry,
+                        cipher_id=cipher_id,
+                        aead=batch_aead,
+                    )
                 )
                 updated_entries.append(entry)
 
@@ -718,12 +727,13 @@ class AuthService:
 
         reencrypted_records = []
         updated_entries: list[VaultEntry] = []
+        batch_aead = build_aead_cipher(new_cipher, dek)
         for entry in session.list_entries():
             entry.record_version += 1
             entry.cipher_id = new_cipher
             entry.updated_at = now
             reencrypted_records.append(
-                encrypt_entry(dek, session.vault_id, entry, cipher_id=new_cipher)
+                encrypt_entry(dek, session.vault_id, entry, cipher_id=new_cipher, aead=batch_aead)
             )
             updated_entries.append(entry)
 

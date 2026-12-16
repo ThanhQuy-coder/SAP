@@ -367,6 +367,14 @@ class SqliteVaultRepository:
         with self._lock, self._write_tx("Failed to delete entry") as conn:
             conn.execute("DELETE FROM entries WHERE entry_id = ?", (entry_id,))
 
+    def delete_entries_permanent(self, entry_ids: Sequence[str]) -> None:
+        """Permanently delete multiple entry rows in one atomic transaction."""
+        ids = [(str(entry_id),) for entry_id in entry_ids if entry_id]
+        if not ids:
+            return
+        with self._lock, self._write_tx("Failed to delete entries") as conn:
+            conn.executemany("DELETE FROM entries WHERE entry_id = ?", ids)
+
     def replace_all_crypto(
         self,
         default_cipher_id: CipherAlgorithm,
@@ -431,6 +439,53 @@ class SqliteVaultRepository:
             return pw_count is not None and int(pw_count[0]) >= 1
         except (sqlite3.Error, UnsupportedCipherError):
             return False
+        finally:
+            if conn is not None:
+                conn.close()
+
+    def inspect_quick_unlock_meta(self, path: Path) -> tuple[str, bool] | None:
+        """Return ``(vault_id, has_quick_unlock_slot)`` in a single read-only SQLite open."""
+        resolved = path.resolve()
+        if not resolved.is_file():
+            return None
+        try:
+            with resolved.open("rb") as fh:
+                if fh.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER:
+                    return None
+        except OSError:  # pragma: no cover
+            return None
+
+        ro_uri = f"{resolved.as_uri()}?mode=ro"
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(ro_uri, uri=True)
+            tables = {
+                str(row[0])
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if not {"vault_meta", "key_slots", "entries"}.issubset(tables):
+                return None
+            meta_row = conn.execute(
+                "SELECT vault_id, default_cipher_id FROM vault_meta WHERE id = 1"
+            ).fetchone()
+            if meta_row is None:
+                return None
+            CipherAlgorithm.from_str(str(meta_row[1]))
+            pw_row = conn.execute(
+                "SELECT 1 FROM key_slots WHERE slot_type = ? LIMIT 1",
+                (SlotType.PASSWORD.value,),
+            ).fetchone()
+            if pw_row is None:
+                return None
+            qu_row = conn.execute(
+                "SELECT 1 FROM key_slots WHERE slot_type = ? LIMIT 1",
+                (SlotType.QUICK_UNLOCK.value,),
+            ).fetchone()
+            return str(meta_row[0]), qu_row is not None
+        except (sqlite3.Error, UnsupportedCipherError):
+            return None
         finally:
             if conn is not None:
                 conn.close()

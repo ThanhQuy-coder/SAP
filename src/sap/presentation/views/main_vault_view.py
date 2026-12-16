@@ -392,9 +392,15 @@ class MainVaultView(QWidget):
     def _sync_sidebar_categories(self) -> None:
         if self._session is None or self._session.is_locked:
             return
+        if (
+            getattr(self, "_last_categories_version", -1) == self._session.categories_version
+            and self._sidebar_cat_keys
+        ):
+            return
         expected = tuple(
             f"cat:{category_item_data(cat)}" for cat in self._entries.list_categories(self._session)
         )
+        self._last_categories_version = self._session.categories_version
         if expected != self._sidebar_cat_keys:
             self._populate_sidebar_items()
             self._apply_sidebar_labels()
@@ -403,6 +409,7 @@ class MainVaultView(QWidget):
     def set_session(self, session: UnlockedSession | None) -> None:
         """Bind an unlocked session or clear sensitive UI when locked."""
         self._session = session
+        self._last_categories_version = -1
         if session is None:
             self.clear_sensitive_ui()
             self._populate_sidebar_items(select_code="all")
@@ -410,6 +417,7 @@ class MainVaultView(QWidget):
             self._apply_icons()
             return
         self._populate_sidebar_items(select_code="all")
+        self._last_categories_version = session.categories_version
         self._apply_sidebar_labels()
         self._apply_icons()
         self.refresh_entries()
@@ -538,29 +546,33 @@ class MainVaultView(QWidget):
             favorites_only=fav_only,
             only_trash=only_trash,
         )
-        self.table.setRowCount(len(self._summaries))
-        for row_idx, summary in enumerate(self._summaries):
-            star = "★ " if summary.favorite else ""
-            cat_text = format_category_label(summary.category, self._translator.t)
-            vals = (
-                f"{star}{summary.title}",
-                cat_text,
-                summary.username,
-                summary.url,
-                _format_display_timestamp(summary.updated_at),
-            )
-            for col_idx, val in enumerate(vals):
-                cell = QTableWidgetItem(val)
-                cell.setToolTip(val)
-                if col_idx == 0:
-                    cell.setData(Qt.ItemDataRole.UserRole, summary.entry_id)
-                self.table.setItem(row_idx, col_idx, cell)
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setRowCount(len(self._summaries))
+            for row_idx, summary in enumerate(self._summaries):
+                star = "★ " if summary.favorite else ""
+                cat_text = format_category_label(summary.category, self._translator.t)
+                vals = (
+                    f"{star}{summary.title}",
+                    cat_text,
+                    summary.username,
+                    summary.url,
+                    _format_display_timestamp(summary.updated_at),
+                )
+                for col_idx, val in enumerate(vals):
+                    cell = QTableWidgetItem(val)
+                    cell.setToolTip(val)
+                    if col_idx == 0:
+                        cell.setData(Qt.ItemDataRole.UserRole, summary.entry_id)
+                    self.table.setItem(row_idx, col_idx, cell)
 
-        if not self._summaries:
-            self._selected_entry_id = None
-            self._set_detail_visible(False)
-        else:
-            self.table.selectRow(0)
+            if not self._summaries:
+                self._selected_entry_id = None
+                self._set_detail_visible(False)
+            else:
+                self.table.selectRow(0)
+        finally:
+            self.table.setUpdatesEnabled(True)
 
     def _on_table_selection_changed(self) -> None:
         rows = self.table.selectionModel().selectedRows()

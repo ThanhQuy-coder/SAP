@@ -197,12 +197,13 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
   * **Phân loại tùy chỉnh (`str`, tối đa 40 ký tự đề xuất trên UI):** Chuỗi nhãn do người dùng tự đặt (ví dụ `"Ví điện tử"`, `"Cloud Server"`), được chuẩn hóa khoảng trắng, chống trùng lặp không phân biệt hoa/thường theo phiên và tuyệt đối không lưu cột plaintext trong SQLite.
 * **Soft-Delete (Thùng rác):**
   * Khi xóa thông thường: gán `deleted_at` = timestamp UTC hiện tại và mã hóa lại blob.
-  * Khi xóa vĩnh viễn / "Empty Trash": chạy `DELETE FROM entries WHERE entry_id = ?` (với `PRAGMA secure_delete=ON` đang bật để xóa vật lý).
+  * Khi xóa vĩnh viễn / "Empty Trash": chạy `DELETE FROM entries WHERE entry_id = ?` gom thành một transaction nguyên tử bằng `executemany` (`delete_entries_permanent`, với `PRAGMA secure_delete=ON` đang bật để xóa vật lý).
+* **Tái sử dụng ngữ cảnh AEAD theo lô & kiểm tra Quick Unlock read-only:** Khi Unlock hàng loạt, Rotate DEK, hoặc Switch/Re-encrypt All, lớp điều phối khởi tạo một instance `AeadCipher` (`build_aead_cipher`) dùng lại cho từng lô **vẫn bảo toàn `nonce` 12-byte CSPRNG mới cho mỗi bản ghi và AAD chuẩn hóa**; hàm kiểm tra `is_quick_unlock_available` dùng truy vấn read-only 1 pass (`inspect_quick_unlock_meta` với `?mode=ro`) tránh ghi PRAGMA thừa hoặc đóng Vault đang mở.
 
 ### 5.3. Tìm Kiếm In-Memory
 
-* Sau khi Unlock thành công, toàn bộ `entries` được giải mã vào bộ nhớ phiên hiện tại.
-* Tìm kiếm real-time theo từ khóa trên các trường `title`, `username`, `url`, `tags`, `category` (không phân biệt hoa/thường, hỗ trợ chuẩn hóa dấu tiếng Việt tùy chọn).
+* Sau khi Unlock thành công, toàn bộ `entries` được giải mã vào bộ nhớ phiên hiện tại kèm chỉ mục tìm kiếm chuẩn hóa (`_search_index`, tự hủy và xóa sạch ngay khi `UnlockedSession.lock()`).
+* Tìm kiếm real-time theo từ khóa trên các trường `title`, `username`, `url`, `tags`, `category` (không phân biệt hoa/thường, hỗ trợ chuẩn hóa dấu tiếng Việt tùy chọn; tra cứu warm 1.000 mục `< 1 ms`).
 * Bộ lọc nhanh: Tất cả, Yêu thích (`favorite`), theo `category`, hoặc Thùng rác (`deleted_at != null`).
 
 ### 5.4. Bộ Sinh Mật Khẩu & Chấm Điểm Độ Mạnh
@@ -246,8 +247,9 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
   * Hiển thị hộp thoại cảnh báo đỏ nêu rõ rủi ro xuất mật khẩu ra bảng tính.
   * Bắt buộc **nhập lại Master Password** để xác thực.
   * Cho phép nhập mật khẩu bảo vệ file `.xlsx` (mặc định gợi ý dùng mật khẩu mạnh riêng hoặc chính Master Password).
-  * Tạo workbook bằng `openpyxl` trực tiếp vào **`io.BytesIO()`**, mã hóa bằng **`msoffcrypto-tool`** (`OOXMLFile.encrypt`) sang file tạm `.tmp` trong **chính thư mục đích** rồi `os.replace` atomic (tuyệt đối không chạm `%TEMP%`).
+  * Tạo workbook bằng `openpyxl` (`Workbook(write_only=True)` + `WriteOnlyCell` ép `data_type='s'` và `number_format='@'` chống Excel formula injection) trực tiếp vào **`io.BytesIO()`**, mã hóa bằng **`msoffcrypto-tool`** (`OOXMLFile.encrypt`) sang file tạm `.tmp` trong **chính thư mục đích** rồi `os.replace` atomic (tuyệt đối không chạm `%TEMP%`).
   * Tự động xóa các buffer `BytesIO` / password khỏi RAM sau khi ghi xong.
+* **Security Audit bất đồng bộ:** Tác vụ quét sức khỏe mật khẩu (`zxcvbn`, kiểm tra trùng lặp, kiểm tra quá hạn 365 ngày) tạo bản sao snapshot an toàn trên GUI thread, chạy trên `QThreadPool`, tự xóa plaintext trên snapshot ngay khi xong và hủy kết quả nếu Vault bị khóa trong lúc đang quét.
 
 ### 5.7. Giao diện người dùng, Theme, i18n & Phím tắt
 

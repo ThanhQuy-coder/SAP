@@ -285,8 +285,12 @@ class UnlockView(QWidget):
         if self._quick_unlock is None:
             self.quick_unlock_btn.hide()
             return
-        vault_path = Path(self.path_edit.text().strip())
-        available = bool(self.path_edit.text().strip()) and self._auth.is_quick_unlock_available(
+        raw_path = self.path_edit.text().strip()
+        if not raw_path:
+            self.quick_unlock_btn.hide()
+            return
+        vault_path = Path(raw_path)
+        available = vault_path.is_file() and self._auth.is_quick_unlock_available(
             vault_path,
             self._quick_unlock,
         )

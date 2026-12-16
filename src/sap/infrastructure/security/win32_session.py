@@ -30,6 +30,7 @@ class Win32SessionMonitor:
 
     def start(self, on_lock_requested: Callable[[], None]) -> None:
         """Start monitoring session lock/suspend events."""
+        ready_event: threading.Event | None = None
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 self._on_lock_requested = on_lock_requested
@@ -38,13 +39,15 @@ class Win32SessionMonitor:
             if sys.platform != "win32":
                 return
             self._ready.clear()
+            ready_event = self._ready
             self._thread = threading.Thread(
                 target=self._run_message_loop,
                 name="sap-win32-session-monitor",
                 daemon=True,
             )
             self._thread.start()
-            self._ready.wait(timeout=2.0)
+        if ready_event is not None:
+            ready_event.wait(timeout=2.0)
 
     def stop(self) -> None:
         """Stop monitoring and close the hidden message-only window."""
@@ -195,35 +198,42 @@ class Win32SessionMonitor:
         wc.hInstance = hinstance
         wc.lpszClassName = class_name
 
-        atom = user32.RegisterClassExW(ctypes.byref(wc))
-        if not atom:
-            self._ready.set()
-            return
+        hwnd = None
+        registered = False
+        try:
+            atom = user32.RegisterClassExW(ctypes.byref(wc))
+            if not atom:
+                return
+            registered = True
 
-        hwnd = user32.CreateWindowExW(
-            0,
-            class_name,
-            "SAPSessionMonitor",
-            0,
-            0,
-            0,
-            0,
-            0,
-            HWND_MESSAGE,
-            None,
-            hinstance,
-            None,
-        )
+            hwnd = user32.CreateWindowExW(
+                0,
+                class_name,
+                "SAPSessionMonitor",
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                None,
+                hinstance,
+                None,
+            )
+            if not hwnd:
+                return
+
+            with self._lock:
+                self._hwnd = int(hwnd)
+
+            wtsapi32.WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)
+        finally:
+            self._ready.set()
+
         if not hwnd:
-            user32.UnregisterClassW(class_name, hinstance)
-            self._ready.set()
+            if registered:
+                user32.UnregisterClassW(class_name, hinstance)
             return
-
-        with self._lock:
-            self._hwnd = int(hwnd)
-
-        wtsapi32.WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)
-        self._ready.set()
 
         msg = wintypes.MSG()
         try:

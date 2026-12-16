@@ -204,10 +204,10 @@ class EntryService:
         trash_ids = [
             entry.entry_id for entry in session.list_entries() if entry.deleted_at is not None
         ]
-        for entry_id in trash_ids:
-            self._repo.delete_entry_permanent(entry_id)
-            session.remove_entry(entry_id)
         if trash_ids:
+            self._repo.delete_entries_permanent(trash_ids)
+            for entry_id in trash_ids:
+                session.remove_entry(entry_id)
             self._repo.checkpoint()
         return len(trash_ids)
 
@@ -259,16 +259,8 @@ class EntryService:
                 continue
 
             if norm_query:
-                haystack = " ".join(
-                    [
-                        entry.title,
-                        entry.username,
-                        entry.url,
-                        category_slug(entry.category),
-                        " ".join(entry.tags),
-                    ]
-                )
-                if norm_query not in normalize_search_text(haystack):
+                haystack_norm = session.get_normalized_haystack(entry, normalize_search_text)
+                if norm_query not in haystack_norm:
                     continue
 
             results.append(entry.to_summary())

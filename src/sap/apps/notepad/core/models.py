@@ -70,6 +70,7 @@ class NotepadDocument:
     content: str = ""
     file_path: Path | None = None
     saved_content_sha256: str = ""
+    saved_content_len: int = 0
     disk_sha256: str = ""
     encoding: EncodingKind = EncodingKind.UTF8
     line_ending: LineEnding = LineEnding.CRLF

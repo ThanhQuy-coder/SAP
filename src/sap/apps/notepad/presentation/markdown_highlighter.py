@@ -94,6 +94,10 @@ class MarkdownSyntaxHighlighter(QSyntaxHighlighter):
         self._rule_fmt = QTextCharFormat()
         self._rule_fmt.setForeground(QColor(p.border))
 
+    def is_enabled(self) -> bool:
+        """Return True when Markdown syntax highlighting is currently active."""
+        return self._enabled
+
     def highlightBlock(self, text: str) -> None:
         """Apply block-state fenced code tracking and non-overlapping inline spans."""
         if not self._enabled:
@@ -115,6 +119,10 @@ class MarkdownSyntaxHighlighter(QSyntaxHighlighter):
 
         if _RULE_RE.match(text):
             self.setFormat(0, len(text), self._rule_fmt)
+            return
+
+        # Skip heavy inline regex passes on pathologically long unwrapped lines (> 8 KB)
+        if len(text) > 8_192:
             return
 
         # Track ranges protected from inline style collisions (code & link URLs)

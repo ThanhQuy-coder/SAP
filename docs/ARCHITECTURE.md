@@ -352,17 +352,21 @@ sequenceDiagram
 
 ### 4.1. Nguyên tắc bất biến của Qt GUI Thread
 
-* **Main/GUI Thread:** Chỉ xử lý render widget, input người dùng, `QTimer` idle/clipboard/debounce preview và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
+* **Main/GUI Thread & Bootstrap tối ưu:**
+  * `sap.main` thực hiện IPC Single-Instance (`SingleInstanceBridge`) và `--check` **trước khi** import `PySide6`; các thư viện nặng (`argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py`) được lazy-import tại điểm sử dụng, giảm thời gian khởi tạo `build_main_window` xuống `~1.39s` và hiển thị `QSplashScreen` nhẹ tức thì.
+  * `Win32SessionMonitor.start()` nhả `self._lock` trước khi chờ `_ready.wait()` và đảm bảo `_ready.set()` trong `try/finally`, khởi tạo message window trong `~11 ms` không tự khóa chéo.
+  * Trên GUI thread chỉ xử lý render widget, input người dùng, cập nhật vị trí con trỏ `update_cursor` / `update_quick`, debounce thống kê `180 ms`, `QTimer` idle/clipboard/preview và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
   * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 5 phút).
-  * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault.
-  * Sinh và mã hóa `.xlsx` trong RAM.
+  * `Security Audit` (quét `zxcvbn` + kiểm tra tái sử dụng/quá hạn trên bản snapshot `VaultEntry` tách biệt session; hủy hiển thị nếu Vault khóa giữa chừng).
+  * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault (tái sử dụng 1 ngữ cảnh AEAD `build_aead_cipher` trong mỗi lô với `nonce` 12-byte CSPRNG mới hoàn toàn).
+  * Sinh và mã hóa `.xlsx` trong RAM (`Workbook(write_only=True)` + `msoffcrypto`).
   * Backup/Import file `.vault` lớn.
-  * Parse/Render Markdown trên tệp lớn (`> 1 MB`), Find in Files xuyên thư mục workspace (M10), và xuất PDF/HTML lớn.
+  * Parse/Render Markdown trên tệp `> min(large_file_preview_limit_bytes, 16 KB)`, Find in Files xuyên thư mục workspace (`os.scandir`), và xuất HTML/PDF tương tác (phần ghi `QPdfWriter` đồng bộ lại gọn trên GUI thread sau khi worker render HTML xong).
 
 ### 4.2. An toàn đồng thời với SQLite (`SqliteVaultRepository`)
 
-* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._write_tx(...):`).
+* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._write_tx(...):`). Các tác vụ xóa hàng loạt (`delete_entries_permanent`) gom vào một transaction `BEGIN IMMEDIATE` bằng `executemany`, và kiểm tra khả dụng Quick Unlock (`inspect_quick_unlock_meta`) chỉ mở `?mode=ro` một lần không kích hoạt ghi PRAGMA.
 * Không chia sẻ `sqlite3.Cursor` giữa các thread. Mọi ghi chép đều dùng `BEGIN IMMEDIATE` để tránh deadlock nâng cấp khóa trong SQLite WAL mode.
 
 ---

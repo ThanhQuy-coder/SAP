@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sap.application.session_state import UnlockedSession
-from sap.core.models import EntrySummary
+from sap.core.models import EntrySummary, VaultEntry
 from sap.core.password import analyze_password_strength
 
 STALE_PASSWORD_DAYS = 365
@@ -56,10 +57,19 @@ class AuditService:
         now: datetime | None = None,
     ) -> SecurityAuditReport:
         """Analyze active entries without persisting or logging plaintext passwords."""
+        return self.audit_entries(session.list_entries(), now=now)
+
+    def audit_entries(
+        self,
+        entries: Sequence[VaultEntry],
+        *,
+        now: datetime | None = None,
+    ) -> SecurityAuditReport:
+        """Analyze a snapshot of vault entries without logging plaintext secrets."""
         ref_time = datetime.now(tz=UTC) if now is None else now
         stale_cutoff = ref_time - timedelta(days=STALE_PASSWORD_DAYS)
 
-        active = [entry for entry in session.list_entries() if entry.deleted_at is None]
+        active = [entry for entry in entries if entry.deleted_at is None]
         digest_counts: dict[bytes, int] = {}
         entry_digests: dict[str, bytes] = {}
         for entry in active:

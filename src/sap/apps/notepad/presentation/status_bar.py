@@ -100,6 +100,43 @@ class NotepadStatusBar(QFrame):
         self._auto_save_interval_s = max(3, min(5, interval_seconds))
         self.retranslate_ui()
 
+    def update_cursor(self, line: int, col: int) -> None:
+        """Update only the cursor Ln/Col indicator without re-formatting document stats."""
+        if self._empty and line <= 0 and col <= 0:
+            return
+        self._line = line
+        self._col = col
+        if not self._empty:
+            self.cursor_lbl.setText(self._translator.t("notepad.status_cursor", line=line, col=col))
+
+    def update_quick(
+        self,
+        *,
+        line: int,
+        col: int,
+        dirty: bool,
+        saving: bool = False,
+    ) -> None:
+        """Update cursor coordinates and dirty/saving pill without recomputing document stats."""
+        self.update_cursor(line, col)
+        if not self._empty and (dirty != self._dirty or saving != self._saving):
+            self._dirty = dirty
+            self._saving = saving
+            self._refresh_save_state_pill()
+
+    def _refresh_save_state_pill(self) -> None:
+        t = self._translator.t
+        if self._saving:
+            self.state_lbl.setText(t("notepad.status_saving"))
+            self.state_lbl.setProperty("saveState", "saving")
+        elif self._dirty:
+            self.state_lbl.setText(t("notepad.status_modified"))
+            self.state_lbl.setProperty("saveState", "dirty")
+        else:
+            self.state_lbl.setText(t("notepad.status_saved"))
+            self.state_lbl.setProperty("saveState", "saved")
+        repolish_widget(self.state_lbl)
+
     def update_state(
         self,
         *,
@@ -147,16 +184,7 @@ class NotepadStatusBar(QFrame):
         read_txt = t("notepad.status_read_time", minutes=self._stats.reading_minutes)
         self.stats_lbl.setText(f"{words_txt}  ·  {chars_txt}  ·  {read_txt}")
 
-        if self._saving:
-            self.state_lbl.setText(t("notepad.status_saving"))
-            self.state_lbl.setProperty("saveState", "saving")
-        elif self._dirty:
-            self.state_lbl.setText(t("notepad.status_modified"))
-            self.state_lbl.setProperty("saveState", "dirty")
-        else:
-            self.state_lbl.setText(t("notepad.status_saved"))
-            self.state_lbl.setProperty("saveState", "saved")
-        repolish_widget(self.state_lbl)
+        self._refresh_save_state_pill()
         self.encoding_btn.setText(self._encoding.label)
         self.eol_btn.setText(self._eol.label)
 

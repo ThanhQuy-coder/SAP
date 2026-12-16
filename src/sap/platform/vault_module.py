@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from functools import partial
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QDialog, QStackedWidget, QVBoxLayout, QWidget
 
@@ -12,6 +15,7 @@ from sap.application import (
     BackupService,
     ClipboardService,
     EntryService,
+    SecurityAuditReport,
     SettingsService,
     UnlockedSession,
 )
@@ -26,6 +30,7 @@ from sap.presentation.views.main_vault_view import MainVaultView
 from sap.presentation.views.sensitive_auth_dialog import SensitiveAuthDialog
 from sap.presentation.views.settings_dialog import SettingsDialog
 from sap.presentation.views.unlock_view import UnlockView
+from sap.presentation.workers.background import WorkerRunnable, run_in_background
 
 
 class VaultModule(QWidget):
@@ -65,6 +70,8 @@ class VaultModule(QWidget):
         self._session: UnlockedSession | None = None
         self._open_dialogs: list[QDialog] = []
         self._clip_remaining_s = 0
+        self._audit_running = False
+        self._audit_worker: WorkerRunnable | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -297,6 +304,9 @@ class VaultModule(QWidget):
         self._sensitive_timer.stop()
         self._clipboard_timer.stop()
         self._clipboard.clear_if_matches()
+        self._audit_running = False
+        self._audit_worker = None
+        self.vault_view.audit_btn.setEnabled(True)
 
         for dlg in list(self._open_dialogs):
             if hasattr(dlg, "clear_sensitive_ui"):
@@ -423,10 +433,41 @@ class VaultModule(QWidget):
             self._settings = new_settings
             self.settings_updated.emit(new_settings)
 
+    @staticmethod
+    def _run_audit_on_snapshot(entries_snapshot: list[VaultEntry]) -> SecurityAuditReport:
+        try:
+            return AuditService().audit_entries(entries_snapshot)
+        finally:
+            for entry in entries_snapshot:
+                entry.password = ""
+                entry.notes = ""
+                entry.totp_secret = ""
+            entries_snapshot.clear()
+
     def _on_show_audit_placeholder(self) -> None:
-        if self._session is None:
+        if self._session is None or self._session.is_locked or self._audit_running:
             return
-        report = AuditService().audit_session(self._session)
+        target_session = self._session
+        snapshot = [
+            replace(entry) for entry in target_session.list_entries() if entry.deleted_at is None
+        ]
+        self._audit_running = True
+        self.vault_view.audit_btn.setEnabled(False)
+        self._audit_worker = run_in_background(
+            self._run_audit_on_snapshot,
+            snapshot,
+            on_success=partial(self._on_audit_ready, target_session),
+            on_error=lambda _exc: self._on_audit_failed(),
+        )
+
+    def _on_audit_ready(self, target_session: UnlockedSession, report: object) -> None:
+        self._audit_running = False
+        self._audit_worker = None
+        self.vault_view.audit_btn.setEnabled(True)
+        if self._session is not target_session or target_session.is_locked:
+            return
+        if not isinstance(report, SecurityAuditReport):
+            return
         dlg = AuditDialog(
             self._translator,
             report,
@@ -434,3 +475,8 @@ class VaultModule(QWidget):
             parent=self,
         )
         self._track_and_exec_dialog(dlg)
+
+    def _on_audit_failed(self) -> None:
+        self._audit_running = False
+        self._audit_worker = None
+        self.vault_view.audit_btn.setEnabled(True)

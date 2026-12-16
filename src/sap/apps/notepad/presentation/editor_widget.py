@@ -92,6 +92,8 @@ class PlainCodeEditor(QPlainTextEdit):
         self._auto_pair = auto_pair
         self._search_matches: list[FindMatch] = []
         self._active_match_idx: int = -1
+        self._cached_match_selections: list[QTextEdit.ExtraSelection] = []
+        self._match_cache_theme: str = theme_name
 
         self._line_number_area = _LineNumberArea(self)
         self._highlighter = MarkdownSyntaxHighlighter(self.document(), theme_name=theme_name)
@@ -123,6 +125,7 @@ class PlainCodeEditor(QPlainTextEdit):
         self._theme_name = theme_name
         self._highlighter.set_theme(theme_name)
         self._line_number_area.update()
+        self._rebuild_match_selections()
         self._refresh_extra_selections()
 
     def apply_editor_preferences(
@@ -481,12 +484,14 @@ class PlainCodeEditor(QPlainTextEdit):
         """Highlight all search matches and emphasize the active match."""
         self._search_matches = matches
         self._active_match_idx = active_index
+        self._rebuild_match_selections()
         self._refresh_extra_selections()
 
     def clear_search_highlights(self) -> None:
         """Remove search highlights cleanly."""
         self._search_matches = []
         self._active_match_idx = -1
+        self._rebuild_match_selections()
         self._refresh_extra_selections()
 
     def line_number_area_width(self) -> int:
@@ -595,10 +600,16 @@ class PlainCodeEditor(QPlainTextEdit):
         cursor = self.textCursor()
         if cursor.hasSelection():
             return False
-        lines = self.toPlainText().splitlines()
-        blk_num = cursor.blockNumber()
-        inside_code, _open_idx, _close_idx, _prefix = find_fenced_code_block(lines, blk_num)
         block = cursor.block()
+        blk_num = block.blockNumber()
+        prev_block = block.previous()
+        prev_in_fence = prev_block.isValid() and prev_block.userState() == 1
+        cur_state = block.userState()
+        if self._highlighter.is_enabled() and cur_state != -1 and prev_in_fence == (cur_state == 1):
+            inside_code = cur_state == 1
+        else:
+            lines = self.toPlainText().splitlines()
+            inside_code, _open_idx, _close_idx, _prefix = find_fenced_code_block(lines, blk_num)
         line_text = block.text()
         pos_in_blk = cursor.positionInBlock()
         parsed_before = parse_markdown_line(line_text)
@@ -644,10 +655,10 @@ class PlainCodeEditor(QPlainTextEdit):
             self.setTextCursor(cursor)
             return True
 
-        doc_text = self.toPlainText()
-        pos = cursor.position()
-        next_char = doc_text[pos : pos + 1]
-        prev_char = doc_text[pos - 1 : pos] if pos > 0 else ""
+        block_text = cursor.block().text()
+        pos_in_blk = cursor.positionInBlock()
+        next_char = block_text[pos_in_blk : pos_in_blk + 1]
+        prev_char = block_text[pos_in_blk - 1 : pos_in_blk] if pos_in_blk > 0 else ""
 
         # Skip over existing closing delimiter
         if (
@@ -711,7 +722,11 @@ class PlainCodeEditor(QPlainTextEdit):
     def _apply_ordered_list_renumbering(self, *, reset_at_line: int | None = None) -> None:
         """Renumber ordered lists cleanly while preserving the current cursor block/column."""
         doc = self.document()
-        lines = [doc.findBlockByNumber(i).text() for i in range(doc.blockCount())]
+        lines: list[str] = []
+        blk = doc.firstBlock()
+        while blk.isValid():
+            lines.append(blk.text())
+            blk = blk.next()
         updated = renumber_ordered_lists(lines, reset_at_line=reset_at_line)
         if updated == lines:
             return
@@ -725,17 +740,18 @@ class PlainCodeEditor(QPlainTextEdit):
 
         work = self.textCursor()
         work.beginEditBlock()
-        for idx, (old_txt, new_txt) in enumerate(zip(lines, updated, strict=True)):
-            if old_txt == new_txt:
-                continue
-            blk = doc.findBlockByNumber(idx)
-            line_cur = QTextCursor(blk)
-            line_cur.setPosition(blk.position())
-            line_cur.setPosition(
-                blk.position() + len(old_txt),
-                QTextCursor.MoveMode.KeepAnchor,
-            )
-            line_cur.insertText(new_txt)
+        blk = doc.firstBlock()
+        for old_txt, new_txt in zip(lines, updated, strict=True):
+            next_blk = blk.next()
+            if old_txt != new_txt and blk.isValid():
+                line_cur = QTextCursor(blk)
+                line_cur.setPosition(blk.position())
+                line_cur.setPosition(
+                    blk.position() + len(old_txt),
+                    QTextCursor.MoveMode.KeepAnchor,
+                )
+                line_cur.insertText(new_txt)
+            blk = next_blk
         work.endEditBlock()
 
         dest_blk = doc.findBlockByNumber(cur_blk_num)
@@ -844,6 +860,29 @@ class PlainCodeEditor(QPlainTextEdit):
         self._line_number_area.update()
         self._refresh_extra_selections()
 
+    def _rebuild_match_selections(self) -> None:
+        self._match_cache_theme = self._theme_name
+        if not self._search_matches:
+            self._cached_match_selections = []
+            return
+        palette = get_palette(self._theme_name)
+        match_bg = QColor(palette.warning)
+        match_bg.setAlpha(75)
+        active_bg = QColor(palette.accent)
+        active_bg.setAlpha(150)
+
+        doc = self.document()
+        cached: list[QTextEdit.ExtraSelection] = []
+        for idx, match in enumerate(self._search_matches):
+            sel = QTextEdit.ExtraSelection()
+            sel_cursor = QTextCursor(doc)
+            sel_cursor.setPosition(match.start)
+            sel_cursor.setPosition(match.end, QTextCursor.MoveMode.KeepAnchor)
+            sel.cursor = sel_cursor
+            sel.format.setBackground(active_bg if idx == self._active_match_idx else match_bg)
+            cached.append(sel)
+        self._cached_match_selections = cached
+
     def _refresh_extra_selections(self) -> None:
         palette = get_palette(self._theme_name)
         selections: list[QTextEdit.ExtraSelection] = []
@@ -859,19 +898,9 @@ class PlainCodeEditor(QPlainTextEdit):
             line_sel.cursor = line_cursor
             selections.append(line_sel)
 
-        match_bg = QColor(palette.warning)
-        match_bg.setAlpha(75)
-        active_bg = QColor(palette.accent)
-        active_bg.setAlpha(150)
-
-        doc = self.document()
-        for idx, match in enumerate(self._search_matches):
-            sel = QTextEdit.ExtraSelection()
-            sel_cursor = QTextCursor(doc)
-            sel_cursor.setPosition(match.start)
-            sel_cursor.setPosition(match.end, QTextCursor.MoveMode.KeepAnchor)
-            sel.cursor = sel_cursor
-            sel.format.setBackground(active_bg if idx == self._active_match_idx else match_bg)
-            selections.append(sel)
+        if self._cached_match_selections:
+            if self._match_cache_theme != self._theme_name:
+                self._rebuild_match_selections()
+            selections.extend(self._cached_match_selections)
 
         self.setExtraSelections(selections)
