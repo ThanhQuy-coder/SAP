@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from sap.core.crypto.ciphers import KEY_SIZE, AeadCipher, decrypt_aead, encrypt_aead
-from sap.core.exceptions import InvalidCredentialsError, VaultCorruptedError
+from sap.core.exceptions import CryptoError, InvalidCredentialsError, VaultCorruptedError
 from sap.core.models.entry import VaultEntry
 from sap.core.models.vault import CipherAlgorithm, EncryptedEntryRecord, SlotType
+
+
+def _validate_aad_component(name: str, value: str) -> None:
+    if not value or ":" in value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise CryptoError(f"Invalid AAD component: {name}")
 
 
 def build_keyslot_aad(
@@ -15,6 +20,8 @@ def build_keyslot_aad(
     cipher_id: CipherAlgorithm,
 ) -> bytes:
     """Build canonical UTF-8 AAD binding a wrapped DEK to its vault and slot."""
+    _validate_aad_component("vault_id", vault_id)
+    _validate_aad_component("slot_id", slot_id)
     return f"sap:v1:keyslot:{vault_id}:{slot_id}:{slot_type.value}:{cipher_id.value}".encode()
 
 
@@ -25,6 +32,10 @@ def build_entry_aad(
     cipher_id: CipherAlgorithm,
 ) -> bytes:
     """Build canonical UTF-8 AAD binding an encrypted entry blob to its identity/version."""
+    _validate_aad_component("vault_id", vault_id)
+    _validate_aad_component("entry_id", entry_id)
+    if isinstance(record_version, bool) or record_version < 1:
+        raise CryptoError("record_version must be >= 1")
     return f"sap:v1:entry:{vault_id}:{entry_id}:{record_version}:{cipher_id.value}".encode()
 
 
@@ -38,6 +49,8 @@ def wrap_dek(
     cipher_id: CipherAlgorithm,
 ) -> tuple[bytes, bytes]:
     """Wrap the 256-bit DEK with a KEK and return ``(nonce, wrapped_dek)``."""
+    if len(dek) != KEY_SIZE:
+        raise CryptoError("DEK must be exactly 32 bytes")
     aad = build_keyslot_aad(vault_id, slot_id, slot_type, cipher_id)
     return encrypt_aead(cipher_id, kek, bytes(dek), aad)
 

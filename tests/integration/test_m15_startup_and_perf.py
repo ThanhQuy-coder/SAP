@@ -183,7 +183,8 @@ def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> No
     quick = InMemoryQuickUnlockStore()
 
     vault_path = tmp_path / "qu_probe.vault"
-    res = auth.create_vault(vault_path, "StrongM@sterKey#2026")
+    pw = "StrongM@sterKey#2026"
+    res = auth.create_vault(vault_path, pw)
     ids = [
         entries.create_entry(
             res.session,
@@ -199,7 +200,7 @@ def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> No
     assert meta_no_qu == (res.session.vault_id, False)
     assert not auth.is_quick_unlock_available(vault_path, quick)
 
-    auth.enable_quick_unlock(res.session, quick)
+    auth.enable_quick_unlock(res.session, quick, pw)
     meta_with_qu = repo.inspect_quick_unlock_meta(vault_path)
     assert meta_with_qu == (res.session.vault_id, True)
     assert auth.is_quick_unlock_available(vault_path, quick)
@@ -435,3 +436,21 @@ def test_notepad_module_skips_duplicate_save_between_can_close_and_shutdown(
         assert save_mock.call_count == 2
 
     mod.close()
+
+
+def test_app_version_sync_and_offscreen_splash_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """App version in sap.__init__, pyproject.toml, and splash helper stay synchronized."""
+    import tomllib
+
+    from sap import __version__
+    from sap.main import _create_startup_splash
+
+    pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    assert __version__ == "1.1.2"
+    assert pyproject_data["project"]["version"] == __version__
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QIcon
+
+    assert _create_startup_splash(QIcon(), "dark", "vi") is None

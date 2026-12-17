@@ -64,7 +64,9 @@ def test_quick_unlock_and_face_liveness_gate_end_to_end(tmp_path: Path) -> None:
     master_pw = "Horizon-Sapphire-Vault-2026!"
     created = auth.create_vault(vault_path, master_pw)
     entries.create_entry(created.session, title="DPAPI Item", password="QuickSecret#2026")
-    auth.enable_quick_unlock(created.session, quick_port)
+    with pytest.raises(InvalidCredentialsError):
+        auth.enable_quick_unlock(created.session, quick_port, "WrongMasterPassword!")
+    auth.enable_quick_unlock(created.session, quick_port, master_pw)
     auth.lock(created.session)
 
     assert auth.is_quick_unlock_available(vault_path, quick_port) is True
@@ -155,8 +157,8 @@ def test_face_auth_plugin_remains_isolated_from_core_bundle() -> None:
                 assert "onnxruntime" not in node.module
 
 
-def test_quick_unlock_requires_master_password_reauth_with_5_minute_ttl(tmp_path: Path) -> None:
-    """Quick Unlock forces Master Password verification on first secret access and after 300s."""
+def test_quick_unlock_requires_master_password_reauth_with_2_minute_ttl(tmp_path: Path) -> None:
+    """Quick Unlock forces Master Password verification on first secret access and after 120s."""
     vault_path = tmp_path / "quick_ttl.vault"
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
@@ -164,7 +166,7 @@ def test_quick_unlock_requires_master_password_reauth_with_5_minute_ttl(tmp_path
 
     master_pw = "Orchid-Lantern-Compass-2026!"
     created = auth.create_vault(vault_path, master_pw)
-    auth.enable_quick_unlock(created.session, quick_port)
+    auth.enable_quick_unlock(created.session, quick_port, master_pw)
     auth.lock(created.session)
 
     # Normal Master Password unlock does not trigger extra sensitive re-auth prompt
@@ -173,33 +175,33 @@ def test_quick_unlock_requires_master_password_reauth_with_5_minute_ttl(tmp_path
     assert pw_session.requires_sensitive_reauth() is False
     auth.lock(pw_session)
 
-    # Quick Unlock starts with re-auth required and 300s (5-minute) grace TTL
+    # Quick Unlock starts with re-auth required and 120s (2-minute) grace TTL
     fake_now = [1000.0]
     quick_session = auth.unlock_with_quick_unlock(vault_path, quick_port)
     try:
         assert quick_session.unlocked_via_quick_unlock is True
-        assert quick_session.sensitive_reauth_ttl_seconds == 300
+        assert quick_session.sensitive_reauth_ttl_seconds == 120
         assert quick_session.requires_sensitive_reauth() is True
         assert quick_session.remaining_sensitive_auth_seconds() == 0
 
-        # Inject deterministic clock to test exact 5-minute expiration cleanly
+        # Inject deterministic clock to test exact 2-minute expiration cleanly
         quick_session._time_fn = lambda: fake_now[0]
 
         with pytest.raises(InvalidCredentialsError):
             auth.reauthenticate_sensitive_session(quick_session, "WrongMasterPassword!")
         assert quick_session.requires_sensitive_reauth() is True
 
-        # Verify Master Password -> grants 300 seconds
+        # Verify Master Password -> grants 120 seconds
         auth.reauthenticate_sensitive_session(quick_session, master_pw)
         assert quick_session.requires_sensitive_reauth() is False
-        assert quick_session.remaining_sensitive_auth_seconds() == 300
+        assert quick_session.remaining_sensitive_auth_seconds() == 120
 
-        # Still valid at 4m59s (299s elapsed)
-        fake_now[0] += 299.0
+        # Still valid at 1m59s (119s elapsed)
+        fake_now[0] += 119.0
         assert quick_session.requires_sensitive_reauth() is False
         assert quick_session.remaining_sensitive_auth_seconds() == 1
 
-        # Expires cleanly at 5m00s (300s elapsed) -> must re-enter Master Password
+        # Expires cleanly at 2m00s (120s elapsed) -> must re-enter Master Password
         fake_now[0] += 1.0
         assert quick_session.requires_sensitive_reauth() is True
         assert quick_session.remaining_sensitive_auth_seconds() == 0
@@ -218,3 +220,15 @@ def test_quick_unlock_requires_master_password_reauth_with_5_minute_ttl(tmp_path
     finally:
         auth.lock(quick_session)
     assert quick_session.requires_sensitive_reauth() is True
+
+    # Recovery Key reset revokes both DB QUICK_UNLOCK slot and local DPAPI secret
+    rec_session = auth.unlock_with_recovery_key(vault_path, created.recovery_key)
+    auth.reset_password_after_recovery(
+        rec_session,
+        "Reset-Master-Horizon-2026!",
+        rotate_dek=False,
+        quick_port=quick_port,
+    )
+    auth.lock(rec_session)
+    assert auth.is_quick_unlock_available(vault_path, quick_port) is False
+    assert quick_port.has_secret(created.meta.vault_id) is False

@@ -31,6 +31,7 @@ def test_settings_v1_migrates_seamlessly_to_v2(tmp_path: Path) -> None:
     assert loaded.auto_lock_minutes == 12
     assert loaded.clipboard_clear_seconds == 35
     assert loaded.lock_on_minimize is True
+    assert loaded.quick_unlock_enabled is False
     assert loaded.platform.startup_module == "last_used"
     assert loaded.platform.last_active_module == "notepad"
     assert loaded.notepad.default_view_mode == "split"

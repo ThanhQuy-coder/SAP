@@ -95,16 +95,20 @@ class Win32DpapiQuickUnlockStore:
         ent_blob = _DataBlob(len(entropy), ent_arr)
         out_blob = _DataBlob()
 
-        if not self._crypt32.CryptProtectData(
-            ctypes.byref(in_blob),
-            "SAP Quick Unlock",
-            ctypes.byref(ent_blob),
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            ctypes.byref(out_blob),
-        ):
-            raise StorageError("CryptProtectData failed")
+        try:
+            if not self._crypt32.CryptProtectData(
+                ctypes.byref(in_blob),
+                "SAP Quick Unlock",
+                ctypes.byref(ent_blob),
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                ctypes.byref(out_blob),
+            ):
+                raise StorageError("CryptProtectData failed")
+        finally:
+            if len(in_arr) > 0:
+                ctypes.memset(ctypes.addressof(in_arr), 0, len(in_arr))
 
         try:
             protected = bytes(ctypes.string_at(out_blob.pbData, out_blob.cbData))
@@ -115,7 +119,10 @@ class Win32DpapiQuickUnlockStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.parent / f".{target.name}.{uuid.uuid4().hex}.tmp"
         try:
-            tmp.write_bytes(protected)
+            with tmp.open("wb") as fh:
+                fh.write(protected)
+                fh.flush()
+                os.fsync(fh.fileno())
             os.replace(tmp, target)
         finally:
             if tmp.exists():

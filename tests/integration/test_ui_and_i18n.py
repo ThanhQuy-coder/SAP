@@ -6,7 +6,8 @@ import json
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
@@ -209,8 +210,17 @@ def test_main_window_unlock_search_copy_and_lock_flow(
             assert cell is not None
             assert "UltraHiddenUiPassword!99" not in cell.text()
 
-        # Detail password field is masked by default
+        # Detail password field is masked & zero-reveal, and manual Ctrl+C is blocked
         assert window.vault_view.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+        assert window.vault_view.detail_pw_field.toggle_btn.isVisible() is False
+        assert window.vault_view.detail_pw_field.text() != "UltraHiddenUiPassword!99"
+        copy_ev = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_C,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        assert QApplication.sendEvent(window.vault_view.detail_pw_field.line_edit, copy_ev) is True
+        assert clipboard_port.read_text() == ""
 
         # Search filters in-memory
         window.vault_view.search_edit.setText("ngan hang")
@@ -416,6 +426,7 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
             vv.empty_trash_btn,
             vv.copy_pw_btn,
             vv.copy_user_btn,
+            vv.copy_notes_btn,
             vv.copy_totp_btn,
             vv.edit_btn,
             vv.trash_btn,
@@ -615,6 +626,7 @@ def test_all_dialogs_combobox_text_icons_and_retranslation(
             settings_dlg.save_btn,
         ):
             assert not btn.icon().isNull()
+        assert settings_dlg.quick_status_lbl.text().strip() != ""
 
         # 6. AuditDialog column translations, findings & close icon
         sample_summary = EntrySummary(
@@ -771,11 +783,11 @@ def test_ui_custom_categories_entry_dialog_sidebar_and_retranslation(
         window.close()
 
 
-def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
+def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Quick Unlock gates secret reveal/copy on Master Password with 5-minute expiry."""
+    """Quick Unlock defaults OFF, gates TOTP/Notes/Edit on 2-min re-auth, zero-reveals secrets."""
     vault_path = tmp_path / "ui_quick_reauth.vault"
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
@@ -796,11 +808,13 @@ def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
         category=EntryCategory.WORK,
         username="root@prod.local",
         password="TopSecretQuickPw#99",
+        notes="Confidential recovery PIN: 9988",
         totp_secret="JBSWY3DPEHPK3PXP",
     )
-    auth.enable_quick_unlock(created.session, quick_store)
+    auth.enable_quick_unlock(created.session, quick_store, master_pw)
     auth.lock(created.session)
 
+    # Default settings have quick_unlock_enabled=False -> UnlockView MUST hide quick_unlock_btn
     window = MainWindow(
         translator=translator,
         settings_service=settings_svc,
@@ -827,7 +841,13 @@ def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
     try:
         window.unlock_view.path_edit.setText(str(vault_path))
         QApplication.processEvents()
-        assert window.unlock_view.quick_unlock_btn.isVisible()
+        assert window.unlock_view.quick_unlock_btn.isVisible() is False
+
+        # Explicitly enable machine-level Quick Unlock setting and verify button appears
+        enabled_settings = AppSettings(quick_unlock_enabled=True)
+        window.apply_settings(enabled_settings)
+        QApplication.processEvents()
+        assert window.unlock_view.quick_unlock_btn.isVisible() is True
 
         window.unlock_view.quick_unlock_btn.click()
         qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
@@ -836,6 +856,7 @@ def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
         session = window._session
         assert session is not None
         assert session.unlocked_via_quick_unlock is True
+        assert session.sensitive_reauth_ttl_seconds == 120
         assert session.requires_sensitive_reauth() is True
 
         fake_now = [5000.0]
@@ -843,37 +864,70 @@ def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
 
         vv = window.vault_view
         assert vv.detail_reauth_hint_lbl.isVisible() is True
+        assert vv.unlock_sensitive_btn.isVisible() is True
         assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+        assert vv.detail_pw_field.toggle_btn.isVisible() is False
+        assert vv.detail_pw_field.text() != "TopSecretQuickPw#99"
+        assert vv.detail_totp_val.text() == "••••••"
+        assert "9988" not in vv.detail_notes_val.toPlainText()
 
-        # 1. Canceling SensitiveAuthDialog keeps password masked & blocks clipboard copy
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
-        vv.detail_pw_field.toggle_btn.click()
-        QApplication.processEvents()
-        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+        # Manual Ctrl+C in table and notes must be blocked
+        ev_notes = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_C,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        ev_table = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_C,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        assert QApplication.sendEvent(vv.detail_notes_val, ev_notes) is True
+        assert QApplication.sendEvent(vv.table, ev_table) is True
+        assert clipboard_port.read_text() == ""
 
+        # 1. Canceling SensitiveAuthDialog blocks copy & editing
         QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
         vv.copy_pw_btn.click()
         QApplication.processEvents()
         assert clipboard_port.read_text() == ""
 
-        # 2. Providing Master Password authorizes reveal immediately & opens 5-minute window
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
-        vv.detail_pw_field.toggle_btn.click()
-        qtbot.waitUntil(lambda: not session.requires_sensitive_reauth(), timeout=5000)
-        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Normal
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        vv.copy_notes_btn.click()
+        QApplication.processEvents()
+        assert clipboard_port.read_text() == ""
 
-        # 3. Within 5 minutes (e.g. +240s), Copy Password & Copy TOTP succeed without prompting
-        fake_now[0] += 240.0
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        vv._on_edit_clicked()
+        QApplication.processEvents()
+
+        # 2. Providing Master Password authorizes TOTP/Notes reveal & opens 2-minute window
+        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
+        vv.unlock_sensitive_btn.click()
+        qtbot.waitUntil(lambda: not session.requires_sensitive_reauth(), timeout=5000)
+        assert vv.unlock_sensitive_btn.isVisible() is False
+        assert vv.detail_totp_val.text() != "••••••"
+        assert vv.detail_notes_val.toPlainText() == "Confidential recovery PIN: 9988"
+        # Saved password stays masked & non-revealable even after re-auth!
+        assert vv.detail_pw_field.toggle_btn.isVisible() is False
+        assert vv.detail_pw_field.text() != "TopSecretQuickPw#99"
+
+        # 3. Within 2 minutes (e.g. +90s), UI Copy buttons succeed without prompting
+        fake_now[0] += 90.0
         vv.copy_pw_btn.click()
         assert clipboard_port.read_text() == "TopSecretQuickPw#99"
+        vv.copy_notes_btn.click()
+        assert clipboard_port.read_text() == "Confidential recovery PIN: 9988"
         vv.copy_totp_btn.click()
         assert len(clipboard_port.read_text()) == 6
 
-        # 4. At 5 minutes (total +300s elapsed), window expires -> auto re-masks & blocks copy
-        fake_now[0] += 60.0
+        # 4. At 2 minutes (total +120s elapsed), window expires -> auto re-masks TOTP/Notes
+        fake_now[0] += 30.0
         assert session.requires_sensitive_reauth() is True
         window._on_sensitive_window_expired()
-        assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+        assert vv.detail_totp_val.text() == "••••••"
+        assert "9988" not in vv.detail_notes_val.toPlainText()
+        assert vv.unlock_sensitive_btn.isVisible() is True
 
         clipboard_port.clear()
         QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
@@ -881,23 +935,42 @@ def test_ui_quick_unlock_5_minute_sensitive_reauth_flow(
         QApplication.processEvents()
         assert clipboard_port.read_text() == ""
 
-        # Editing an existing entry after 5-min expiry also protects password reveal
+        # EntryDialog never populates/reveals previously saved password or TOTP secret
         entry = entries_svc.get_entry(session, vv._summaries[0].entry_id)
         edit_dlg = EntryDialog(
             translator,
             clipboard_svc,
             theme_name="dark",
             existing=entry,
-            authorize_sensitive_cb=window.authorize_sensitive_access,
             parent=window,
         )
         qtbot.addWidget(edit_dlg)
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
-        edit_dlg.password_field.toggle_btn.click()
+        edit_dlg.show()
         QApplication.processEvents()
-        assert edit_dlg.password_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
+        assert edit_dlg.password_field.text() == ""
+        assert edit_dlg.password_field.toggle_btn.isVisible() is False
+        assert edit_dlg.password_field.toggle_btn.isEnabled() is False
+        assert edit_dlg.totp_edit.text() == ""
 
-        # 5. Re-entering Master Password unlocks another 5-minute window cleanly
+        # Typing a brand-new password allows previewing the newly typed password
+        edit_dlg.password_field.set_text("BrandNewPassword!123")
+        assert edit_dlg.password_field.toggle_btn.isVisible() is True
+        assert edit_dlg.password_field.toggle_btn.isEnabled() is True
+
+        # Clearing back to empty hides reveal toggle and preserves saved password/TOTP on save
+        edit_dlg.password_field.clear_secret()
+        assert edit_dlg.password_field.toggle_btn.isVisible() is False
+        edit_dlg._on_save()
+        assert edit_dlg.form_data is not None
+        assert edit_dlg.form_data.password == "TopSecretQuickPw#99"
+        assert edit_dlg.form_data.totp_secret == "JBSWY3DPEHPK3PXP"
+
+        edit_dlg.password_field.set_text("BrandNewPassword!123")
+        edit_dlg._on_save()
+        assert edit_dlg.form_data is not None
+        assert edit_dlg.form_data.password == "BrandNewPassword!123"
+
+        # 5. Re-entering Master Password unlocks another 2-minute window cleanly
         QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
         vv.copy_pw_btn.click()
         qtbot.waitUntil(

@@ -1,6 +1,6 @@
 # SAP — Đặc Tả Kỹ Thuật & Bảo Mật Lõi Vault (SPEC)
 
-* **Phiên bản tài liệu:** `1.1.0`
+* **Phiên bản tài liệu:** `1.1.2`
 * **Tên dự án:** SAP (`src/sap`) — Phân hệ **Password Vault** trong nền tảng đa ứng dụng SAP
 * **Mục tiêu phát hành:** MVP v1.0 – v2.0 (Vault Baseline hoàn thành), mở rộng sang nền tảng đa ứng dụng tại [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md)
 * **Trạng thái:** Đã chốt thiết kế nền tảng (Vault Security Baseline)
@@ -70,6 +70,7 @@ Khi khởi tạo một Vault mới:
   * `parallelism`: `4` lanes
   * `hash_len`: `32` bytes (256-bit)
   * `salt`: `16` bytes ngẫu nhiên từ `secrets.token_bytes(16)` cho mỗi key slot (không tái sử dụng salt).
+  * **Chống DoS & Hạ chuẩn (v1.1.2):** `KdfParams` giới hạn trần an toàn (`8192 <= memory_cost <= 1048576`, `1 <= time_cost <= 32`, `1 <= parallelism <= 16`, `hash_len == 32`, từ chối kiểu `bool`), và mọi key slot mới tạo/re-wrap không được yếu hơn baseline (`64 MiB`, `t=3`, `p=4`).
 * **Forward Compatibility:** Mỗi dòng trong bảng `key_slots` lưu kèm `kdf_id = "argon2id"` và `kdf_params` JSON (`{"memory_cost": 65536, "time_cost": 3, "parallelism": 4, "hash_len": 32}`). Hệ thống luôn đọc tham số từ DB khi mở khóa để không làm gãy Vault cũ nếu nâng mức khuyến nghị về sau.
 
 ### 3.3. Định Dạng Recovery Key
@@ -94,10 +95,12 @@ Chỉ cho phép 2 thuật toán AEAD chuẩn:
 | `aes-256-gcm` | AES-256-GCM (Mặc định) | 256-bit | 96-bit (12 bytes) | 128-bit (16 bytes) | Tận dụng AES-NI trên CPU x64 |
 | `chacha20-poly1305` | ChaCha20-Poly1305 | 256-bit | 96-bit (12 bytes) | 128-bit (16 bytes) | Tối ưu cho CPU không có AES-NI |
 
-* **Nonce:** Luôn sinh mới **12 bytes** bằng `secrets.token_bytes(12)` cho **mỗi lần** mã hóa hoặc cập nhật bản ghi/key slot. Nghiêm cấm tái sử dụng nonce với cùng một khóa.
+* **Nonce:** Luôn sinh mới **12 bytes** bằng `secrets.token_bytes(12)` cho **mỗi lần** mã hóa hoặc cập nhật bản ghi/key slot (từ chối nonce toàn `0x00`). Nghiêm cấm tái sử dụng nonce với cùng một khóa. Ngữ cảnh `AeadCipher` tái sử dụng theo lô gắn HMAC-SHA256 dấu vân tay khóa để chặn nhầm khóa hoặc nhầm thuật toán.
 * **Associated Authenticated Data (AAD) chuẩn hóa (UTF-8):**
   * **Key Slot AAD:** `sap:v1:keyslot:<vault_id>:<slot_id>:<slot_type>:<cipher_id>`
   * **Entry Blob AAD:** `sap:v1:entry:<vault_id>:<entry_id>:<record_version>:<cipher_id>`
+  * Mọi thành phần định danh (`vault_id`, `slot_id`, `entry_id`) không được rỗng, không chứa `:` hay ký tự điều khiển, và `record_version >= 1`.
+* **Kiểm tra độ dài DEK:** `wrap_dek()` bắt buộc `len(dek) == 32` bytes trước khi bọc.
 * **Hành vi chuyển đổi thuật toán & Xoay vòng khóa:**
   * **Đổi `default_cipher_id` trong Settings:** Áp dụng **lazy migration** — bản ghi mới hoặc bản ghi được sửa sẽ dùng thuật toán mới, bản ghi cũ giữ nguyên `cipher_id` của riêng nó và vẫn đọc bình thường. Người dùng có nút **"Re-encrypt All"** (chạy trên background thread trong 1 SQLite transaction atomic) để chuyển đổi đồng loạt toàn bộ Vault khi muốn.
   * **Đổi Master Password:** Mặc định chỉ re-wrap `DEK` trong slot `password` (nhanh, an toàn). Có tùy chọn nâng cao **"Rotate DEK (Xoay vòng khóa toàn Vault)"** khi người dùng nghi ngờ lộ thiết bị/key cũ — thao tác này sinh DEK mới, re-encrypt toàn bộ `entries`, re-wrap cả slot `password` & `recovery` trong cùng transaction atomic và xuất Recovery Key mới.
@@ -255,12 +258,10 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 
 * **Framework:** Thuần `PySide6-Essentials` (Qt6) + QSS Design Tokens (`dark.qss`, `light.qss`).
 * **Đa ngôn ngữ:** Chuyển đổi trực tiếp giữa **Tiếng Việt (`vi`)** và **Tiếng Anh (`en`)** qua `i18n.t("key")` không cần khởi động lại app.
-* **Bảo mật hiển thị:** Mọi ô mật khẩu mặc định hiển thị dạng che (`••••••`) kèm nút eye-toggle xem tạm.
+* **Bảo mật hiển thị & Copy qua UI (v1.1.2):** Mật khẩu đã lưu luôn bị che dạng `••••••` và **không cho phép hiển thị lại dạng rõ** trên cả `MainVaultView` lẫn khi mở `EntryDialog` chỉnh sửa (chỉ cho phép bật/tắt con mắt với mật khẩu *mới* người dùng đang gõ hoặc mới sinh). Chặn bôi đen chuột, menu chuột phải, kéo thả và `Ctrl + C` thủ công trên bảng/chi tiết Vault để bắt buộc mọi thao tác copy đi qua các nút **UI Copy** (`Copy Mật khẩu`, `Copy Username`, `Copy Ghi chú`, `Copy TOTP`) gắn cờ Win32 chống `Win+V` và Smart Auto-Clear `20s`.
 * **Phím tắt chuẩn:**
   * `Ctrl + F`: Focus ô tìm kiếm
   * `Ctrl + N`: Tạo tài khoản mới
-  * `Ctrl + C`: Copy mật khẩu của tài khoản đang chọn (kèm Smart Auto-Clear toast đếm ngược)
-  * `Ctrl + Shift + C`: Copy username
   * `Ctrl + L`: Khóa Vault khẩn cấp
 
 ---
@@ -276,5 +277,7 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 
 ### Phase 3 — v2.0
 
-* **Quick Unlock bằng Windows Hello / DPAPI + Re-auth 5 phút:** Lưu bản sao DEK trong slot `quick_unlock` được bảo vệ bởi Windows DPAPI, cho phép mở Vault nhanh để tra cứu danh mục; khi xem mật khẩu đã che hoặc sao chép secret (`Password` / `TOTP`), bắt buộc xác thực lại Master Password (kèm Keyfile nếu đang bật 2FA) ở lần thao tác đầu tiên, cấp cửa sổ hiệu lực **5 phút (`300s`)**, hết hạn tự động che lại trường mật khẩu và yêu cầu nhập lại Master Password.
+* **Quick Unlock bằng Windows DPAPI (Mặc định Tắt) + Re-auth 2 phút (`120s`):**
+  * Cờ cấp máy `vault.quick_unlock_enabled` trong `settings.json` **mặc định `false`** (kể cả khi di chuyển cấu hình cũ hoặc tồn tại tệp `.dpapi` cũ). Bật Quick Unlock trong Cài đặt bắt buộc hiện cảnh báo bảo mật và xác thực lại Master Password (+ Keyfile nếu bật 2FA); khi tắt hoặc khi khôi phục bằng Recovery Key / xoay vòng DEK sẽ thu hồi cả slot `quick_unlock` lẫn tệp `.dpapi` trên đĩa (đồng thời xóa `ctypes.memset` buffer đầu vào sau `CryptProtectData`).
+  * Khi mở Vault qua Quick Unlock (`unlocked_via_quick_unlock = true`), mã **2FA TOTP** (`••••••`) và **Ghi chú bảo mật** bị che trên giao diện chi tiết, đồng thời thao tác xem TOTP/Ghi chú, mở **Chỉnh sửa (`EntryDialog`)**, hoặc sao chép mật khẩu / TOTP / Ghi chú bắt buộc xác thực Master Password lần đầu và cấp cửa sổ hiệu lực **2 phút (`120s`)**. Hết `120s`, giao diện tự động che lại toàn bộ bí mật và yêu cầu xác thực lại.
 * **Webcam Face Quick Unlock (Optional Plugin):** Đóng gói tách rời dưới dạng optional module dùng `onnxruntime` + kiểm tra liveness (chớp mắt / xoay đầu), chỉ mở khóa slot `quick_unlock` (không thay thế Master Password hay Recovery Key).

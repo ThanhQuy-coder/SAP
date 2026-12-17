@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sap import __version__
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, themed_icon
 
@@ -96,7 +97,7 @@ class HelpDialog(QDialog):
         """Render localized guide headings and styled HTML pages."""
         t = self._translator.t
         self.setWindowTitle(t("help.title"))
-        self.title_lbl.setText(t("help.title"))
+        self.title_lbl.setText(f"{t('help.title')} · v{__version__}")
         self.subtitle_lbl.setText(t("help.subtitle"))
         self.close_btn.setText(t("app.close"))
 

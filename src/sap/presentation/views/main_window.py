@@ -91,7 +91,7 @@ class MainWindow(MainShellWindow):
         self.vault_module._on_sensitive_window_expired()
 
     def authorize_sensitive_access(self) -> bool:
-        """Delegate 5-minute Quick Unlock re-auth to VaultModule."""
+        """Delegate 2-minute Quick Unlock re-auth to VaultModule."""
         return self.vault_module.authorize_sensitive_access()
 
     def lock_vault(self) -> None:

@@ -12,7 +12,7 @@ from sap.core.exceptions import CryptoError
 from sap.core.interfaces import MemoryWiperPort
 from sap.core.models import EntryCategory, VaultEntry, VaultMeta, category_slug, normalize_category
 
-DEFAULT_SENSITIVE_REAUTH_SECONDS = 300
+DEFAULT_SENSITIVE_REAUTH_SECONDS = 120
 
 
 class UnlockedSession:
@@ -186,10 +186,14 @@ class UnlockedSession:
         self._search_index.pop(entry.entry_id, None)
 
     def remove_entry(self, entry_id: str) -> None:
-        """Remove an entry from the in-memory session cache."""
+        """Remove an entry from the in-memory session cache and clear its secrets."""
         if self._locked:
             raise CryptoError("Vault session is locked")
-        self._entries.pop(entry_id, None)
+        removed = self._entries.pop(entry_id, None)
+        if removed is not None:
+            removed.password = ""
+            removed.notes = ""
+            removed.totp_secret = ""
         self._search_index.pop(entry_id, None)
 
     def lock(self) -> None:

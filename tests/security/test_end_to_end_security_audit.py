@@ -35,6 +35,15 @@ def test_source_tree_uses_no_banned_random_or_weak_hashes() -> None:
                 )
             elif isinstance(node, ast.Attribute) and node.attr in _BANNED_HASHLIB_CALLS:
                 raise AssertionError(f"Banned weak hash attribute {node.attr} in {py_file}")
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "encrypt_aead"
+            ):
+                for kw in node.keywords:
+                    assert kw.arg != "nonce", (
+                        f"Production code must not pass explicit nonce= in {py_file}"
+                    )
 
 
 def test_end_to_end_zero_plaintext_leak_across_vault_logs_temp_and_ram(

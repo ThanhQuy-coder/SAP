@@ -5,7 +5,7 @@
 <h1 align="center">SAP — Nền Tảng Đa Ứng Dụng Cục Bộ Cho Công Việc</h1>
 
 <p align="center">
-  <strong>Phiên bản hiện tại: V1.1.1 • Windows 10/11 (x64) • Local-First • Vault &amp; Notepad • Gọn nhẹ (&lt; 60 MB)</strong>
+  <strong>Phiên bản hiện tại: V1.1.2 • Windows 10/11 (x64) • Local-First • Vault &amp; Notepad • Gọn nhẹ (&lt; 60 MB)</strong>
 </p>
 
 **SAP** là **nền tảng đa ứng dụng cục bộ phục vụ công việc cá nhân** chuyên biệt cho **Windows 10/11** *(hỗ trợ macOS/Linux đặt ở lộ trình phát triển thêm)*:
@@ -14,7 +14,7 @@
 2. **SAP Notepad &amp; Dev Scratchpad (Từ V1.1 — Nâng cấp tại V1.1.1):** Trình soạn thảo `.txt` &amp; **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Sidebar File Explorer đầy đủ `F2`/`Delete`/`Alt+Up`/mở tệp ngoài, Word-like `Tab`, Task Cards, tự đánh số Numbered List, Code Block đa dòng, Tự động lưu `3–5s` &amp; lưu âm thầm khi đóng, Split Live Preview thuần Qt6, Export HTML/PDF kèm thông báo nổi) và tiện ích offline **Dev Scratchpad** — **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung Shell, Dark/Light Theme, i18n `vi`/`en`, Hướng dẫn sử dụng (`F1`) và Command Palette.
 
 <p align="center">
-  <a href="#lich-su-phien-ban">Lịch sử phiên bản (V1.1.1)</a> •
+  <a href="#lich-su-phien-ban">Lịch sử phiên bản (V1.1.2)</a> •
   <a href="#lo-trinh-notepad">Nền tảng &amp; Notepad</a> •
   <a href="#giao-dien">Giao diện thực tế</a> •
   <a href="#tinh-nang">Tính năng nổi bật</a> •
@@ -29,11 +29,12 @@
 
 <a id="lich-su-phien-ban"></a>
 
-## Lịch sử phiên bản (`V1.1.1` • `V1.1` • `V1.0`)
+## Lịch sử phiên bản (`V1.1.2` • `V1.1.1` • `V1.1` • `V1.0`)
 
 | Phiên bản | Trạng thái | Điểm nổi bật |
 | :--- | :--- | :--- |
-| **`V1.1.1`** | **Hiện tại** *(12/2026)* | Hoàn thiện trải nghiệm **SAP Notepad**, sửa triệt để lỗi khởi động &amp; tối ưu hiệu năng cốt lõi thuần **Windows 10/11**: khắc phục dứt điểm crash khởi động do xung đột `QLayout` trên `empty_card` và sửa deadlock `2.000 ms` trong `Win32SessionMonitor`; lazy-load các dependency nặng (`PySide6`, `argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py`) cùng `QSplashScreen` khởi động nhanh (`SAP.exe --check` `~0,62s`, Warm Window `~1,39s`); tái sử dụng ngữ cảnh AEAD, probe Quick Unlock read-only 1 pass, cache chỉ mục tìm kiếm in-memory &amp; xóa batch trong 1 transaction SQLite, chạy **Security Audit** bất đồng bộ trên `QThreadPool`; nâng cấp **Markdown Preview** 1-pass an toàn XSS (`&gt; 16 KB` render nền), duyệt thư mục bằng `os.scandir` (`~8,5 ms`), đánh số lại Ordered List `O(N)` và nâng cấp **File Explorer**, **Task Cards**, **Word `Tab`**, **Tự lưu `3–5s`**, **Floating Toast**, **`F1` Help**, **PDF (`16pt / 14pt / 13pt`)**, icon **`app_sap.ico`** 6 kích thước (`~32.06 MB` ZIP). |
+| **`V1.1.2`** | **Hiện tại** *(12/2026)* | Siết chặt an ninh phân hệ **SAP Vault** &amp; chuẩn hóa phiên bản mở ứng dụng: kiểm toán và gia cố lõi `core/crypto` (chặn DoS qua trần `KdfParams`, ràng buộc key MAC cho `AeadCipher`, kiểm tra `DEK` 32-byte và ký tự phân tách AAD, chặn hạ chuẩn KDF slot mới); **tắt mặc định Windows DPAPI Quick Unlock trên máy** (`quick_unlock_enabled = false`, bật cần cảnh báo + xác thực Master Password, tự thu hồi slot &amp; tệp `.dpapi` khi khôi phục Recovery Key / xoay vòng DEK); **giảm cửa sổ Re-auth xuống 2 phút (`120s`)** đồng thời che cả **TOTP**, **Ghi chú bảo mật** và khóa màn hình **Chỉnh sửa** khi chưa re-auth; **cấm hiển thị lại mật khẩu đã lưu** ở mọi phiên và **chặn bôi đen / `Ctrl+C` thủ công**, bắt buộc dùng các nút **UI Copy** (bổ sung **Copy Ghi chú**) đi qua Win32 Clipboard chống `Win+V` &amp; Auto-Clear `20s`; nâng cấp màn hình Splash HiDPI hiển thị đúng **`SAP v1.1.2`** kèm Windows PE Version Info. |
+| **`V1.1.1`** | Đã phát hành | Hoàn thiện trải nghiệm **SAP Notepad**, sửa triệt để lỗi khởi động &amp; tối ưu hiệu năng cốt lõi thuần **Windows 10/11**: khắc phục dứt điểm crash khởi động do xung đột `QLayout` trên `empty_card` và sửa deadlock `2.000 ms` trong `Win32SessionMonitor`; lazy-load các dependency nặng (`PySide6`, `argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py`) cùng `QSplashScreen` khởi động nhanh (`SAP.exe --check` `~0,62s`, Warm Window `~1,39s`); tái sử dụng ngữ cảnh AEAD, probe Quick Unlock read-only 1 pass, cache chỉ mục tìm kiếm in-memory &amp; xóa batch trong 1 transaction SQLite, chạy **Security Audit** bất đồng bộ trên `QThreadPool`; nâng cấp **Markdown Preview** 1-pass an toàn XSS (`&gt; 16 KB` render nền), duyệt thư mục bằng `os.scandir` (`~8,5 ms`), đánh số lại Ordered List `O(N)` và nâng cấp **File Explorer**, **Task Cards**, **Word `Tab`**, **Tự lưu `3–5s`**, **Floating Toast**, **`F1` Help**, **PDF (`16pt / 14pt / 13pt`)**, icon **`app_sap.ico`** 6 kích thước (`~32.06 MB` ZIP). |
 | **`V1.1`** | Đã phát hành | Mở rộng từ trình quản lý mật khẩu sang **Nền tảng đa ứng dụng cục bộ**: `MainShellWindow`, Activity Rail (`Ctrl+1/2/3`), Command Palette (`Ctrl+Shift+P`), Single-Instance IPC, **SAP Notepad** (Multi-Tab, Syntax Highlighting Dark/Light, Split Live Preview thuần Qt6, Find &amp; Replace Regex, Heading Outline, Find in Files, File Watcher, Export HTML/PDF), **Dev Scratchpad** offline và tích hợp *"Open with SAP Notepad"* trong Windows Explorer (HKCU). |
 | **`V1.0`** | Khởi tạo ứng dụng | Phiên bản nền tảng đầu tiên của **SAP Vault**: mã hóa **Envelope (`DEK`/`KEK`)** với `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305`, SQLite Blind Storage, **Recovery Key 32 ký tự**, Multi-Vault, phân loại tùy chỉnh, bộ sinh mật khẩu + `zxcvbn`, TOTP 2FA, Security Audit, Backup `.vault` &amp; Export `.xlsx` trong RAM, Google Drive Sync, Keyfile 2FA, bảo vệ Clipboard chống `Win+V` &amp; Smart Auto-Clear `20s`, tự khóa `Win+L`/Sleep và **Windows DPAPI Quick Unlock** (re-auth 5 phút). |
 
@@ -89,7 +90,7 @@
 * **Envelope Encryption (`DEK` / `KEK`) & Recovery Key:** Toàn bộ Vault được mã hóa bởi khóa dữ liệu `DEK 256-bit` giữ trong `bytearray` và bị ghi đè `0x00` qua `ctypes.memset` ngay khi khóa. Lớp mở khóa hàng ngày dùng `Argon2id` (`64 MiB`, `time_cost=3`, `parallelism=4`), đi kèm **Recovery Key** 32 ký tự Crockford Base32 để khôi phục khi quên mật khẩu.
 * **AEAD Crypto Agility:** Chỉ cho phép **`AES-256-GCM`** (mặc định) và **`ChaCha20-Poly1305`**, mỗi bản ghi sinh `nonce` 12-byte ngẫu nhiên riêng (`secrets`) và gắn `AAD` chống tráo/rollback dòng dữ liệu. Hỗ trợ chuyển thuật toán theo kiểu lazy hoặc bấm **Re-encrypt All** và **Rotate DEK**.
 * **SQLite Blind Storage:** Mọi thông tin nhạy cảm (`title`, `category`, `tags`, `username`, `password`, `url`, `notes`, timestamps, `deleted_at`, `totp_secret`) nằm trong `encrypted_blob`; bật `PRAGMA secure_delete=ON` (ghi đè `0x00` khi xóa vĩnh viễn) và `WAL` checkpoint.
-* **Bảo mật Clipboard, Tự động khóa & Re-auth 5 phút sau Quick Unlock:** Chặn lưu lịch sử `Win + V` và Cloud Clipboard trên Windows (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), **Smart Auto-Clear** chỉ xóa clipboard sau `20s` nếu `SHA-256` vẫn khớp, tự khóa khi rảnh (`5` phút) hoặc khi Windows Lock/Sleep. Riêng khi đăng nhập bằng **Mở khóa nhanh (Quick Unlock DPAPI)**, thao tác **xem hoặc sao chép mật khẩu / TOTP** bắt buộc xác thực Master Password lần đầu và tự động khóa lại lớp xem/copy sau mỗi **5 phút**.
+* **Bảo mật Clipboard, Tự động khóa & Re-auth 2 phút sau Quick Unlock:** Chặn lưu lịch sử `Win + V` và Cloud Clipboard trên Windows (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), **Smart Auto-Clear** chỉ xóa clipboard sau `20s` nếu `SHA-256` vẫn khớp, tự khóa khi rảnh (`5` phút) hoặc khi Windows Lock/Sleep. Mật khẩu đã lưu **không bao giờ hiển thị lại dạng rõ** (kể cả trong khung Chỉnh sửa) và thao tác bôi đen / `Ctrl+C` thủ công bị chặn, bắt buộc đi qua các nút **Copy** trên giao diện. Tính năng **Quick Unlock (Windows DPAPI)** **mặc định tắt trên mọi máy**; nếu người dùng chủ động bật trong Cài đặt (cần xác nhận cảnh báo + nhập Master Password), thao tác xem TOTP / ghi chú, chỉnh sửa tài khoản hoặc sao chép bí mật vẫn bắt buộc xác thực lại Master Password mỗi **2 phút (`120s`)**.
 * **Sao lưu linh hoạt & Export Excel không tệp tạm:** Hỗ trợ Export/Import `.vault` mã hóa, tính năng phụ Export Excel `.xlsx` (cảnh báo đỏ, xác thực lại Master Password, dựng file trong `io.BytesIO()` và mã hóa OOXML Agile AES-256 bằng `msoffcrypto-tool` không chạm `%TEMP%`), đồng bộ Google Drive (`drive.file`, xoay vòng 5 phiên bản) và mở rộng **Keyfile 2FA** / **Windows DPAPI Quick Unlock** (kèm plugin tùy chọn Face Liveness tách rời khỏi bundle chính).
 
 ---
@@ -167,8 +168,8 @@ Khi mới dùng lần đầu và chưa có tệp `.vault`:
 2. Tại mục **`Vault gần đây:`**, chọn tên tệp `.vault` bạn hay dùng (hoặc bấm **`Chọn tệp...`** để trỏ tới tệp `.vault` ở thư mục khác / trên USB).
 3. Nhập **Master Password**. Bạn có thể bấm biểu tượng **con mắt (👁)** bên cạnh ô mật khẩu để hiện chữ kiểm tra xem mình có gõ nhầm phím hay quên tắt `Caps Lock` / bộ gõ tiếng Việt (`Unikey`) hay không.
 4. Nhấn nút **`Mở khóa Vault`** (hoặc bấm phím `Enter`).
-5. *(Tùy chọn mở nhanh trên máy cá nhân)*: Nếu bạn đã bật **Quick Unlock (Windows DPAPI)** trong phần Cài đặt trên chính máy Windows này, nút **`Mở khóa nhanh (Windows DPAPI)`** sẽ hiện lên cho phép mở Vault một chạm mà không cần gõ mật khẩu chính ngay lúc mở ứng dụng.
-   * **Cơ chế bảo vệ 2 lớp sau khi Mở khóa nhanh (5 phút):** Khi vào Vault bằng nút mở nhanh, bạn vẫn xem tên dịch vụ, phân loại, tìm kiếm bình thường; nhưng ở **lần đầu bấm con mắt xem mật khẩu hoặc sao chép mật khẩu / TOTP**, ứng dụng sẽ yêu cầu nhập **Master Password** một lần để xác minh. Sau khi nhập đúng, bạn có thể xem và copy thoải mái trong **5 phút** — hết 5 phút, mật khẩu đang mở tự động che lại (`••••••`) và lần xem/copy tiếp theo sẽ hỏi lại Master Password.
+5. *(Tùy chọn mở nhanh trên máy cá nhân — mặc định tắt)*: **Quick Unlock (Windows DPAPI)** mặc định **tắt** trên máy. Nếu bạn đã chủ động bật tính năng này trong phần Cài đặt (có xác thực Master Password) trên chính máy Windows này, nút **`Mở khóa nhanh (Windows DPAPI)`** mới hiện lên cho phép mở Vault một chạm để tra cứu tên dịch vụ.
+   * **Cơ chế bảo vệ 2 lớp sau khi Mở khóa nhanh (2 phút):** Khi vào Vault bằng nút mở nhanh, mật khẩu đã lưu luôn bị ẩn hoàn toàn; **mã 2FA TOTP** và **Ghi chú bảo mật** cũng bị che, đồng thời thao tác **xem TOTP/Ghi chú, Chỉnh sửa hoặc sao chép mật khẩu / TOTP / Ghi chú** bắt buộc xác thực **Master Password** lần đầu và tự động khóa lại lớp bảo vệ sau mỗi **2 phút**.
 
 ---
 
@@ -194,10 +195,10 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 
 #### 3. Xem chi tiết & Sao chép an toàn (Ẩn khỏi Win + V)
 1. Bấm vào một tài khoản trong bảng ở giữa để xem ở khung **Chi tiết tài khoản** bên phải.
-2. Mật khẩu luôn mặc định bị che dạng dấu chấm (`••••••`) để tránh người đứng cạnh nhìn trộm. Khi cần đối chiếu trực tiếp bằng mắt, nhấn biểu tượng **con mắt (👁)**. Nếu tài khoản có cài 2FA, mục **Mã 2FA (TOTP)** sẽ hiện sẵn mã 6 số kèm số giây còn hiệu lực (`Copy TOTP`).
-3. Để đăng nhập vào web/ứng dụng khác, hãy nhấn **`Copy Mật khẩu (Ctrl+C)`** hoặc **`Copy Username (Ctrl+Shift+C)`**.
+2. **Mật khẩu đã lưu không hiển thị lại dạng rõ:** Mật khẩu luôn bị che (`••••••••••••`) và không có nút mắt xem lại (kể cả khi mở **Chỉnh sửa**, chỉ cho xem mật khẩu *mới* bạn đang gõ/sinh). Thao tác bôi đen bằng chuột, menu chuột phải hay bấm `Ctrl + C` thủ công trên các trường chi tiết đều bị chặn nhằm tránh lọt qua lịch sử Clipboard Windows. Nếu tài khoản có cài 2FA và đã qua lớp xác thực, mục **Mã 2FA (TOTP)** sẽ hiện mã 6 số kèm số giây còn hiệu lực (`Copy TOTP`).
+3. Để lấy thông tin đăng nhập, hãy nhấn trực tiếp các nút trên giao diện: **`Copy Mật khẩu`**, **`Copy Username`**, **`Copy Ghi chú`** hoặc **`Copy TOTP`**.
 4. **Bảo vệ tự động sau khi Copy:**
-   * Ngay khi bấm xem hoặc copy mật khẩu khi dùng **Mở khóa nhanh (Quick Unlock)**, hộp thoại **Xác thực Master Password** sẽ hiện ở lần đầu tiên và mỗi **5 phút** để bảo vệ bí mật tài khoản nếu có người khác ngồi vào máy của bạn.
+   * Khi dùng **Mở khóa nhanh (Quick Unlock)**, hộp thoại **Xác thực Master Password** sẽ hiện ở lần đầu tiên và mỗi **2 phút** khi bạn xem TOTP/Ghi chú, mở Chỉnh sửa hoặc sao chép mật khẩu/TOTP/Ghi chú.
    * Ngay khi copy mật khẩu, thanh màu xanh lá phía trên sẽ hiện bộ đếm ngược **20 giây** (có thể đổi từ `10–60` giây trong Cài đặt). Hết thời gian, SAP **tự động xóa mật khẩu khỏi Clipboard** *(chỉ xóa khi Clipboard vẫn đang giữ đúng mật khẩu đó — nếu bạn đã copy văn bản khác, SAP sẽ không xóa nhầm)*.
    * Trên Windows 10/11, dữ liệu copy từ SAP được đánh dấu **không lưu vào Lịch sử Clipboard (`Win + V`)** và không đồng bộ lên Cloud.
 
@@ -233,7 +234,7 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
   * **Đổi Master Password:** Nhập mật khẩu hiện tại & mật khẩu mới. Nên giữ hoặc tích **`Xoay vòng DEK mới + cấp lại Recovery Key`** nếu bạn nghi máy tính từng bị người khác truy cập *(hãy nhớ lưu lại **Recovery Key mới** hiện lên sau khi đổi!)*.
   * **Sao lưu định kỳ (Khuyên dùng):** Bấm **`Xuất tệp .vault mã hóa`** để lưu bản dự phòng sang USB, ổ cứng ngoài hoặc tải tệp `.vault` này lên Google Drive / OneDrive cá nhân. Tệp `.vault` đã được mã hóa toàn bộ bên trong nên an toàn ngay cả khi lưu trên đám mây. Khi đổi máy mới, bạn chỉ cần mở SAP ở máy mới → bấm **`Nhập tệp .vault`** → mở bằng Master Password như bình thường.
   * **Xuất Excel (`.xlsx`) được bảo vệ *(chỉ dùng khi thật sự cần)*:** SAP sẽ hiện cảnh báo đỏ và bắt bạn xác nhận lại Master Password + đặt mật khẩu bảo vệ cho tệp `.xlsx` (tệp Excel được mã hóa hoàn toàn trong bộ nhớ, không lưu tệp tạm trên máy). *Không gửi mật khẩu mở tệp Excel qua tin nhắn/email chung với tệp Excel.*
-  * **Quick Unlock (Windows DPAPI):** Cho phép bật hoặc tắt mở khóa nhanh trên chính máy Windows hiện tại. Không nên bật nếu bạn dùng chung máy tính hoặc dùng chung tài khoản Windows với người khác.
+  * **Quick Unlock (Windows DPAPI):** Mặc định **tắt** trên máy và hiển thị rõ trạng thái Bật/Tắt. Khi bấm bật sẽ có cảnh báo rủi ro và bắt buộc xác thực Master Password (kèm Keyfile nếu có); khi tắt sẽ xóa cả slot trong `.vault` lẫn tệp DPAPI cục bộ. Không nên bật nếu bạn dùng chung máy tính hoặc dùng chung tài khoản Windows với người khác.
 
 ---
 
@@ -282,7 +283,7 @@ Sau khi vào màn hình chính, bạn sẽ thấy 3 cột rõ ràng: **Danh mụ
 | **Notepad** | `Ctrl + Shift + E` / `Ctrl + Shift + F` | Bật tắt **Sidebar File Explorer** / Tìm xuyên thư mục |
 | **File Explorer (Sidebar)** | `F2` / `Delete` / `Alt + Up` | Đổi tên trực tiếp / Xóa vào Thùng rác / Quay lên 1 cấp thư mục |
 | **Vault** | `Ctrl + F` / `Ctrl + N` | Focus thanh tìm kiếm real-time / Tạo tài khoản mới |
-| **Vault** | `Ctrl + C` / `Ctrl + Shift + C` / `Ctrl + L` | Sao chép mật khẩu (chống `Win+V`, auto-clear) / Copy Username / Khóa Vault |
+| **Vault** | `Ctrl + L` / Nút UI Copy | Khóa Vault ngay lập tức / Sao chép qua nút UI Copy (`Copy Mật khẩu`, `Username`, `Ghi chú`, `TOTP` — ẩn `Win+V`, auto-clear) |
 
 * **Vault gợi ý mặc định:** `%LOCALAPPDATA%\SAP\vaults\` (hỗ trợ Multi-Vault tại bất kỳ vị trí nào trên đĩa)
 * **Cấu hình không nhạy cảm:** `%LOCALAPPDATA%\SAP\config\settings.json`

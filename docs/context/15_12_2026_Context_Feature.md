@@ -78,9 +78,9 @@ main.py (Composition Root, CLI, Windows AppUserModelID, Single-Instance IPC)
 ---
 
 ### 2.3. SAP Password Vault (`src/sap/core/`, `application/`, `infrastructure/`, `presentation/views/`)
-* **Cryptography & Envelope Encryption:** `Argon2id` (`64 MiB`, `t=3`, `p=4`), `AES-256-GCM` & `ChaCha20-Poly1305` AEAD agility, 12-byte CSPRNG nonces, canonical AAD, 256-bit `DEK` in `bytearray(32)` wiped via `ctypes.memset` on lock/exit, 32-char Crockford Base32 Recovery Key, Keyfile 2FA.
+* **Cryptography & Envelope Encryption:** `Argon2id` (`64 MiB`, `t=3`, `p=4`, bounded `KdfParams` anti-DoS + baseline floor), `AES-256-GCM` & `ChaCha20-Poly1305` AEAD agility (key-bound `AeadCipher` MAC), 12-byte CSPRNG nonces (non-zero), canonical AAD (delimiter-validated), 256-bit `DEK` in `bytearray(32)` wiped via `ctypes.memset` on lock/exit, 32-char Crockford Base32 Recovery Key, Keyfile 2FA.
 * **SQLite Blind Storage:** All sensitive fields encrypted inside `encrypted_blob`; `PRAGMA secure_delete=ON`, `WAL`, `synchronous=FULL`, `wal_checkpoint(TRUNCATE)`.
-* **Windows Security Integration:** Win32 Clipboard exclusion (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`) + 20s SHA-256 Smart Auto-Clear; `WM_WTSSESSION_CHANGE` (`Win+L`) & `WM_POWERBROADCAST` (Sleep) auto-lock; Windows DPAPI Quick Unlock (`CryptProtectData`) with 5-minute Master Password re-auth window for secret reveal/copy.
+* **Windows Security Integration:** Win32 Clipboard exclusion (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`) + 20s SHA-256 Smart Auto-Clear (including Recovery Key copy); zero-reveal saved passwords & blocked manual `Ctrl+C`/selection (enforcing UI Copy buttons including *Copy Notes*); `WM_WTSSESSION_CHANGE` (`Win+L`) & `WM_POWERBROADCAST` (Sleep) auto-lock; Windows DPAPI Quick Unlock (`CryptProtectData`, **default OFF** via `vault.quick_unlock_enabled = false`, opt-in with security warning + Master Password verification, revoked on Recovery/DEK rotation) with **2-minute (`120s`)** Master Password re-auth window gating TOTP, Secure Notes, Entry Edit, and secret copy.
 * **Vault Management & Audit:** Multi-Vault, Custom Categories, RFC 6238 TOTP 2FA, CSPRNG Password + Diceware Generator, `zxcvbn` Strength Meter, Health Audit Dashboard (weak/reused/stale >365d), Google Drive Sync (`drive.file`, 5-version rotation), Encrypted `.vault` backup/import & RAM-only OOXML Agile AES-256 `.xlsx` export (zero `%TEMP%`) with `FloatingToast`.
 
 ---
@@ -95,7 +95,7 @@ main.py (Composition Root, CLI, Windows AppUserModelID, Single-Instance IPC)
 * **Settings (`%LOCALAPPDATA%\SAP\config\settings.json`, Schema v2):**
   * `language` (`"vi"` / `"en"`), `theme` (`"dark"` / `"light"`)
   * `platform`: `startup_module`, `last_active_module`, `single_instance`, `enabled_modules`
-  * `vault`: `recent_vaults`, `auto_lock_minutes` (1–30), `clipboard_clear_seconds` (10–60), `lock_on_minimize`
+  * `vault`: `recent_vaults`, `auto_lock_minutes` (1–30), `clipboard_clear_seconds` (10–60), `lock_on_minimize`, `quick_unlock_enabled` (default `false`)
   * `notepad`: `font_family`, `font_size`, `tab_size`, `word_wrap`, `show_line_numbers`, `auto_pair`, `default_view_mode`, `restore_session`, `auto_save` (`bool`, default `true`), `auto_save_interval_seconds` (`3–5`, default `4`), `large_file_preview_limit_bytes`, `recent_files`, `recent_folders`
 * **Data Paths:**
   * Vaults: `%LOCALAPPDATA%\SAP\vaults\`

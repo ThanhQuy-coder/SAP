@@ -8,6 +8,13 @@ from enum import StrEnum
 
 from sap.core.exceptions import UnsupportedCipherError, VaultCorruptedError
 
+MIN_KDF_MEMORY_COST = 8192
+MAX_KDF_MEMORY_COST = 1_048_576
+MIN_KDF_TIME_COST = 1
+MAX_KDF_TIME_COST = 32
+MIN_KDF_PARALLELISM = 1
+MAX_KDF_PARALLELISM = 16
+
 
 class CipherAlgorithm(StrEnum):
     """Whitelisted AEAD algorithms supported by SAP."""
@@ -43,7 +50,16 @@ class KdfParams:
     hash_len: int = 32
 
     def __post_init__(self) -> None:
-        if self.memory_cost < 8192 or self.time_cost < 1 or self.parallelism < 1:
+        if any(
+            isinstance(val, bool)
+            for val in (self.memory_cost, self.time_cost, self.parallelism, self.hash_len)
+        ):
+            raise VaultCorruptedError("Invalid KDF cost parameters")
+        if not (MIN_KDF_MEMORY_COST <= self.memory_cost <= MAX_KDF_MEMORY_COST):
+            raise VaultCorruptedError("Invalid KDF cost parameters")
+        if not (MIN_KDF_TIME_COST <= self.time_cost <= MAX_KDF_TIME_COST):
+            raise VaultCorruptedError("Invalid KDF cost parameters")
+        if not (MIN_KDF_PARALLELISM <= self.parallelism <= MAX_KDF_PARALLELISM):
             raise VaultCorruptedError("Invalid KDF cost parameters")
         if self.hash_len != 32:
             raise VaultCorruptedError("KDF hash_len must be 32 bytes")
@@ -71,11 +87,17 @@ class KdfParams:
         if not isinstance(data, dict):
             raise VaultCorruptedError("KDF parameter payload must be a JSON object")
         try:
+            raw_mem = data["memory_cost"]
+            raw_time = data["time_cost"]
+            raw_par = data["parallelism"]
+            raw_hash = data["hash_len"]
+            if any(isinstance(val, bool) for val in (raw_mem, raw_time, raw_par, raw_hash)):
+                raise VaultCorruptedError("Missing or invalid KDF parameter fields")
             return cls(
-                memory_cost=int(data["memory_cost"]),
-                time_cost=int(data["time_cost"]),
-                parallelism=int(data["parallelism"]),
-                hash_len=int(data["hash_len"]),
+                memory_cost=int(raw_mem),
+                time_cost=int(raw_time),
+                parallelism=int(raw_par),
+                hash_len=int(raw_hash),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise VaultCorruptedError("Missing or invalid KDF parameter fields") from exc

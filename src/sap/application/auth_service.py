@@ -25,7 +25,7 @@ from sap.core.crypto import (
     wrap_dek,
     zero_bytearray,
 )
-from sap.core.exceptions import InvalidCredentialsError
+from sap.core.exceptions import CryptoError, InvalidCredentialsError
 from sap.core.interfaces import (
     FaceQuickUnlockPort,
     LivenessFrame,
@@ -77,6 +77,12 @@ class AuthService:
         dek: bytearray,
         timestamp: str,
     ) -> KeySlot:
+        if (
+            kdf_params.memory_cost < DEFAULT_KDF_PARAMS.memory_cost
+            or kdf_params.time_cost < DEFAULT_KDF_PARAMS.time_cost
+            or kdf_params.parallelism < DEFAULT_KDF_PARAMS.parallelism
+        ):
+            raise CryptoError("Key slot KDF parameters cannot be weaker than baseline")
         salt = generate_salt()
         kek = derive_kek(secret, salt, kdf_params, wiper=self._wiper)
         try:
@@ -271,11 +277,20 @@ class AuthService:
         vault_id, has_slot = info
         return has_slot and quick_port.has_secret(vault_id)
 
-    def enable_quick_unlock(self, session: UnlockedSession, quick_port: QuickUnlockPort) -> None:
-        """Protect a random quick-unlock secret via DPAPI and add QUICK_UNLOCK slot."""
+    def enable_quick_unlock(
+        self,
+        session: UnlockedSession,
+        quick_port: QuickUnlockPort,
+        master_password: str,
+        *,
+        keyfile_bytes: bytes | None = None,
+    ) -> None:
+        """Verify Master Password, protect random secret via DPAPI, and add QUICK_UNLOCK slot."""
         dek = session.require_dek()
         if not quick_port.is_available():
             raise InvalidCredentialsError("Quick Unlock is not available on this OS")
+        if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
+            raise InvalidCredentialsError("Master Password verification failed")
 
         now = utc_now_iso()
         old_slot = self._repo.get_key_slot(SlotType.QUICK_UNLOCK)
@@ -398,7 +413,7 @@ class AuthService:
         *,
         keyfile_bytes: bytes | None = None,
     ) -> None:
-        """Verify Master Password (and Keyfile if enabled) and grant the 5-minute access window."""
+        """Verify Master Password (and Keyfile if enabled) and grant the 2-minute access window."""
         session.require_dek()
         if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
             raise InvalidCredentialsError("Master Password verification failed")
@@ -499,6 +514,7 @@ class AuthService:
         rotate_dek: bool,
         keyfile_bytes: bytes | None = None,
         clear_keyfile_on_recovery: bool = False,
+        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         validate_master_password_policy(new_password, allow_score_2=allow_score_2)
         now = utc_now_iso()
@@ -506,9 +522,6 @@ class AuthService:
         pw_slot_id = old_pw_slot.slot_id if old_pw_slot is not None else str(uuid.uuid4())
         kdf_params = old_pw_slot.kdf_params if old_pw_slot is not None else DEFAULT_KDF_PARAMS
         cipher_id = session.meta.default_cipher_id
-
-        if clear_keyfile_on_recovery and self.is_keyfile_enabled():
-            self._repo.delete_key_slot(SlotType.KEYFILE)
 
         keyfile_active = self.is_keyfile_enabled() and not clear_keyfile_on_recovery
         if keyfile_active and keyfile_bytes is None:
@@ -546,6 +559,13 @@ class AuthService:
                     timestamp=now,
                 )
                 self._repo.upsert_key_slot(new_pw_slot)
+            if clear_keyfile_on_recovery:
+                if self.is_keyfile_enabled():
+                    self._repo.delete_key_slot(SlotType.KEYFILE)
+                if self.has_quick_unlock_slot():
+                    self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
+                if quick_port is not None:
+                    quick_port.delete_secret(session.vault_id)
             self._repo.checkpoint()
             session.requires_password_reset = False
             return None
@@ -644,9 +664,14 @@ class AuthService:
                 slots_to_save,
                 reencrypted_records,
             )
+            if clear_keyfile_on_recovery and self.is_keyfile_enabled():
+                self._repo.delete_key_slot(SlotType.KEYFILE)
+                self._repo.checkpoint()
             if self.has_quick_unlock_slot():
                 self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
                 self._repo.checkpoint()
+            if quick_port is not None:
+                quick_port.delete_secret(session.vault_id)
         except Exception:
             zero_bytearray(new_dek, wiper=self._wiper)
             raise
@@ -673,6 +698,7 @@ class AuthService:
         allow_score_2: bool = False,
         rotate_dek: bool = False,
         keyfile_bytes: bytes | None = None,
+        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         """Verify current credentials and update Master Password."""
         session.require_dek()
@@ -684,6 +710,7 @@ class AuthService:
             allow_score_2=allow_score_2,
             rotate_dek=rotate_dek,
             keyfile_bytes=keyfile_bytes,
+            quick_port=quick_port,
         )
 
     def reset_password_after_recovery(
@@ -693,6 +720,7 @@ class AuthService:
         *,
         allow_score_2: bool = False,
         rotate_dek: bool = False,
+        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         """Set a new Master Password after unlocking with a Recovery Key."""
         session.require_dek()
@@ -702,6 +730,7 @@ class AuthService:
             allow_score_2=allow_score_2,
             rotate_dek=rotate_dek,
             clear_keyfile_on_recovery=True,
+            quick_port=quick_port,
         )
 
     def switch_default_cipher(

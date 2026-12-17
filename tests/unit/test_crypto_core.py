@@ -255,14 +255,25 @@ def test_argon2id_baseline_and_envelope_wrap_unwrap() -> None:
             cipher_id=CipherAlgorithm.AES_256_GCM,
         )
 
-    # Corrupt DEK length inside wrapped blob
-    bad_nonce, bad_wrapped = wrap_dek(
+    # Corrupt DEK length rejected at wrap_dek and at unwrap_dek
+    with pytest.raises(CryptoError):
+        wrap_dek(
+            kek,
+            b"short-dek",
+            vault_id="vault-1",
+            slot_id="slot-pw",
+            slot_type=SlotType.PASSWORD,
+            cipher_id=CipherAlgorithm.AES_256_GCM,
+        )
+
+    bad_aad = build_keyslot_aad(
+        "vault-1", "slot-pw", SlotType.PASSWORD, CipherAlgorithm.AES_256_GCM
+    )
+    bad_nonce, bad_wrapped = encrypt_aead(
+        CipherAlgorithm.AES_256_GCM,
         kek,
         b"short-dek",
-        vault_id="vault-1",
-        slot_id="slot-pw",
-        slot_type=SlotType.PASSWORD,
-        cipher_id=CipherAlgorithm.AES_256_GCM,
+        bad_aad,
     )
     with pytest.raises(VaultCorruptedError):
         unwrap_dek(
@@ -364,3 +375,94 @@ def test_memory_zeroing_and_secret_buffer() -> None:
     assert raw == bytearray(len(raw))
     with pytest.raises(CryptoError):
         _ = sec.data
+
+
+def test_crypto_audit_uniqueness_bounds_and_recovery_equivalence() -> None:
+    """Verify salt/nonce uniqueness, KDF DoS bounds, AAD delimiter checks, and recovery flow."""
+    salts = {generate_salt() for _ in range(16)}
+    assert len(salts) == 16
+
+    key = generate_dek()
+    nonces = {encrypt_aead(CipherAlgorithm.AES_256_GCM, key, b"msg", b"aad")[0] for _ in range(32)}
+    assert len(nonces) == 32
+
+    with pytest.raises(CryptoError):
+        encrypt_aead(
+            CipherAlgorithm.AES_256_GCM,
+            key,
+            b"msg",
+            b"aad",
+            nonce=b"\x00" * NONCE_SIZE,
+        )
+
+    # KdfParams anti-DoS upper bounds and bool rejection
+    for bad_kwargs in (
+        {"memory_cost": 2_000_000},
+        {"time_cost": 64},
+        {"parallelism": 32},
+        {"memory_cost": True},
+        {"time_cost": False},
+    ):
+        with pytest.raises(VaultCorruptedError):
+            KdfParams(**bad_kwargs)
+
+    with pytest.raises(VaultCorruptedError):
+        KdfParams.from_json(
+            '{"memory_cost": true, "time_cost": 3, "parallelism": 4, "hash_len": 32}'
+        )
+
+    # AAD delimiter and version checks
+    with pytest.raises(CryptoError):
+        build_keyslot_aad("vault:bad", "slot-1", SlotType.PASSWORD, CipherAlgorithm.AES_256_GCM)
+    with pytest.raises(CryptoError):
+        build_entry_aad("", "entry-1", 1, CipherAlgorithm.AES_256_GCM)
+    with pytest.raises(CryptoError):
+        build_entry_aad("vault-1", "entry-1", 0, CipherAlgorithm.AES_256_GCM)
+
+    # AeadCipher validates cipher_id, key length, and key match on reuse
+    from sap.core.crypto import build_aead_cipher
+
+    with pytest.raises(UnsupportedCipherError):
+        build_aead_cipher("invalid-cipher", key)  # type: ignore[arg-type]
+
+    ctx = build_aead_cipher(CipherAlgorithm.AES_256_GCM, key)
+    nonce_ok, ct_ok = encrypt_aead(CipherAlgorithm.AES_256_GCM, key, b"ok", b"aad", aead=ctx)
+    plain_ok = decrypt_aead(CipherAlgorithm.AES_256_GCM, key, nonce_ok, ct_ok, b"aad", aead=ctx)
+    assert plain_ok == b"ok"
+
+    other_key = generate_dek()
+    with pytest.raises(CryptoError):
+        encrypt_aead(CipherAlgorithm.AES_256_GCM, other_key, b"x", b"aad", aead=ctx)
+    with pytest.raises(CryptoError):
+        encrypt_aead(CipherAlgorithm.AES_256_GCM, b"short", b"x", b"aad", aead=ctx)
+    with pytest.raises(UnsupportedCipherError):
+        encrypt_aead("invalid-cipher", key, b"x", b"aad", aead=ctx)  # type: ignore[arg-type]
+    with pytest.raises(CryptoError):
+        encrypt_aead(CipherAlgorithm.CHACHA20_POLY1305, key, b"x", b"aad", aead=ctx)
+    with pytest.raises(CryptoError):
+        derive_kek("SecretMaster123!", generate_salt(), params="bad")  # type: ignore[arg-type]
+
+    # Recovery Key 32-char flow uses equivalent Argon2id + AEAD + AAD slot wrapping
+    dek = generate_dek()
+    rec_key = generate_recovery_key()
+    rec_norm = normalize_recovery_key(rec_key)
+    rec_salt = generate_salt()
+    rec_kek = derive_kek(rec_norm, rec_salt, DEFAULT_KDF_PARAMS)
+    rec_nonce, rec_wrapped = wrap_dek(
+        rec_kek,
+        dek,
+        vault_id="vault-rec",
+        slot_id="slot-rec",
+        slot_type=SlotType.RECOVERY,
+        cipher_id=CipherAlgorithm.CHACHA20_POLY1305,
+    )
+    unwrapped = unwrap_dek(
+        rec_kek,
+        nonce=rec_nonce,
+        wrapped_dek=rec_wrapped,
+        vault_id="vault-rec",
+        slot_id="slot-rec",
+        slot_type=SlotType.RECOVERY,
+        cipher_id=CipherAlgorithm.CHACHA20_POLY1305,
+    )
+    assert unwrapped == dek

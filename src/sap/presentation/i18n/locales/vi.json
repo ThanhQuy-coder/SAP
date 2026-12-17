@@ -96,8 +96,9 @@
     "col_updated": "Cập nhật",
     "detail_title": "Chi tiết tài khoản",
     "detail_empty": "Chọn một tài khoản để xem chi tiết.",
-    "copy_pw_btn": "Copy Mật khẩu (Ctrl+C)",
-    "copy_user_btn": "Copy Username (Ctrl+Shift+C)",
+    "copy_pw_btn": "Copy Mật khẩu",
+    "copy_user_btn": "Copy Username",
+    "copy_notes_btn": "Copy Ghi chú",
     "copy_totp_btn": "Copy TOTP",
     "edit_btn": "Chỉnh sửa",
     "trash_btn": "Chuyển vào Thùng rác",
@@ -105,13 +106,15 @@
     "delete_perm_btn": "Xóa vĩnh viễn",
     "confirm_delete_perm": "Xóa vĩnh viễn tài khoản này khỏi Vault?",
     "totp_label": "Mã 2FA (TOTP):",
+    "notes_locked_placeholder": "Ghi chú bảo mật đang được ẩn. Hãy xác thực Master Password (hiệu lực 2 phút) để xem hoặc sao chép.",
+    "unlock_sensitive_btn": "Xác thực để xem TOTP · Ghi chú (2 phút)",
     "toast_copied": "Đã sao chép an toàn (ẩn khỏi Win+V). Tự xóa sau {seconds}s.",
     "toast_cleared": "Đã tự động xóa mật khẩu khỏi Clipboard.",
     "add_category_tooltip": "Thêm phân loại tùy chỉnh mới...",
     "add_category_title": "Thêm phân loại mới",
     "add_category_prompt": "Nhập tên phân loại mới (ví dụ: Ví điện tử, Cloud, Mạng xã hội):",
     "custom_category_invalid": "Tên phân loại không hợp lệ (cần 1–40 ký tự).",
-    "quick_reauth_hint": "Phiên Mở khóa nhanh: cần xác thực Master Password mỗi 5 phút khi xem hoặc sao chép mật khẩu.",
+    "quick_reauth_hint": "Phiên Mở khóa nhanh: cần xác thực Master Password mỗi 2 phút để xem TOTP, ghi chú hoặc sao chép bí mật.",
     "category": {
       "web": "Web",
       "banking": "Ngân hàng",
@@ -129,10 +132,12 @@
     "tags_placeholder": "ngân hàng, công việc, ... (phân cách bằng dấu phẩy)",
     "username_label": "Tên đăng nhập / Email:",
     "password_label": "Mật khẩu:",
+    "saved_password_placeholder": "•••••••• (Đã lưu — nhập mật khẩu mới để thay đổi)",
     "generate_btn": "Tạo ngẫu nhiên...",
     "url_label": "Địa chỉ URL:",
     "totp_label": "TOTP Secret:",
     "totp_placeholder": "Chuỗi Base32 (tùy chọn, dùng cho mã 2FA)",
+    "saved_totp_placeholder": "•••••••• (Đã lưu — nhập Base32 mới để thay đổi)",
     "notes_label": "Ghi chú bảo mật:",
     "favorite_label": "Đánh dấu yêu thích",
     "title_required": "Vui lòng nhập tiêu đề tài khoản."
@@ -236,6 +241,11 @@
     "export_vault_done": "Đã xuất tệp .vault an toàn.",
     "export_excel_done": "Đã xuất tệp Excel mã hóa AES-256 thành công.",
     "quick_unlock_group": "Quick Unlock (Windows DPAPI)",
+    "quick_unlock_status_off": "Trạng thái: Đang tắt (Mặc định khuyến nghị)",
+    "quick_unlock_status_on": "Trạng thái: Đang bật trên máy này (yêu cầu xác thực lại mỗi 2 phút)",
+    "quick_unlock_warning_title": "Cảnh báo bảo mật Quick Unlock",
+    "quick_unlock_warning_body": "Quick Unlock lưu khóa mở nhanh được bảo vệ bởi tài khoản Windows trên máy này (mặc định tắt). Không nên bật nếu bạn dùng chung máy tính hoặc dùng chung tài khoản Windows. Khi mở nhanh, bạn vẫn phải nhập lại Master Password mỗi 2 phút để xem hoặc sao chép bí mật. Tiếp tục bật?",
+    "quick_unlock_reauth_prompt": "Nhập Master Password để xác nhận bật Quick Unlock:",
     "enable_quick_unlock_btn": "Bật Quick Unlock trên máy này",
     "disable_quick_unlock_btn": "Tắt Quick Unlock",
     "quick_unlock_done": "Đã cập nhật cấu hình Quick Unlock."
@@ -248,7 +258,7 @@
   },
   "sensitive_auth": {
     "title": "Xác thực Master Password",
-    "prompt_banner": "Bạn đang dùng phiên Mở khóa nhanh. Vui lòng nhập Master Password để xem hoặc sao chép mật khẩu (hiệu lực trong 5 phút).",
+    "prompt_banner": "Bạn đang dùng phiên Mở khóa nhanh. Vui lòng nhập Master Password để xem TOTP/ghi chú hoặc sao chép bí mật (hiệu lực trong 2 phút).",
     "password_label": "Master Password:",
     "keyfile_label": "Tệp khóa (Keyfile 2FA):",
     "verify_btn": "Xác nhận",
@@ -448,8 +458,8 @@
     "tab_shortcuts": "Phím tắt & Dữ liệu",
     "body_quickstart": "<h2>Chào mừng đến với SAP</h2><p>SAP kết hợp ba công cụ thiết yếu trong một cửa sổ thống nhất nhưng <strong>tách biệt 100% về dữ liệu</strong>:</p><ul><li><strong>Notepad Markdown:</strong> Mở dùng ngay không cần mật khẩu, hỗ trợ nhiều tab <code>.md</code> / <code>.txt</code>, tự động lưu 3–5 giây, xem trước Split Live Preview và xuất HTML/PDF.</li><li><strong>Kho mật khẩu (Vault):</strong> Két sắt mật khẩu ngoại tuyến dùng <code>Argon2id</code> + <code>AES-256-GCM</code> / <code>ChaCha20-Poly1305</code>, mã hóa toàn bộ dữ liệu trong tệp <code>.vault</code>.</li><li><strong>Dev Scratchpad:</strong> Tiện ích chuyển đổi JSON, Base64, URL, UUID v4, Unix Timestamp và SHA-256/512 hoàn toàn ngoại tuyến.</li></ul><h3>Điều hướng nhanh</h3><p>Dùng thanh <strong>Activity Rail</strong> bên trái (hoặc <code>Ctrl+1</code>, <code>Ctrl+2</code>, <code>Ctrl+3</code>) để chuyển ứng dụng. Nhấn <code>Ctrl+Shift+P</code> mở Bảng lệnh nhanh, <code>Ctrl+,</code> mở Cài đặt, <code>F1</code> mở Hướng dẫn.</p>",
     "body_notepad": "<h2>Soạn thảo & Quản lý Ghi chú</h2><ul><li><strong>Tab & Thụt lề kiểu Word:</strong> Nhấn <code>Tab</code> để thụt lề sâu chuẩn Word (~1,27 cm) cho đoạn văn hoặc danh sách, <code>Shift+Tab</code> để giảm lề, <code>Ctrl+Tab</code> / <code>Ctrl+Shift+Tab</code> để chuyển giữa các tab đang mở.</li><li><strong>Tự động lưu & Đóng ứng dụng an toàn:</strong> Bật/tắt <strong>Tự lưu</strong> (chu kỳ 3–5 giây) ngay trên thanh trạng thái phía dưới hoặc trong <em>Cài đặt → Notepad</em>. Khi đóng SAP, mọi tệp đã lưu đường dẫn được tự động lưu xuống đĩa mà không cần hỏi.</li><li><strong>Định vị thư mục & Mở Explorer:</strong> Thanh vị trí phía trên khung soạn thảo hiển thị thư mục chứa ghi chú hiện tại kèm nút <strong>Định vị</strong> (mở thẳng vào cây Tệp) và <strong>Explorer</strong> (mở Windows Explorer chọn sẵn tệp).</li><li><strong>Markdown & Xuất PDF/HTML:</strong> Chuyển chế độ <code>Soạn thảo | Chia đôi | Xem trước</code> qua <code>Ctrl+\\</code>; hỗ trợ Task List sạch đẹp, <code>Ctrl+Enter</code> đánh dấu hoàn thành; xuất PDF chuẩn cỡ chữ (Tiêu đề 1: 16pt, Tiêu đề khác: 14pt, Chữ thường: 13pt) kèm thông báo nổi.</li></ul>",
-    "body_vault": "<h2>Bảo mật Kho Mật Khẩu (Vault)</h2><ul><li><strong>Tạo & Mở khóa Vault:</strong> Tạo tệp <code>.vault</code> với Master Password từ 12 ký tự trở lên và cất kỹ <strong>Recovery Key 32 ký tự</strong> (chỉ hiển thị một lần).</li><li><strong>Sao chép an toàn:</strong> <code>Ctrl+C</code> copy mật khẩu sẽ ẩn khỏi Lịch sử Clipboard Windows (<code>Win+V</code>) và tự động xóa sau 20 giây nếu Clipboard chưa bị ghi đè.</li><li><strong>Khóa khẩn cấp & Độc lập:</strong> Nhấn <code>Ctrl+L</code> hoặc <code>Ctrl+Alt+L</code> để khóa Vault và xóa khóa <code>DEK</code> khỏi RAM ngay lập tức (khi Windows Lock/Sleep cũng tự khóa). Tab đang soạn bên Notepad vẫn giữ nguyên an toàn.</li><li><strong>Cài đặt Mật mã · Sao lưu:</strong> Cần mở khóa Vault trước khi truy cập mục đổi Master Password, Re-encrypt All, xuất <code>.vault</code> sao lưu, xuất Excel <code>.xlsx</code> mã hóa trong RAM hoặc bật Windows DPAPI Quick Unlock.</li></ul>",
+    "body_vault": "<h2>Bảo mật Kho Mật Khẩu (Vault)</h2><ul><li><strong>Tạo và Mở khóa Vault:</strong> Tạo tệp <code>.vault</code> với Master Password từ 12 ký tự trở lên và cất kỹ <strong>Recovery Key 32 ký tự</strong> (chỉ hiển thị một lần).</li><li><strong>Chống lộ mật khẩu trên màn hình:</strong> Mật khẩu đã lưu luôn bị ẩn và không cho hiển thị lại dạng rõ kể cả khi chỉnh sửa; thao tác bôi đen hay <code>Ctrl+C</code> thủ công bị chặn — hãy dùng các nút <strong>Copy</strong> trên giao diện để đi qua lớp ẩn <code>Win+V</code> và tự động xóa sau 20 giây.</li><li><strong>Quick Unlock mặc định tắt:</strong> Mở khóa nhanh Windows DPAPI mặc định tắt trên mọi máy. Nếu chủ động bật trong Cài đặt, thao tác xem TOTP/ghi chú, chỉnh sửa hoặc sao chép bí mật vẫn bắt buộc xác thực Master Password mỗi 2 phút.</li><li><strong>Khóa khẩn cấp và Độc lập:</strong> Nhấn <code>Ctrl+L</code> hoặc <code>Ctrl+Alt+L</code> để khóa Vault và xóa khóa <code>DEK</code> khỏi RAM ngay lập tức (khi Windows Lock/Sleep cũng tự khóa). Tab đang soạn bên Notepad vẫn giữ nguyên an toàn.</li></ul>",
     "body_scratchpad": "<h2>Dev Scratchpad Ngoại Tuyến</h2><p>Công cụ xử lý nhanh dữ liệu kỹ thuật không lưu tạm xuống đĩa và không kết nối mạng:</p><ul><li><strong>JSON:</strong> Làm đẹp (indent 2 spaces) hoặc nén gọn JSON.</li><li><strong>Mã hóa / Giải mã:</strong> Base64 UTF-8 và URL Encode/Decode.</li><li><strong>Sinh & Chuyển đổi:</strong> Tạo UUID v4 ngẫu nhiên, đổi Unix Timestamp ↔ ngày giờ UTC/local, và tính hàm băm SHA-256 / SHA-512.</li></ul>",
-    "body_shortcuts": "<h2>Bảng Phím Tắt & Thư Mục Dữ Liệu Windows</h2><table><tr><th>Phạm vi</th><th>Phím tắt</th><th>Chức năng</th></tr><tr><td>Toàn cục</td><td><code>F1</code></td><td>Mở Hướng dẫn sử dụng</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+Shift+P</code></td><td>Mở Bảng lệnh nhanh (Command Palette)</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+1 / 2 / 3</code></td><td>Chuyển giữa Notepad / Vault / Scratchpad</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+,</code></td><td>Mở Cài đặt</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+Alt+L</code></td><td>Khóa Vault khẩn cấp từ mọi màn hình</td></tr><tr><td>Notepad</td><td><code>Ctrl+N</code> / <code>Ctrl+O</code> / <code>Ctrl+S</code></td><td>Tạo mới / Mở tệp / Lưu tệp</td></tr><tr><td>Notepad</td><td><code>Ctrl+Tab</code> / <code>Ctrl+Shift+Tab</code></td><td>Chuyển tab tiếp theo / trước đó</td></tr><tr><td>Notepad</td><td><code>Tab</code> / <code>Shift+Tab</code></td><td>Thụt lề kiểu Word / Giảm lề</td></tr><tr><td>Notepad</td><td><code>Ctrl+\\</code> / <code>Ctrl+Enter</code></td><td>Đổi chế độ xem / Đảo trạng thái Task</td></tr><tr><td>Notepad</td><td><code>Ctrl+Shift+E</code> / <code>Ctrl+Shift+F</code></td><td>Bật tắt Sidebar / Tìm xuyên thư mục</td></tr><tr><td>Vault</td><td><code>Ctrl+C</code> / <code>Ctrl+Shift+C</code> / <code>Ctrl+L</code></td><td>Copy Mật khẩu / Copy Username / Khóa Vault</td></tr></table><p><strong>Đường dẫn dữ liệu trên Windows:</strong> Cấu hình <code>%LOCALAPPDATA%\\SAP\\config\\settings.json</code> · Vault gợi ý <code>%LOCALAPPDATA%\\SAP\\vaults\\</code> · Nháp Notepad <code>%LOCALAPPDATA%\\SAP\\notepad\\</code></p>"
+    "body_shortcuts": "<h2>Bảng Phím Tắt & Thư Mục Dữ Liệu Windows</h2><table><tr><th>Phạm vi</th><th>Phím tắt</th><th>Chức năng</th></tr><tr><td>Toàn cục</td><td><code>F1</code></td><td>Mở Hướng dẫn sử dụng</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+Shift+P</code></td><td>Mở Bảng lệnh nhanh (Command Palette)</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+1 / 2 / 3</code></td><td>Chuyển giữa Notepad / Vault / Scratchpad</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+,</code></td><td>Mở Cài đặt</td></tr><tr><td>Toàn cục</td><td><code>Ctrl+Alt+L</code></td><td>Khóa Vault khẩn cấp từ mọi màn hình</td></tr><tr><td>Notepad</td><td><code>Ctrl+N</code> / <code>Ctrl+O</code> / <code>Ctrl+S</code></td><td>Tạo mới / Mở tệp / Lưu tệp</td></tr><tr><td>Notepad</td><td><code>Ctrl+Tab</code> / <code>Ctrl+Shift+Tab</code></td><td>Chuyển tab tiếp theo / trước đó</td></tr><tr><td>Notepad</td><td><code>Tab</code> / <code>Shift+Tab</code></td><td>Thụt lề kiểu Word / Giảm lề</td></tr><tr><td>Notepad</td><td><code>Ctrl+\\</code> / <code>Ctrl+Enter</code></td><td>Đổi chế độ xem / Đảo trạng thái Task</td></tr><tr><td>Notepad</td><td><code>Ctrl+Shift+E</code> / <code>Ctrl+Shift+F</code></td><td>Bật tắt Sidebar / Tìm xuyên thư mục</td></tr><tr><td>Vault</td><td><code>Ctrl+F</code> / <code>Ctrl+N</code> / <code>Ctrl+L</code></td><td>Tìm kiếm / Thêm mới / Khóa Vault (Sao chép dùng nút UI Copy)</td></tr></table><p><strong>Đường dẫn dữ liệu trên Windows:</strong> Cấu hình <code>%LOCALAPPDATA%\\SAP\\config\\settings.json</code> · Vault gợi ý <code>%LOCALAPPDATA%\\SAP\\vaults\\</code> · Nháp Notepad <code>%LOCALAPPDATA%\\SAP\\notepad\\</code></p>"
   }
 }

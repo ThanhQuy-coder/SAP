@@ -1,3 +1,3 @@
-"""SAP — Secure Local Password Manager."""
+"""SAP — Local-First Work Platform (Vault & Notepad)."""
 
-__version__ = "0.1.0"
+__version__ = "1.1.2"

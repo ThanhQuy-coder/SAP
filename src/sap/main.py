@@ -266,31 +266,68 @@ def _resolve_app_icon() -> QIcon:
     return QIcon()
 
 
-def _create_startup_splash(app_icon: QIcon, theme_name: str) -> QSplashScreen | None:
-    """Create a lightweight non-blocking splash card for immediate launch feedback."""
+def _create_startup_splash(
+    app_icon: QIcon,
+    theme_name: str,
+    language: str = "vi",
+) -> QSplashScreen | None:
+    """Create a crisp HiDPI splash card for immediate launch feedback."""
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return None
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QPainter, QPixmap
-    from PySide6.QtWidgets import QSplashScreen
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
+    from PySide6.QtWidgets import QApplication, QSplashScreen
 
     is_dark = theme_name != "light"
     bg = QColor("#111622" if is_dark else "#F8FAFC")
     border = QColor("#2A3447" if is_dark else "#CBD5E1")
+    accent = QColor("#3B82F6" if is_dark else "#2563EB")
     title_col = QColor("#F1F5F9" if is_dark else "#0F172A")
     sub_col = QColor("#94A3B8" if is_dark else "#475569")
+    status_col = QColor("#64748B")
 
-    pixmap = QPixmap(300, 150)
+    width, height = 360, 184
+    app_inst = QApplication.instance()
+    screen = app_inst.primaryScreen() if isinstance(app_inst, QApplication) else None
+    dpr = max(1.0, float(screen.devicePixelRatio())) if screen is not None else 1.0
+
+    pixmap = QPixmap(int(width * dpr), int(height * dpr))
+    pixmap.setDevicePixelRatio(dpr)
     pixmap.fill(bg)
+
     painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+    painter.fillRect(0, 0, width, 4, accent)
     painter.setPen(border)
-    painter.drawRect(0, 0, 299, 149)
+    painter.drawRect(0, 0, width - 1, height - 1)
+
     if not app_icon.isNull():
-        app_icon.paint(painter, 126, 24, 48, 48)
+        app_icon.paint(painter, (width - 52) // 2, 24, 52, 52)
+
+    title_font = QFont("Segoe UI", 15, QFont.Weight.Bold)
+    painter.setFont(title_font)
     painter.setPen(title_col)
-    painter.drawText(0, 82, 300, 24, Qt.AlignmentFlag.AlignCenter, f"SAP v{__version__}")
+    painter.drawText(
+        QRect(0, 86, width, 28),
+        Qt.AlignmentFlag.AlignCenter,
+        f"SAP v{__version__}",
+    )
+
+    sub_font = QFont("Segoe UI", 10, QFont.Weight.Normal)
+    painter.setFont(sub_font)
     painter.setPen(sub_col)
-    painter.drawText(0, 106, 300, 20, Qt.AlignmentFlag.AlignCenter, "Vault · Notepad · Scratchpad")
+    painter.drawText(
+        QRect(0, 116, width, 22),
+        Qt.AlignmentFlag.AlignCenter,
+        "Vault · Notepad · Scratchpad",
+    )
+
+    status_font = QFont("Segoe UI", 9, QFont.Weight.Normal)
+    painter.setFont(status_font)
+    painter.setPen(status_col)
+    status_text = "Đang khởi động..." if language == "vi" else "Starting..."
+    painter.drawText(QRect(0, 144, width, 20), Qt.AlignmentFlag.AlignCenter, status_text)
     painter.end()
 
     splash = QSplashScreen(pixmap, Qt.WindowType.WindowStaysOnTopHint)
@@ -342,7 +379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not app_icon.isNull():
             app.setWindowIcon(app_icon)
 
-        splash = _create_startup_splash(app_icon, settings.theme)
+        splash = _create_startup_splash(app_icon, settings.theme, settings.language)
         if splash is not None:
             app.processEvents()
 

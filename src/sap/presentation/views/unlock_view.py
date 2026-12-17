@@ -46,6 +46,7 @@ class UnlockView(QWidget):
     unlocked = Signal(object)
     language_toggled = Signal(str)
     theme_toggled = Signal(str)
+    copy_secret_requested = Signal(str)
 
     def __init__(
         self,
@@ -204,6 +205,7 @@ class UnlockView(QWidget):
         self._settings = settings
         self.pw_field.set_theme(settings.theme)
         self.refresh_recent_vaults(settings)
+        self._refresh_quick_unlock_visibility()
         self.retranslate_ui()
         self._apply_icons()
 
@@ -282,7 +284,7 @@ class UnlockView(QWidget):
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
 
     def _refresh_quick_unlock_visibility(self) -> None:
-        if self._quick_unlock is None:
+        if self._quick_unlock is None or not self._settings.quick_unlock_enabled:
             self.quick_unlock_btn.hide()
             return
         raw_path = self.path_edit.text().strip()
@@ -297,7 +299,7 @@ class UnlockView(QWidget):
         self.quick_unlock_btn.setVisible(available)
 
     def _on_quick_unlock(self) -> None:
-        if self._quick_unlock is None:
+        if self._quick_unlock is None or not self._settings.quick_unlock_enabled:
             return
         vault_path = Path(self.path_edit.text().strip())
         if not vault_path.is_file():
@@ -351,6 +353,7 @@ class UnlockView(QWidget):
             self._auth,
             self._clipboard,
             theme_name=self._settings.theme,
+            on_copy_secret=self.copy_secret_requested.emit,
             parent=self,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created_result is not None:
@@ -394,6 +397,8 @@ class UnlockView(QWidget):
             self._clipboard,
             initial_vault_path=self.path_edit.text().strip(),
             theme_name=self._settings.theme,
+            quick_unlock=self._quick_unlock,
+            on_copy_secret=self.copy_secret_requested.emit,
             parent=self,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recovered_session is not None:

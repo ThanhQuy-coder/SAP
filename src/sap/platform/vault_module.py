@@ -119,6 +119,7 @@ class VaultModule(QWidget):
         self.unlock_view.unlocked.connect(self._on_vault_unlocked)
         self.unlock_view.language_toggled.connect(self.language_requested.emit)
         self.unlock_view.theme_toggled.connect(self.theme_requested.emit)
+        self.unlock_view.copy_secret_requested.connect(self._on_copy_secret)
 
         self.vault_view.lock_requested.connect(self.lock_vault)
         self.vault_view.copy_secret_requested.connect(self._on_copy_secret)
@@ -276,7 +277,7 @@ class VaultModule(QWidget):
         self._track_and_exec_dialog(dlg)
 
     def authorize_sensitive_access(self) -> bool:
-        """Require Master Password re-auth every 5 minutes after Quick Unlock."""
+        """Require Master Password re-auth every 2 minutes after Quick Unlock."""
         if self._session is None or self._session.is_locked:
             return False
         if not self._session.requires_sensitive_reauth():
@@ -295,6 +296,7 @@ class VaultModule(QWidget):
         ):
             remaining_ms = max(1000, self._session.remaining_sensitive_auth_seconds() * 1000)
             self._sensitive_timer.start(remaining_ms)
+            self.vault_view.refresh_selected_detail()
             return True
         return False
 
@@ -371,7 +373,7 @@ class VaultModule(QWidget):
         self._track_and_exec_dialog(dlg)
 
     def _on_sensitive_window_expired(self) -> None:
-        """Re-mask revealed password fields when the 5-minute window expires."""
+        """Re-mask revealed fields and notes when the 2-minute window expires."""
         self.vault_view.mask_sensitive_fields()
         for dlg in list(self._open_dialogs):
             if hasattr(dlg, "mask_sensitive_ui"):
@@ -381,6 +383,8 @@ class VaultModule(QWidget):
         if self._session is None:
             return
         existing = entry if isinstance(entry, VaultEntry) else None
+        if existing is not None and not self.authorize_sensitive_access():
+            return
         initial_category = (
             None if existing is not None else self.vault_view.current_category_filter()
         )

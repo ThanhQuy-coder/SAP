@@ -142,14 +142,14 @@ SAP/
 │       │       ├── cloud.py              # CloudSyncPort (v1.1)
 │       │       └── biometrics.py         # QuickUnlockPort, FaceQuickUnlockPort (v2.0)
 │       ├── application/
-│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & TTL re-auth 300s
+│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & TTL re-auth 120s (2m)
 │       │   ├── auth_service.py           # Create, Unlock, 2FA, Quick Unlock, Sensitive Re-auth, Lock
 │       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
 │       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
 │       │   ├── backup_service.py         # Export/Import .vault & Protected Excel orchestration
 │       │   ├── audit_service.py          # Weak / reused / stale password health audit
 │       │   ├── sync_service.py           # Encrypted .vault sync & 5-version rotation
-│       │   └── settings_service.py       # Đọc/ghi settings.json (chỉ cấu hình non-sensitive)
+│       │   └── settings_service.py       # Đọc/ghi settings.json (non-sensitive; quick_unlock_enabled=false)
 │       ├── infrastructure/
 │       │   ├── resources.py              # resource_path() hỗ trợ dev & PyInstaller _MEIPASS
 │       │   ├── database/
@@ -197,7 +197,7 @@ SAP/
 │       │       ├── unlock_view.py
 │       │       ├── create_vault_dialog.py
 │       │       ├── recovery_dialog.py
-│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password sau Quick Unlock (5m)
+│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password sau Quick Unlock (2m)
 │       │       ├── main_vault_view.py
 │       │       ├── entry_dialog.py
 │       │       ├── generator_dialog.py
@@ -302,19 +302,19 @@ flowchart LR
     Atomic --> Clean["7. Close & zero buffer BytesIO + xoa password"]
 ```
 
-### 3.5. Luồng Xác Thực Nhạy Cảm Sau Quick Unlock (5-Minute Re-auth Gate)
+### 3.5. Luồng Xác Thực Nhạy Cảm Sau Quick Unlock (2-Minute Re-auth Gate)
 
 ```mermaid
 flowchart TD
-    QUnlock["Mo khoa nhanh thanh cong (unlocked_via_quick_unlock = true)"] --> Browse["Xem danh sach tieu de, phan loai, tim kiem, username binh thuong"]
-    Browse --> Action["Nguoi dung bam Hien mat khau / Copy Mat khau / Copy TOTP"]
-    Action --> Check{"Cua so xac thuc 300s\ncon hieu luc?"}
+    QUnlock["Mo khoa nhanh thanh cong (unlocked_via_quick_unlock = true)"] --> Browse["Xem tieu de, phan loai, tim kiem, username (Mat khau/TOTP/Ghi chu bi che)"]
+    Browse --> Action["Nguoi dung bam Xem TOTP-Ghi chu / Chinh sua / UI Copy Mat khau-TOTP-Ghi chu"]
+    Action --> Check{"Cua so xac thuc 120s\ncon hieu luc?"}
     Check -- "Het han hoac lan dau" --> Prompt["Mo SensitiveAuthDialog -> chay Argon2id tren QThreadPool"]
     Prompt --> Verify{"Master Password\n(+ Keyfile neu co) dung?"}
-    Verify -- "Sai hoac Huy" --> Block["Giu che & chan sao chep Clipboard"]
-    Verify -- "Dung" --> Grant["Ghi moc monotonic (hieu luc 5 phut) + bat Timer 300s -> thuc thi tac vu"]
-    Check -- "Con hieu luc (< 300s)" --> GrantDirect["Thuc thi xem / sao chep ngay khong hoi lai"]
-    Grant --> Expire["Het 5 phut -> Timer tu che lai truong mat khau & reset cua so"]
+    Verify -- "Sai hoac Huy" --> Block["Giu che TOTP/Ghi chu & chan Edit/Copy"]
+    Verify -- "Dung" --> Grant["Ghi moc monotonic (hieu luc 2 phut) + bat Timer 120s -> mo khoa UI"]
+    Check -- "Con hieu luc (< 120s)" --> GrantDirect["Thuc thi xem TOTP-Ghi chu / Edit / UI Copy ngay"]
+    Grant --> Expire["Het 2 phut -> Timer tu che lai TOTP/Ghi chu & reset cua so"]
 ```
 
 ### 3.6. Luồng Khung Nền Tảng Đa Ứng Dụng & Tách Biệt Vòng Đời (M7–M9)
@@ -357,7 +357,7 @@ sequenceDiagram
   * `Win32SessionMonitor.start()` nhả `self._lock` trước khi chờ `_ready.wait()` và đảm bảo `_ready.set()` trong `try/finally`, khởi tạo message window trong `~11 ms` không tự khóa chéo.
   * Trên GUI thread chỉ xử lý render widget, input người dùng, cập nhật vị trí con trỏ `update_cursor` / `update_quick`, debounce thống kê `180 ms`, `QTimer` idle/clipboard/preview và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
-  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 5 phút).
+  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 2 phút).
   * `Security Audit` (quét `zxcvbn` + kiểm tra tái sử dụng/quá hạn trên bản snapshot `VaultEntry` tách biệt session; hủy hiển thị nếu Vault khóa giữa chừng).
   * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault (tái sử dụng 1 ngữ cảnh AEAD `build_aead_cipher` trong mỗi lô với `nonce` 12-byte CSPRNG mới hoàn toàn).
   * Sinh và mã hóa `.xlsx` trong RAM (`Workbook(write_only=True)` + `msoffcrypto`).

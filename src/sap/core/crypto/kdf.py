@@ -35,6 +35,8 @@ def derive_kek(
     wiper: MemoryWiperPort | None = None,
 ) -> bytearray:
     """Derive a 256-bit KEK using Argon2id and return it in a mutable bytearray."""
+    if not isinstance(params, KdfParams):
+        raise CryptoError("params must be a valid KdfParams instance")
     if len(salt) < SALT_LEN:
         raise CryptoError("KDF salt must be at least 16 bytes")
 

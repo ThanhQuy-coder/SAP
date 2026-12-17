@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -41,6 +42,7 @@ class CreateVaultDialog(QDialog):
         auth_service: AuthService,
         clipboard_service: ClipboardService,
         theme_name: str = "dark",
+        on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -48,6 +50,7 @@ class CreateVaultDialog(QDialog):
         self._auth = auth_service
         self._clipboard = clipboard_service
         self._theme_name = theme_name
+        self._on_copy_secret = on_copy_secret
         self._worker: WorkerRunnable | None = None
         self.created_result: CreateVaultResult | None = None
 
@@ -307,7 +310,11 @@ class CreateVaultDialog(QDialog):
         )
 
     def _copy_recovery_key(self) -> None:
-        self._clipboard.copy_secret(self.rec_key_edit.text())
+        key = self.rec_key_edit.text()
+        if self._on_copy_secret is not None:
+            self._on_copy_secret(key)
+        else:
+            self._clipboard.copy_secret(key)
 
     def _on_finish(self) -> None:
         self.rec_key_edit.clear()

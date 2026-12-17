@@ -261,17 +261,28 @@ class SettingsDialog(QDialog):
 
         # Quick Unlock (Windows DPAPI) Group
         self.quick_group = QGroupBox(sec_host)
-        q_flow = FlowLayout(self.quick_group, margin=12, h_spacing=10, v_spacing=8)
-        self.enable_quick_btn = QPushButton(self.quick_group)
+        q_outer = QVBoxLayout(self.quick_group)
+        q_outer.setContentsMargins(12, 12, 12, 12)
+        q_outer.setSpacing(8)
+        self.quick_status_lbl = QLabel(self.quick_group)
+        self.quick_status_lbl.setObjectName("MutedLabel")
+        self.quick_status_lbl.setWordWrap(True)
+        q_outer.addWidget(self.quick_status_lbl)
+
+        quick_btn_host = QWidget(self.quick_group)
+        quick_btn_host.setObjectName("TransparentRow")
+        q_flow = FlowLayout(quick_btn_host, margin=0, h_spacing=10, v_spacing=8)
+        self.enable_quick_btn = QPushButton(quick_btn_host)
         self.enable_quick_btn.setIcon(themed_icon("shield_check", theme_name, size=16))
         self.enable_quick_btn.setIconSize(QSize(16, 16))
         self.enable_quick_btn.setMinimumHeight(34)
-        self.disable_quick_btn = QPushButton(self.quick_group)
+        self.disable_quick_btn = QPushButton(quick_btn_host)
         self.disable_quick_btn.setIcon(themed_icon("lock", theme_name, size=16))
         self.disable_quick_btn.setIconSize(QSize(16, 16))
         self.disable_quick_btn.setMinimumHeight(34)
         q_flow.addWidget(self.enable_quick_btn)
         q_flow.addWidget(self.disable_quick_btn)
+        q_outer.addWidget(quick_btn_host)
         sec_layout.addWidget(self.quick_group)
         self.quick_group.setVisible(quick_unlock is not None and quick_unlock.is_available())
 
@@ -479,8 +490,37 @@ class SettingsDialog(QDialog):
         self.quick_group.setTitle(t("settings.quick_unlock_group"))
         self.enable_quick_btn.setText(t("settings.enable_quick_unlock_btn"))
         self.disable_quick_btn.setText(t("settings.disable_quick_unlock_btn"))
+        self._refresh_quick_unlock_ui()
         self.close_btn.setText(t("app.close"))
         self.save_btn.setText(t("app.save"))
+
+    def _is_quick_unlock_active(self) -> tuple[bool, bool, bool]:
+        if self._session is None or self._quick_unlock is None:
+            return False, False, False
+        has_slot = self._auth.has_quick_unlock_slot()
+        has_blob = self._quick_unlock.has_secret(self._session.vault_id)
+        is_active = bool(self._settings.quick_unlock_enabled and has_slot and has_blob)
+        return is_active, has_slot, has_blob
+
+    def _refresh_quick_unlock_ui(self, *, busy: bool = False) -> None:
+        t = self._translator.t
+        unlocked = self._session is not None
+        is_active, has_slot, has_blob = self._is_quick_unlock_active()
+        self.quick_status_lbl.setText(
+            t(
+                "settings.quick_unlock_status_on"
+                if is_active
+                else "settings.quick_unlock_status_off"
+            )
+        )
+        if not unlocked or busy:
+            self.enable_quick_btn.setEnabled(False)
+            self.disable_quick_btn.setEnabled(False)
+            return
+        self.enable_quick_btn.setEnabled(not is_active)
+        self.disable_quick_btn.setEnabled(
+            is_active or self._settings.quick_unlock_enabled or has_slot or has_blob
+        )
 
     def _apply_session_controls_state(self, *, busy: bool) -> None:
         unlocked = self._session is not None
@@ -492,6 +532,7 @@ class SettingsDialog(QDialog):
         self.pw_group.setEnabled(enabled)
         self.backup_group.setEnabled(enabled)
         self.quick_group.setEnabled(enabled)
+        self._refresh_quick_unlock_ui(busy=busy)
 
     def _set_busy(self, busy: bool) -> None:
         self._apply_session_controls_state(busy=busy)
@@ -541,6 +582,7 @@ class SettingsDialog(QDialog):
             auto_lock_minutes=self.auto_lock_spin.value(),
             clipboard_clear_seconds=self.clip_clear_spin.value(),
             lock_on_minimize=self.lock_min_chk.isChecked(),
+            quick_unlock_enabled=self._settings.quick_unlock_enabled,
             platform=updated_platform,
             notepad=updated_notepad,
         )
@@ -609,21 +651,28 @@ class SettingsDialog(QDialog):
             allow_score_2 = True
 
         self._set_busy(True)
+        rotate_dek = self.rotate_dek_chk.isChecked()
         self._worker = run_in_background(
             self._auth.change_master_password,
             self._session,
             cur_pw,
             new_pw,
             allow_score_2=allow_score_2,
-            rotate_dek=self.rotate_dek_chk.isChecked(),
-            on_success=self._on_pw_changed,
+            rotate_dek=rotate_dek,
+            quick_port=self._quick_unlock,
+            on_success=lambda rec: self._on_pw_changed(rec, rotated_dek=rotate_dek),
             on_error=self._on_worker_error,
         )
 
-    def _on_pw_changed(self, new_recovery: object) -> None:
+    def _on_pw_changed(self, new_recovery: object, *, rotated_dek: bool = False) -> None:
         self._set_busy(False)
         self.cur_pw_field.clear_secret()
         self.new_pw_field.clear_secret()
+        if rotated_dek and self._settings.quick_unlock_enabled:
+            self._settings.quick_unlock_enabled = False
+            self._settings_svc.save(self._settings)
+            self.settings_applied.emit(self._settings)
+        self._refresh_quick_unlock_ui()
         self.vault_mutated.emit()
         msg = self._translator.t("settings.change_pw_done")
         if isinstance(new_recovery, str) and new_recovery:
@@ -720,12 +769,48 @@ class SettingsDialog(QDialog):
     def _on_enable_quick_unlock(self) -> None:
         if self._session is None or self._quick_unlock is None:
             return
+        t = self._translator.t
+        warn_box = QMessageBox(self)
+        warn_box.setIcon(QMessageBox.Icon.Warning)
+        warn_box.setWindowTitle(t("settings.quick_unlock_warning_title"))
+        warn_box.setText(t("settings.quick_unlock_warning_body"))
+        warn_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        warn_box.setDefaultButton(QMessageBox.StandardButton.No)
+        if warn_box.exec() != QMessageBox.StandardButton.Yes:
+            return
+
+        master_pw, ok_master = QInputDialog.getText(
+            self,
+            t("settings.quick_unlock_group"),
+            t("settings.quick_unlock_reauth_prompt"),
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok_master or not master_pw:
+            return
+
+        keyfile_bytes: bytes | None = None
+        if self._auth.is_keyfile_enabled():
+            kf_selected, _ = QFileDialog.getOpenFileName(
+                self,
+                t("sensitive_auth.keyfile_label"),
+                "",
+                "*.*",
+            )
+            if not kf_selected:
+                return
+            kf_path = Path(kf_selected)
+            if not kf_path.is_file():
+                return
+            keyfile_bytes = kf_path.read_bytes()
+
         self._set_busy(True)
         self._worker = run_in_background(
             self._auth.enable_quick_unlock,
             self._session,
             self._quick_unlock,
-            on_success=lambda _: self._notify_export_done("settings.quick_unlock_done"),
+            master_pw,
+            keyfile_bytes=keyfile_bytes,
+            on_success=lambda _: self._on_quick_unlock_updated(enabled=True),
             on_error=self._on_worker_error,
         )
 
@@ -737,9 +822,16 @@ class SettingsDialog(QDialog):
             self._auth.disable_quick_unlock,
             self._session,
             self._quick_unlock,
-            on_success=lambda _: self._notify_export_done("settings.quick_unlock_done"),
+            on_success=lambda _: self._on_quick_unlock_updated(enabled=False),
             on_error=self._on_worker_error,
         )
+
+    def _on_quick_unlock_updated(self, *, enabled: bool) -> None:
+        self._settings.quick_unlock_enabled = enabled
+        self._settings_svc.save(self._settings)
+        self.settings_applied.emit(self._settings)
+        self._notify_export_done("settings.quick_unlock_done")
+        self._refresh_quick_unlock_ui()
 
     def _on_worker_error(self, exc: Exception) -> None:
         self._set_busy(False)

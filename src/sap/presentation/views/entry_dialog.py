@@ -70,6 +70,8 @@ class EntryDialog(QDialog):
         self._clipboard = clipboard_service
         self._theme_name = theme_name
         self._is_edit = existing is not None
+        self._existing_password = existing.password if existing is not None else ""
+        self._existing_totp_secret = existing.totp_secret if existing is not None else ""
         self.form_data: EntryFormData | None = None
 
         self.setMinimumSize(500, 480)
@@ -132,8 +134,8 @@ class EntryDialog(QDialog):
             theme_name=theme_name,
             parent=pw_container,
         )
-        if existing is not None and existing.password and authorize_sensitive_cb is not None:
-            self.password_field.set_before_reveal_guard(authorize_sensitive_cb)
+        if existing is not None and self._existing_password:
+            self.password_field.set_reveal_allowed(False)
         self.generate_btn = QPushButton(pw_container)
         self.generate_btn.setIcon(themed_icon("key", theme_name, size=15))
         self.generate_btn.setIconSize(QSize(15, 15))
@@ -192,17 +194,16 @@ class EntryDialog(QDialog):
             self._select_category(existing.category)
             self.tags_edit.setText(", ".join(existing.tags))
             self.username_edit.setText(existing.username)
-            self.password_field.set_text(existing.password)
+            # Never populate or allow revealing previously saved passwords
             self.url_edit.setText(existing.url)
-            self.totp_edit.setText(existing.totp_secret)
             self.notes_edit.setPlainText(existing.notes)
             self.favorite_chk.setChecked(existing.favorite)
-            self.strength_meter.update_for_password(existing.password)
+            self.strength_meter.update_for_password(self._existing_password)
         elif initial_category is not None:
             self._select_category(initial_category)
 
         self.add_category_btn.clicked.connect(self._on_add_custom_category)
-        self.password_field.text_changed.connect(self.strength_meter.update_for_password)
+        self.password_field.text_changed.connect(self._on_password_text_changed)
         self.generate_btn.clicked.connect(self._open_generator)
         self.cancel_btn.clicked.connect(self.reject)
         self.save_btn.clicked.connect(self._on_save)
@@ -231,13 +232,28 @@ class EntryDialog(QDialog):
         self.category_combo.addItem(format_category_label(resolved, self._translator.t), slug)
         self.category_combo.setCurrentIndex(self.category_combo.count() - 1)
 
+    def _on_password_text_changed(self, text: str) -> None:
+        if self._is_edit and self._existing_password:
+            if text:
+                self.password_field.set_reveal_allowed(True)
+                self.strength_meter.update_for_password(text)
+            else:
+                self.password_field.set_reveal_allowed(False)
+                self.strength_meter.update_for_password(self._existing_password)
+        else:
+            self.strength_meter.update_for_password(text)
+
     def mask_sensitive_ui(self) -> None:
         """Re-mask the entry password field cleanly when the re-auth window expires."""
         self.password_field.set_masked(True)
 
     def clear_sensitive_ui(self) -> None:
         """Clear sensitive widgets when closing on vault lock."""
+        self._existing_password = ""
+        self._existing_totp_secret = ""
         self.password_field.clear_secret()
+        self.totp_edit.clear()
+        self.notes_edit.clear()
 
     def retranslate_ui(self) -> None:
         """Update labels and category item text."""
@@ -251,10 +267,19 @@ class EntryDialog(QDialog):
         self.tags_edit.setPlaceholderText(t("entry.tags_placeholder"))
         self.username_lbl.setText(t("entry.username_label"))
         self.password_lbl.setText(t("entry.password_label"))
+        self.password_field.line_edit.setPlaceholderText(
+            t("entry.saved_password_placeholder")
+            if self._is_edit and self._existing_password
+            else ""
+        )
         self.generate_btn.setText(t("entry.generate_btn"))
         self.url_lbl.setText(t("entry.url_label"))
         self.totp_lbl.setText(t("entry.totp_label"))
-        self.totp_edit.setPlaceholderText(t("entry.totp_placeholder"))
+        self.totp_edit.setPlaceholderText(
+            t("entry.saved_totp_placeholder")
+            if self._is_edit and self._existing_totp_secret
+            else t("entry.totp_placeholder")
+        )
         self.notes_lbl.setText(t("entry.notes_label"))
         self.favorite_chk.setText(t("entry.favorite_label"))
         self.cancel_btn.setText(t("app.cancel"))
@@ -288,15 +313,21 @@ class EntryDialog(QDialog):
         cat_raw = self.category_combo.currentData()
         category = normalize_category(str(cat_raw)) if cat_raw is not None else EntryCategory.WEB
         tags = [t.strip() for t in self.tags_edit.text().split(",") if t.strip()]
+        typed_pw = self.password_field.text()
+        final_pw = typed_pw if typed_pw else (self._existing_password if self._is_edit else "")
+        typed_totp = self.totp_edit.text().strip()
+        final_totp = (
+            typed_totp if typed_totp else (self._existing_totp_secret if self._is_edit else "")
+        )
         self.form_data = EntryFormData(
             title=title,
             category=category,
             tags=tags,
             username=self.username_edit.text().strip(),
-            password=self.password_field.text(),
+            password=final_pw,
             url=self.url_edit.text().strip(),
             notes=self.notes_edit.toPlainText(),
             favorite=self.favorite_chk.isChecked(),
-            totp_secret=self.totp_edit.text().strip(),
+            totp_secret=final_totp,
         )
         self.accept()

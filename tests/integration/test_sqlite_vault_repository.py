@@ -419,3 +419,90 @@ def test_sqlite_error_rollback_and_corrupt_types(
         assert repo._conn.execute("PRAGMA user_version;").fetchone() == (1,)
     finally:
         repo.close()
+
+
+def test_batch_delete_and_inspect_quick_unlock_meta_coverage(tmp_path: Path) -> None:
+    """Cover delete_entries_permanent and inspect_quick_unlock_meta paths directly."""
+    vault_path = tmp_path / "batch_and_qu.vault"
+    repo = SqliteVaultRepository()
+    vault_id, dek = _create_sample_vault(repo, vault_path)
+    try:
+        e1 = VaultEntry(entry_id="e1", title="One", password="SecretOne!2026")
+        e2 = VaultEntry(entry_id="e2", title="Two", password="SecretTwo!2026")
+        repo.upsert_entry(encrypt_entry(dek, vault_id, e1))
+        repo.upsert_entry(encrypt_entry(dek, vault_id, e2))
+
+        repo.delete_entries_permanent([])
+        assert {rec.entry_id for rec in repo.list_entries()} == {"e1", "e2"}
+        repo.delete_entries_permanent(["e1"])
+        assert {rec.entry_id for rec in repo.list_entries()} == {"e2"}
+        repo.checkpoint()
+    finally:
+        repo.close()
+
+    assert repo.inspect_quick_unlock_meta(vault_path) == (vault_id, False)
+
+    repo.open(vault_path)
+    try:
+        qu_salt = generate_salt()
+        qu_kek = derive_kek("QuickSecret#2026", qu_salt, DEFAULT_KDF_PARAMS)
+        qu_nonce, qu_wrapped = wrap_dek(
+            qu_kek,
+            dek,
+            vault_id=vault_id,
+            slot_id="slot-qu",
+            slot_type=SlotType.QUICK_UNLOCK,
+            cipher_id=CipherAlgorithm.AES_256_GCM,
+        )
+        repo.upsert_key_slot(
+            KeySlot(
+                slot_id="slot-qu",
+                slot_type=SlotType.QUICK_UNLOCK,
+                kdf_id="argon2id",
+                kdf_params=DEFAULT_KDF_PARAMS,
+                salt=qu_salt,
+                cipher_id=CipherAlgorithm.AES_256_GCM,
+                nonce=qu_nonce,
+                wrapped_dek=qu_wrapped,
+                created_at="2026-12-14T00:00:00Z",
+                updated_at="2026-12-14T00:00:00Z",
+            )
+        )
+        repo.checkpoint()
+    finally:
+        repo.close()
+
+    assert repo.inspect_quick_unlock_meta(vault_path) == (vault_id, True)
+    assert repo.inspect_quick_unlock_meta(tmp_path / "missing.vault") is None
+
+    bad_hdr = tmp_path / "bad_hdr.vault"
+    bad_hdr.write_bytes(b"NOT_SQLITE")
+    assert repo.inspect_quick_unlock_meta(bad_hdr) is None
+
+    empty_db = tmp_path / "empty_qu.vault"
+    with sqlite3.connect(empty_db) as conn:
+        conn.execute("CREATE TABLE other (x INT)")
+    assert repo.inspect_quick_unlock_meta(empty_db) is None
+
+    no_meta_db = tmp_path / "no_meta_qu.vault"
+    with sqlite3.connect(no_meta_db) as conn:
+        conn.execute("CREATE TABLE vault_meta (id INT, vault_id TEXT, default_cipher_id TEXT)")
+        conn.execute("CREATE TABLE key_slots (slot_type TEXT)")
+        conn.execute("CREATE TABLE entries (entry_id TEXT)")
+    assert repo.inspect_quick_unlock_meta(no_meta_db) is None
+
+    no_pw_db = tmp_path / "no_pw_qu.vault"
+    with sqlite3.connect(no_pw_db) as conn:
+        conn.execute("CREATE TABLE vault_meta (id INT, vault_id TEXT, default_cipher_id TEXT)")
+        conn.execute("CREATE TABLE key_slots (slot_type TEXT)")
+        conn.execute("CREATE TABLE entries (entry_id TEXT)")
+        conn.execute("INSERT INTO vault_meta VALUES (1, 'v-id', 'aes-256-gcm')")
+    assert repo.inspect_quick_unlock_meta(no_pw_db) is None
+
+    bad_cipher_db = tmp_path / "bad_cipher_qu.vault"
+    with sqlite3.connect(bad_cipher_db) as conn:
+        conn.execute("CREATE TABLE vault_meta (id INT, vault_id TEXT, default_cipher_id TEXT)")
+        conn.execute("CREATE TABLE key_slots (slot_type TEXT)")
+        conn.execute("CREATE TABLE entries (entry_id TEXT)")
+        conn.execute("INSERT INTO vault_meta VALUES (1, 'v-id', 'aes-ecb')")
+    assert repo.inspect_quick_unlock_meta(bad_cipher_db) is None

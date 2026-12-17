@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import AuthService, ClipboardService, UnlockedSession
+from sap.core.interfaces import QuickUnlockPort
 from sap.core.password import analyze_password_strength
 from sap.presentation.components import PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
@@ -40,6 +42,8 @@ class RecoveryDialog(QDialog):
         clipboard_service: ClipboardService,
         initial_vault_path: str = "",
         theme_name: str = "dark",
+        quick_unlock: QuickUnlockPort | None = None,
+        on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -47,6 +51,8 @@ class RecoveryDialog(QDialog):
         self._auth = auth_service
         self._clipboard = clipboard_service
         self._theme_name = theme_name
+        self._quick_unlock = quick_unlock
+        self._on_copy_secret = on_copy_secret
         self._worker: WorkerRunnable | None = None
         self.recovered_session: UnlockedSession | None = None
 
@@ -166,11 +172,60 @@ class RecoveryDialog(QDialog):
         self.stack.addWidget(self.verify_page)
         self.stack.addWidget(self.reset_page)
 
+        # Page 2: One-time New Recovery Key Display after DEK rotation
+        self.new_recovery_page = QWidget(self.stack)
+        nr_outer = QVBoxLayout(self.new_recovery_page)
+        nr_outer.setContentsMargins(0, 0, 0, 0)
+        nr_outer.setSpacing(12)
+        nr_scroll = QScrollArea(self.new_recovery_page)
+        nr_scroll.setWidgetResizable(True)
+        nr_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nr_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        nr_host = QWidget(nr_scroll)
+        nr_layout = QVBoxLayout(nr_host)
+        nr_layout.setContentsMargins(2, 2, 4, 2)
+        nr_layout.setSpacing(12)
+
+        self.new_rec_warning_lbl = QLabel(nr_host)
+        self.new_rec_warning_lbl.setObjectName("DangerBanner")
+        self.new_rec_warning_lbl.setWordWrap(True)
+
+        self.new_rec_key_edit = QLineEdit(nr_host)
+        self.new_rec_key_edit.setReadOnly(True)
+        self.copy_new_rec_btn = QPushButton(nr_host)
+        self.copy_new_rec_btn.setIcon(themed_icon("copy", theme_name, size=16))
+        self.copy_new_rec_btn.setIconSize(QSize(16, 16))
+        self.copy_new_rec_btn.setMinimumHeight(34)
+        self.new_rec_ack_chk = QCheckBox(nr_host)
+        self.finish_new_rec_btn = QPushButton(self.new_recovery_page)
+        self.finish_new_rec_btn.setObjectName("PrimaryButton")
+        self.finish_new_rec_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
+        self.finish_new_rec_btn.setIconSize(QSize(16, 16))
+        self.finish_new_rec_btn.setMinimumHeight(38)
+        self.finish_new_rec_btn.setEnabled(False)
+
+        nr_row = QHBoxLayout()
+        nr_row.setSpacing(8)
+        nr_row.addWidget(self.new_rec_key_edit, stretch=1)
+        nr_row.addWidget(self.copy_new_rec_btn)
+
+        nr_layout.addWidget(self.new_rec_warning_lbl)
+        nr_layout.addLayout(nr_row)
+        nr_layout.addWidget(self.new_rec_ack_chk)
+        nr_layout.addStretch()
+        nr_scroll.setWidget(nr_host)
+        nr_outer.addWidget(nr_scroll, stretch=1)
+        nr_outer.addWidget(self.finish_new_rec_btn)
+        self.stack.addWidget(self.new_recovery_page)
+
         self.browse_btn.clicked.connect(self._choose_vault)
         self.cancel_btn.clicked.connect(self._on_cancel)
         self.verify_btn.clicked.connect(self._on_verify)
         self.new_pw_field.text_changed.connect(self._on_new_pw_changed)
         self.apply_btn.clicked.connect(self._on_apply_reset)
+        self.copy_new_rec_btn.clicked.connect(self._copy_new_recovery_key)
+        self.new_rec_ack_chk.toggled.connect(self.finish_new_rec_btn.setEnabled)
+        self.finish_new_rec_btn.clicked.connect(self._on_finish_new_recovery)
 
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
@@ -190,6 +245,10 @@ class RecoveryDialog(QDialog):
         self.ack_score2_chk.setText(t("create_vault.ack_score2"))
         self.rotate_dek_chk.setText(t("recovery.rotate_dek"))
         self.apply_btn.setText(t("recovery.apply_btn"))
+        self.new_rec_warning_lbl.setText(t("create_vault.recovery_warning"))
+        self.copy_new_rec_btn.setText(t("app.copy"))
+        self.new_rec_ack_chk.setText(t("create_vault.recovery_ack"))
+        self.finish_new_rec_btn.setText(t("create_vault.finish_btn"))
 
     def _choose_vault(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
@@ -201,11 +260,24 @@ class RecoveryDialog(QDialog):
         if selected:
             self.vault_edit.setText(selected)
 
+    def clear_sensitive_ui(self) -> None:
+        """Clear entered keys and passwords when canceling or closing."""
+        self.recovery_edit.clear()
+        self.new_pw_field.clear_secret()
+        self.confirm_pw_field.clear_secret()
+        self.new_rec_key_edit.clear()
+
     def _on_cancel(self) -> None:
+        self.clear_sensitive_ui()
         if self.recovered_session is not None:
             self._auth.lock(self.recovered_session)
             self.recovered_session = None
         self.reject()
+
+    def reject(self) -> None:
+        """Clear sensitive inputs before rejecting dialog."""
+        self.clear_sensitive_ui()
+        super().reject()
 
     def _on_verify(self) -> None:
         vault_path = Path(self.vault_edit.text().strip())
@@ -287,6 +359,7 @@ class RecoveryDialog(QDialog):
             pw,
             allow_score_2=self.ack_score2_chk.isChecked(),
             rotate_dek=self.rotate_dek_chk.isChecked(),
+            quick_port=self._quick_unlock,
             on_success=self._on_reset_done,
             on_error=self._on_reset_error,
         )
@@ -297,18 +370,27 @@ class RecoveryDialog(QDialog):
         self.new_pw_field.clear_secret()
         self.confirm_pw_field.clear_secret()
         if isinstance(new_recovery_key, str) and new_recovery_key:
-            self._clipboard.copy_secret(new_recovery_key)
-            QMessageBox.information(
-                self,
-                self._translator.t("recovery.new_recovery_title"),
-                f"{self._translator.t('create_vault.recovery_warning')}\n\n{new_recovery_key}",
-            )
+            self.new_rec_key_edit.setText(new_recovery_key)
+            self.new_rec_ack_chk.setChecked(False)
+            self.finish_new_rec_btn.setEnabled(False)
+            self.stack.setCurrentIndex(2)
+            return
+        QMessageBox.information(
+            self,
+            self._translator.t("recovery.title"),
+            self._translator.t("recovery.success"),
+        )
+        self.accept()
+
+    def _copy_new_recovery_key(self) -> None:
+        key = self.new_rec_key_edit.text()
+        if self._on_copy_secret is not None:
+            self._on_copy_secret(key)
         else:
-            QMessageBox.information(
-                self,
-                self._translator.t("recovery.title"),
-                self._translator.t("recovery.success"),
-            )
+            self._clipboard.copy_secret(key)
+
+    def _on_finish_new_recovery(self) -> None:
+        self.new_rec_key_edit.clear()
         self.accept()
 
     def _on_reset_error(self, exc: Exception) -> None:
