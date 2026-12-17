@@ -94,6 +94,7 @@ class VaultModule(QWidget):
             entry_service,
             theme_name=self._settings.theme,
             authorize_sensitive_cb=self.authorize_sensitive_access,
+            verify_action_cb=self.verify_protected_action,
             parent=self.stack,
         )
         self.stack.addWidget(self.unlock_view)
@@ -300,6 +301,25 @@ class VaultModule(QWidget):
             return True
         return False
 
+    def verify_protected_action(self, prompt_key: str) -> bool:
+        """Always require fresh Master Password (+ Keyfile if 2FA) for a protected action."""
+        if self._session is None or self._session.is_locked:
+            return False
+        dlg = SensitiveAuthDialog(
+            self._translator,
+            self._auth,
+            self._session,
+            theme_name=self._settings.theme,
+            prompt_key=prompt_key,
+            update_sensitive_window=False,
+            parent=self,
+        )
+        return (
+            self._track_and_exec_dialog(dlg) == QDialog.DialogCode.Accepted
+            and self._session is not None
+            and not self._session.is_locked
+        )
+
     def lock_vault(self) -> None:
         """Close Vault modals, clear UI/clipboard, zero DEK, and show UnlockView."""
         self._idle_timer.stop()
@@ -310,7 +330,7 @@ class VaultModule(QWidget):
         self._audit_worker = None
         self.vault_view.audit_btn.setEnabled(True)
 
-        for dlg in list(self._open_dialogs):
+        for dlg in reversed(list(self._open_dialogs)):
             if hasattr(dlg, "clear_sensitive_ui"):
                 dlg.clear_sensitive_ui()
             dlg.reject()
@@ -396,15 +416,18 @@ class VaultModule(QWidget):
             categories=self._entries.list_categories(self._session),
             initial_category=initial_category,
             authorize_sensitive_cb=self.authorize_sensitive_access,
+            verify_action_cb=self.verify_protected_action,
             parent=self,
         )
         if (
             self._track_and_exec_dialog(dlg) == QDialog.DialogCode.Accepted
             and dlg.form_data is not None
         ):
+            if self._session is None or self._session.is_locked:
+                return
             data = dlg.form_data
             if existing is None:
-                self._entries.create_entry(
+                created = self._entries.create_entry(
                     self._session,
                     title=data.title,
                     category=data.category,
@@ -416,6 +439,7 @@ class VaultModule(QWidget):
                     favorite=data.favorite,
                     totp_secret=data.totp_secret,
                 )
+                target_entry_id = created.entry_id
             else:
                 self._entries.update_entry(
                     self._session,
@@ -430,7 +454,8 @@ class VaultModule(QWidget):
                     favorite=data.favorite,
                     totp_secret=data.totp_secret,
                 )
-            self.vault_view.refresh_entries()
+                target_entry_id = existing.entry_id
+            self.vault_view.refresh_entries(select_entry_id=target_entry_id)
 
     def _on_dialog_settings_applied(self, new_settings: object) -> None:
         if isinstance(new_settings, AppSettings):

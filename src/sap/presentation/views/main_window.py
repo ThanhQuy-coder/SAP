@@ -94,6 +94,10 @@ class MainWindow(MainShellWindow):
         """Delegate 2-minute Quick Unlock re-auth to VaultModule."""
         return self.vault_module.authorize_sensitive_access()
 
+    def verify_protected_action(self, prompt_key: str) -> bool:
+        """Delegate mandatory per-action Master Key verification to VaultModule."""
+        return self.vault_module.verify_protected_action(prompt_key)
+
     def lock_vault(self) -> None:
         """Lock VaultModule cleanly without affecting other platform modules."""
         self.vault_module.lock_vault()

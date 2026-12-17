@@ -419,6 +419,18 @@ class AuthService:
             raise InvalidCredentialsError("Master Password verification failed")
         session.mark_sensitive_reauthenticated()
 
+    def require_master_password(
+        self,
+        session: UnlockedSession,
+        master_password: str,
+        *,
+        keyfile_bytes: bytes | None = None,
+    ) -> None:
+        """Verify Master Password (and Keyfile if enabled) for a one-shot protected action."""
+        session.require_dek()
+        if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
+            raise InvalidCredentialsError("Master Password verification failed")
+
     def enable_keyfile_2fa(
         self,
         session: UnlockedSession,

@@ -258,7 +258,11 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 
 * **Framework:** Thuần `PySide6-Essentials` (Qt6) + QSS Design Tokens (`dark.qss`, `light.qss`).
 * **Đa ngôn ngữ:** Chuyển đổi trực tiếp giữa **Tiếng Việt (`vi`)** và **Tiếng Anh (`en`)** qua `i18n.t("key")` không cần khởi động lại app.
-* **Bảo mật hiển thị & Copy qua UI (v1.1.2):** Mật khẩu đã lưu luôn bị che dạng `••••••` và **không cho phép hiển thị lại dạng rõ** trên cả `MainVaultView` lẫn khi mở `EntryDialog` chỉnh sửa (chỉ cho phép bật/tắt con mắt với mật khẩu *mới* người dùng đang gõ hoặc mới sinh). Chặn bôi đen chuột, menu chuột phải, kéo thả và `Ctrl + C` thủ công trên bảng/chi tiết Vault để bắt buộc mọi thao tác copy đi qua các nút **UI Copy** (`Copy Mật khẩu`, `Copy Username`, `Copy Ghi chú`, `Copy TOTP`) gắn cờ Win32 chống `Win+V` và Smart Auto-Clear `20s`.
+* **Bảo mật hiển thị, Xác thực theo hành động & Copy qua UI:**
+  * Khung **Chi tiết tài khoản (`MainVaultView`)** hiển thị nhãn rõ cho từng trường (*Tên đăng nhập / Email, Mật khẩu, Mã 2FA TOTP, URL, Ghi chú bảo mật*), chip **Phân loại / Yêu thích / Tags**, và khối **Metadata** (*Ngày tạo, Cập nhật, Đổi mật khẩu, Thuật toán AEAD*).
+  * Mật khẩu đã lưu luôn bị che dạng `••••••` và **không cho phép hiển thị lại dạng rõ** trên cả `MainVaultView` lẫn khi mở `EntryDialog` chỉnh sửa (chỉ cho phép bật/tắt con mắt với mật khẩu *mới* người dùng đang gõ hoặc mới sinh). Chặn bôi đen chuột, menu chuột phải, kéo thả và `Ctrl + C` thủ công trên bảng/chi tiết Vault để bắt buộc mọi thao tác copy đi qua các nút **UI Copy** (`Copy Mật khẩu`, `Copy Username`, `Copy Ghi chú`, `Copy TOTP`) gắn cờ Win32 chống `Win+V` và Smart Auto-Clear `20s`.
+  * **Xác thực lại Key bắt buộc theo thao tác nhạy cảm (áp dụng mọi phiên Vault):** Thay đổi **Mật khẩu hoặc TOTP Secret** khi lưu `EntryDialog`, **Chuyển vào Thùng rác**, **Xóa vĩnh viễn** và **Dọn sạch Thùng rác** luôn yêu cầu xác thực lại **Master Password (+ Keyfile nếu bật 2FA)** mỗi lần thực hiện (không bỏ qua bởi cửa sổ Quick Unlock 2 phút hay phiên mở bằng Master Password).
+  * **Hoàn tác / Khôi phục không cần xác thực lại Key:** Ngay sau khi chuyển vào Thùng rác, UI hiển thị thanh **Hoàn tác** (~10 giây) cho phép khôi phục 1 chạm, đồng thời nút **Khôi phục** trong Thùng rác luôn cho phép đưa tài khoản về trạng thái hoạt động mà không cần nhập lại key.
 * **Phím tắt chuẩn:**
   * `Ctrl + F`: Focus ô tìm kiếm
   * `Ctrl + N`: Tạo tài khoản mới

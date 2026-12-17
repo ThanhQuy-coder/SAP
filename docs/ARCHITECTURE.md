@@ -18,7 +18,7 @@ flowchart TD
     Shell["platform (MainShellWindow, ActivityRail, ModuleRegistry, CommandPalette)"]
 
     subgraph VaultMod["Vault Module (Password Manager — Isolated DEK Lifecycle)"]
-        Pres["presentation (Views, QSS, i18n)"]
+        Pres["presentation (Views, Account Details, Undo, QSS, i18n)"]
         App["application (Auth, Entry, Clipboard, Backup, Audit, Sync)"]
         Core["core (Pure Python: Crypto, Envelope, Password, Models, Ports)"]
         Infra["infrastructure (SQLite Blind Repo, Win32 Clipboard/DPAPI, Excel)"]
@@ -316,6 +316,8 @@ flowchart TD
     Check -- "Con hieu luc (< 120s)" --> GrantDirect["Thuc thi xem TOTP-Ghi chu / Edit / UI Copy ngay"]
     Grant --> Expire["Het 2 phut -> Timer tu che lai TOTP/Ghi chu & reset cua so"]
 ```
+
+*(Lưu ý: Khác với luồng đọc TOTP/Ghi chú 2 phút sau Quick Unlock, các thao tác ghi/xóa nhạy cảm gồm **Sửa Mật khẩu/TOTP**, **Chuyển vào Thùng rác**, **Xóa vĩnh viễn** và **Dọn sạch Thùng rác** luôn gọi `AuthService.require_master_password` để xác thực lại key **mỗi lần thực hiện** trên mọi phiên Vault; ngược lại **Hoàn tác** 10 giây và **Khôi phục** từ Thùng rác không yêu cầu xác thực lại key.)*
 
 ### 3.6. Luồng Khung Nền Tảng Đa Ứng Dụng & Tách Biệt Vòng Đời (M7–M9)
 

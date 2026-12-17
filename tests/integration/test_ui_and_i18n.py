@@ -6,9 +6,10 @@ import json
 import threading
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMessageBox, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
 from sap.application import (
@@ -270,6 +271,9 @@ def test_qss_resolves_icons_and_combobox_popup_contrast(qtbot: QtBot) -> None:
         assert "QSpinBox::down-arrow" in qss
         assert "QPushButton#IconButton" in qss
         assert "QScrollArea" in qss
+        assert "QLabel#DetailFieldLabel" in qss
+        assert "QFrame#DetailMetaCard" in qss
+        assert "QFrame#UndoBanner" in qss
         for url_match in re.findall(r"url\(([^)]+)\)", qss):
             clean_path = url_match.strip().strip("\"'")
             assert Path(clean_path).is_file(), f"Missing QSS asset: {clean_path}"
@@ -432,6 +436,8 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
             vv.trash_btn,
             vv.restore_btn,
             vv.delete_perm_btn,
+            vv.undo_btn,
+            vv.undo_dismiss_btn,
         ):
             assert not btn.icon().isNull()
 
@@ -978,5 +984,317 @@ def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
             timeout=5000,
         )
         assert session.requires_sensitive_reauth() is False
+    finally:
+        window.close()
+
+
+def test_ui_account_details_protected_edit_trash_and_instant_undo(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Account Details displays metadata/chips; secret edit & trash require key; Undo does not."""
+    vault_path = tmp_path / "details_and_trash.vault"
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    entries_svc = EntryService(repo)
+    clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
+    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    translator = Translator("vi")
+    session_mon = Win32SessionMonitor()
+
+    master_pw = "Amber-Fortress-Harbor-2026!"
+    created = auth.create_vault(vault_path, master_pw)
+    alpha_entry = entries_svc.create_entry(
+        created.session,
+        title="Alpha Bank",
+        category=EntryCategory.BANKING,
+        tags=["finance", "vip"],
+        username="alice@bank.vn",
+        password="BankPass#2026",
+        url="https://bank.vn",
+        notes="Primary vault account",
+        favorite=True,
+        totp_secret="JBSWY3DPEHPK3PXP",
+    )
+    empty_entry = entries_svc.create_entry(
+        created.session,
+        title="Empty Optional",
+        category=EntryCategory.WEB,
+        tags=[],
+        username="",
+        password="",
+        url="",
+        notes="",
+        favorite=False,
+    )
+    auth.lock(created.session)
+
+    window = MainWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        auth_service=auth,
+        entry_service=entries_svc,
+        clipboard_service=clipboard_svc,
+        backup_service=backup_svc,
+        session_monitor=session_mon,
+    )
+    qtbot.addWidget(window)
+    window.show()
+
+    def _select_entry_row(entry_id: str) -> None:
+        for row in range(window.vault_view.table.rowCount()):
+            cell = window.vault_view.table.item(row, 0)
+            if cell is not None and str(cell.data(Qt.ItemDataRole.UserRole)) == entry_id:
+                window.vault_view.table.selectRow(row)
+                QApplication.processEvents()
+                return
+        raise AssertionError(f"Entry row {entry_id} not found")
+
+    def _select_sidebar_code(code: str) -> None:
+        for row in range(window.vault_view.sidebar_list.count()):
+            item = window.vault_view.sidebar_list.item(row)
+            if item is not None and str(item.data(Qt.ItemDataRole.UserRole)) == code:
+                window.vault_view.sidebar_list.setCurrentRow(row)
+                QApplication.processEvents()
+                return
+        raise AssertionError(f"Sidebar item {code} not found")
+
+    seen_prompts: list[str] = []
+
+    def _handle_sensitive_dialog(*, accept_with: str | None) -> None:
+        for top in QApplication.topLevelWidgets():
+            if isinstance(top, SensitiveAuthDialog) and top.isVisible():
+                seen_prompts.append(top.banner_lbl.text())
+                if accept_with is None:
+                    top.reject()
+                else:
+                    top.pw_field.set_text(accept_with)
+                    top.verify_btn.click()
+                return
+
+    try:
+        window.unlock_view.path_edit.setText(str(vault_path))
+        window.unlock_view.pw_field.set_text(master_pw)
+        window.unlock_view.unlock_btn.click()
+        qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
+        QApplication.processEvents()
+
+        session = window._session
+        assert session is not None
+        assert session.unlocked_via_quick_unlock is False
+        vv = window.vault_view
+
+        # 1. Verify Account Details UI labels, badges, tags, metadata, and empty placeholders
+        _select_entry_row(alpha_entry.entry_id)
+        assert vv.detail_user_lbl.text() == translator.t("vault.detail_username_label")
+        assert vv.detail_pw_lbl.text() == translator.t("vault.detail_password_label")
+        assert vv.detail_url_lbl.text() == translator.t("vault.detail_url_label")
+        assert vv.detail_notes_lbl.text() == translator.t("vault.detail_notes_label")
+        assert vv.detail_actions_lbl.text() == translator.t("vault.detail_actions_label")
+        assert vv.detail_cat_val.text() == translator.t("vault.category.banking")
+        assert vv.detail_favorite_badge.isVisible() is True
+        assert vv.detail_tags_host.isVisible() is True
+        assert [chip.text() for chip in vv._detail_tag_chips] == ["#finance", "#vip"]
+        assert vv.detail_meta_card.isVisible() is True
+        assert vv.detail_meta_cipher_val.text() == "AES-256-GCM"
+        assert "+00:00" not in vv.detail_meta_created_val.text()
+        assert vv.detail_meta_pw_updated_val.text().strip() != ""
+
+        _select_entry_row(empty_entry.entry_id)
+        assert vv.detail_favorite_badge.isVisible() is False
+        assert vv.detail_tags_host.isVisible() is False
+        assert vv._detail_tag_chips == []
+        assert vv.detail_user_val.text() == ""
+        assert vv.detail_user_val.placeholderText() == translator.t("vault.empty_value_placeholder")
+        assert vv.detail_pw_field.line_edit.placeholderText() == translator.t(
+            "vault.empty_value_placeholder"
+        )
+        assert vv.detail_notes_val.toPlainText() == ""
+        assert vv.detail_notes_val.placeholderText() == translator.t(
+            "vault.empty_value_placeholder"
+        )
+
+        # 2. Editing non-secret fields succeeds without Master Key re-auth
+        _select_entry_row(alpha_entry.entry_id)
+        loaded_alpha = entries_svc.get_entry(session, alpha_entry.entry_id)
+        seen_prompts.clear()
+        edit_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            existing=loaded_alpha,
+            verify_action_cb=window.verify_protected_action,
+            parent=window,
+        )
+        qtbot.addWidget(edit_dlg)
+        edit_dlg.show()
+        QApplication.processEvents()
+        edit_dlg.title_edit.setText("Alpha Bank NonSecret")
+        edit_dlg._on_save()
+        assert seen_prompts == []
+        assert edit_dlg.form_data is not None
+        assert edit_dlg.form_data.title == "Alpha Bank NonSecret"
+        assert edit_dlg.form_data.password == "BankPass#2026"
+
+        # 3. Changing Password or TOTP in EntryDialog requires fresh Master Key verification
+        pw_edit_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            existing=loaded_alpha,
+            verify_action_cb=window.verify_protected_action,
+            parent=window,
+        )
+        qtbot.addWidget(pw_edit_dlg)
+        pw_edit_dlg.show()
+        QApplication.processEvents()
+        pw_edit_dlg.password_field.set_text("UpdatedSecret#2026!")
+
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=None))
+        pw_edit_dlg._on_save()
+        QApplication.processEvents()
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_edit_secret")]
+        assert pw_edit_dlg.form_data is None
+        assert pw_edit_dlg.isVisible() is True
+        assert pw_edit_dlg.password_field.text() == "UpdatedSecret#2026!"
+
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        pw_edit_dlg._on_save()
+        qtbot.waitUntil(lambda: pw_edit_dlg.form_data is not None, timeout=5000)
+        assert pw_edit_dlg.form_data is not None
+        assert pw_edit_dlg.form_data.password == "UpdatedSecret#2026!"
+
+        totp_edit_dlg = EntryDialog(
+            translator,
+            clipboard_svc,
+            theme_name="dark",
+            existing=loaded_alpha,
+            verify_action_cb=window.verify_protected_action,
+            parent=window,
+        )
+        qtbot.addWidget(totp_edit_dlg)
+        totp_edit_dlg.show()
+        QApplication.processEvents()
+        totp_edit_dlg.totp_edit.setText("KRSXG5CTMVRXEZLU")
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        totp_edit_dlg._on_save()
+        qtbot.waitUntil(lambda: totp_edit_dlg.form_data is not None, timeout=5000)
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_edit_secret")]
+        assert totp_edit_dlg.form_data is not None
+        assert totp_edit_dlg.form_data.totp_secret == "KRSXG5CTMVRXEZLU"
+
+        # 4. Move to Trash requires key re-auth; Instant Undo restores with ZERO re-auth
+        _select_entry_row(alpha_entry.entry_id)
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=None))
+        vv.trash_btn.click()
+        QApplication.processEvents()
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_move_trash")]
+        assert len(entries_svc.search_entries(session, "")) == 2
+        assert vv.undo_banner.isVisible() is False
+
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        vv.trash_btn.click()
+        qtbot.waitUntil(lambda: len(entries_svc.search_entries(session, "")) == 1, timeout=5000)
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_move_trash")]
+        assert vv.undo_banner.isVisible() is True
+        assert "Alpha Bank" in vv.undo_lbl.text()
+
+        # Clicking Undo must NOT ask for Master Password and must restore & re-select entry
+        seen_prompts.clear()
+        vv.undo_btn.click()
+        QApplication.processEvents()
+        assert seen_prompts == []
+        assert len(entries_svc.search_entries(session, "")) == 2
+        assert vv.undo_banner.isVisible() is False
+        assert entries_svc.get_entry(session, alpha_entry.entry_id).deleted_at is None
+        assert vv._selected_entry_id == alpha_entry.entry_id
+
+        # 5. Trash Restore needs ZERO re-auth; Delete Permanently & Empty Trash require key
+        for target_id in (alpha_entry.entry_id, empty_entry.entry_id):
+            _select_entry_row(target_id)
+            assert vv._selected_entry_id == target_id
+            assert vv.trash_btn.isVisible() is True
+            before_count = len(seen_prompts)
+            QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+            vv.trash_btn.click()
+            assert len(seen_prompts) == before_count + 1, f"Dialog not seen for {target_id}"
+            assert entries_svc.get_entry(session, target_id).deleted_at is not None, (
+                f"Not trashed: {target_id}"
+            )
+
+        _select_sidebar_code("trash")
+        assert vv.table.rowCount() == 2
+        assert vv.empty_trash_btn.isEnabled() is True
+
+        seen_prompts.clear()
+        _select_entry_row(alpha_entry.entry_id)
+        vv.restore_btn.click()
+        QApplication.processEvents()
+        assert seen_prompts == []
+        assert vv.table.rowCount() == 1
+        assert entries_svc.get_entry(session, alpha_entry.entry_id).deleted_at is None
+
+        # Trash Alpha Bank again so 2 entries are in Trash for permanent delete + empty trash checks
+        _select_sidebar_code("all")
+        _select_entry_row(alpha_entry.entry_id)
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        vv.trash_btn.click()
+        qtbot.waitUntil(
+            lambda: entries_svc.get_entry(session, alpha_entry.entry_id).deleted_at is not None,
+            timeout=5000,
+        )
+        _select_sidebar_code("trash")
+        assert vv.table.rowCount() == 2
+
+        monkeypatch.setattr(
+            QMessageBox,
+            "question",
+            staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes),
+        )
+
+        # Cancel Delete Permanently key check -> kept in Trash
+        _select_entry_row(alpha_entry.entry_id)
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=None))
+        vv.delete_perm_btn.click()
+        QApplication.processEvents()
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_delete_perm")]
+        assert vv.table.rowCount() == 2
+
+        # Confirm Delete Permanently with Master Password -> removed
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        vv.delete_perm_btn.click()
+        qtbot.waitUntil(lambda: vv.table.rowCount() == 1, timeout=5000)
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_delete_perm")]
+
+        # Cancel Empty Trash key check -> kept in Trash
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=None))
+        vv.empty_trash_btn.click()
+        QApplication.processEvents()
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_empty_trash")]
+        assert vv.table.rowCount() == 1
+
+        # Confirm Empty Trash with Master Password -> Trash emptied & Undo banner hidden
+        seen_prompts.clear()
+        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
+        vv.empty_trash_btn.click()
+        qtbot.waitUntil(lambda: vv.table.rowCount() == 0, timeout=5000)
+        assert seen_prompts == [translator.t("sensitive_auth.prompt_empty_trash")]
+        assert vv.empty_trash_btn.isEnabled() is False
+        assert vv.undo_banner.isVisible() is False
+
+        # Lock Vault dismisses any active Undo banner cleanly
+        vv._show_undo_banner("fake-id", "Fake Title")
+        assert vv.undo_banner.isVisible() is True
+        window.lock_vault()
+        assert vv.undo_banner.isVisible() is False
     finally:
         window.close()

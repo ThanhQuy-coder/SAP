@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -29,8 +30,14 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import EntryService, UnlockedSession
-from sap.core.exceptions import CryptoError
-from sap.core.models import EntryCategory, EntrySummary, VaultEntry, normalize_category
+from sap.core.exceptions import CryptoError, StorageError
+from sap.core.models import (
+    CipherAlgorithm,
+    EntryCategory,
+    EntrySummary,
+    VaultEntry,
+    normalize_category,
+)
 from sap.core.password import generate_totp
 from sap.presentation.components import (
     CopyToast,
@@ -54,6 +61,31 @@ def _format_display_timestamp(raw: str) -> str:
     return raw
 
 
+def _format_cipher_name(cipher: CipherAlgorithm) -> str:
+    if cipher is CipherAlgorithm.CHACHA20_POLY1305:
+        return "ChaCha20-Poly1305"
+    return "AES-256-GCM"
+
+
+def _make_field_group(parent: QWidget, label: QLabel, field_widget: QWidget) -> QWidget:
+    host = QWidget(parent)
+    host.setObjectName("TransparentRow")
+    layout = QVBoxLayout(host)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
+    layout.addWidget(label)
+    layout.addWidget(field_widget)
+    return host
+
+
+def _make_separator(parent: QWidget) -> QFrame:
+    sep = QFrame(parent)
+    sep.setObjectName("DetailSeparator")
+    sep.setFrameShape(QFrame.Shape.HLine)
+    sep.setFixedHeight(1)
+    return sep
+
+
 class MainVaultView(QWidget):
     """Main workspace displayed while a SAP vault is unlocked."""
 
@@ -70,6 +102,7 @@ class MainVaultView(QWidget):
         entry_service: EntryService,
         theme_name: str = "dark",
         authorize_sensitive_cb: Callable[[], bool] | None = None,
+        verify_action_cb: Callable[[str], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -77,10 +110,18 @@ class MainVaultView(QWidget):
         self._entries = entry_service
         self._theme_name = theme_name
         self._authorize_sensitive_cb = authorize_sensitive_cb
+        self._verify_action_cb = verify_action_cb
         self._session: UnlockedSession | None = None
         self._summaries: list[EntrySummary] = []
         self._selected_entry_id: str | None = None
         self._sidebar_cat_keys: tuple[str, ...] = ()
+        self._detail_tag_chips: list[QLabel] = []
+        self._last_trashed_entry_id: str | None = None
+        self._last_trashed_title: str = ""
+        self._undo_timer = QTimer(self)
+        self._undo_timer.setSingleShot(True)
+        self._undo_timer.setInterval(10_000)
+        self._undo_timer.timeout.connect(self._dismiss_undo_banner)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 14)
@@ -122,6 +163,27 @@ class MainVaultView(QWidget):
 
         self.copy_toast = CopyToast(translator, theme_name=theme_name, parent=self)
         root.addWidget(self.copy_toast)
+
+        self.undo_banner = QFrame(self)
+        self.undo_banner.setObjectName("UndoBanner")
+        undo_row = QHBoxLayout(self.undo_banner)
+        undo_row.setContentsMargins(12, 6, 10, 6)
+        undo_row.setSpacing(10)
+        self.undo_lbl = QLabel(self.undo_banner)
+        self.undo_lbl.setWordWrap(True)
+        self.undo_btn = QPushButton(self.undo_banner)
+        self.undo_btn.setObjectName("PrimaryButton")
+        self.undo_btn.setIconSize(QSize(15, 15))
+        self.undo_btn.setMinimumHeight(30)
+        self.undo_dismiss_btn = QPushButton(self.undo_banner)
+        self.undo_dismiss_btn.setObjectName("IconButton")
+        self.undo_dismiss_btn.setIconSize(QSize(14, 14))
+        self.undo_dismiss_btn.setFixedSize(30, 30)
+        undo_row.addWidget(self.undo_lbl, stretch=1)
+        undo_row.addWidget(self.undo_btn)
+        undo_row.addWidget(self.undo_dismiss_btn)
+        self.undo_banner.hide()
+        root.addWidget(self.undo_banner)
 
         # Main 3-pane splitter: Sidebar | Table | Details
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -194,7 +256,7 @@ class MainVaultView(QWidget):
         detail_content = QWidget(detail_scroll)
         detail_layout = QVBoxLayout(detail_content)
         detail_layout.setContentsMargins(16, 14, 16, 14)
-        detail_layout.setSpacing(10)
+        detail_layout.setSpacing(8)
 
         self.detail_header_lbl = QLabel(detail_content)
         self.detail_header_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
@@ -203,14 +265,43 @@ class MainVaultView(QWidget):
         self.detail_empty_lbl.setWordWrap(True)
 
         self.detail_title_val = QLabel(detail_content)
-        self.detail_title_val.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.detail_title_val.setStyleSheet("font-size: 16px; font-weight: 700;")
         self.detail_title_val.setWordWrap(True)
-        self.detail_cat_val = QLabel(detail_content)
-        self.detail_cat_val.setObjectName("MutedLabel")
 
+        self.detail_badges_host = QWidget(detail_content)
+        self.detail_badges_host.setObjectName("TransparentRow")
+        badges_flow = FlowLayout(self.detail_badges_host, margin=0, h_spacing=6, v_spacing=6)
+        self.detail_cat_val = QLabel(self.detail_badges_host)
+        self.detail_cat_val.setObjectName("DetailBadge")
+        self.detail_favorite_badge = QLabel(self.detail_badges_host)
+        self.detail_favorite_badge.setObjectName("DetailFavoriteBadge")
+        self.detail_favorite_badge.hide()
+        badges_flow.addWidget(self.detail_cat_val)
+        badges_flow.addWidget(self.detail_favorite_badge)
+
+        self.detail_tags_lbl = QLabel(detail_content)
+        self.detail_tags_lbl.setObjectName("DetailFieldLabel")
+        self.detail_tags_host = QWidget(detail_content)
+        self.detail_tags_host.setObjectName("TransparentRow")
+        self._detail_tags_flow = FlowLayout(
+            self.detail_tags_host, margin=0, h_spacing=6, v_spacing=6
+        )
+        self.detail_tags_lbl.hide()
+        self.detail_tags_host.hide()
+
+        self.detail_sep_top = _make_separator(detail_content)
+
+        self.detail_user_lbl = QLabel(detail_content)
+        self.detail_user_lbl.setObjectName("DetailFieldLabel")
         self.detail_user_val = QLineEdit(detail_content)
         self.detail_user_val.setReadOnly(True)
         block_manual_copy(self.detail_user_val)
+        self.detail_user_group = _make_field_group(
+            detail_content, self.detail_user_lbl, self.detail_user_val
+        )
+
+        self.detail_pw_lbl = QLabel(detail_content)
+        self.detail_pw_lbl.setObjectName("DetailFieldLabel")
         self.detail_pw_field = PasswordField(
             translator,
             read_only=True,
@@ -219,6 +310,10 @@ class MainVaultView(QWidget):
         )
         self.detail_pw_field.set_reveal_allowed(False)
         self.detail_pw_field.set_manual_copy_blocked(True)
+        self.detail_pw_group = _make_field_group(
+            detail_content, self.detail_pw_lbl, self.detail_pw_field
+        )
+
         self.detail_reauth_hint_lbl = QLabel(detail_content)
         self.detail_reauth_hint_lbl.setObjectName("MutedLabel")
         self.detail_reauth_hint_lbl.setWordWrap(True)
@@ -232,27 +327,49 @@ class MainVaultView(QWidget):
 
         self.detail_totp_widget = QWidget(detail_content)
         self.detail_totp_widget.setObjectName("TransparentRow")
-        self.detail_totp_row = QHBoxLayout(self.detail_totp_widget)
-        self.detail_totp_row.setContentsMargins(0, 2, 0, 2)
+        totp_vbox = QVBoxLayout(self.detail_totp_widget)
+        totp_vbox.setContentsMargins(0, 0, 0, 0)
+        totp_vbox.setSpacing(4)
         self.detail_totp_lbl = QLabel(self.detail_totp_widget)
+        self.detail_totp_lbl.setObjectName("DetailFieldLabel")
+        self.detail_totp_row = QHBoxLayout()
+        self.detail_totp_row.setContentsMargins(0, 0, 0, 0)
+        self.detail_totp_row.setSpacing(8)
         self.detail_totp_val = QLabel(self.detail_totp_widget)
         self.detail_totp_val.setStyleSheet("font-weight: 700; font-size: 15px;")
         block_manual_copy(self.detail_totp_val)
         self.copy_totp_btn = QPushButton(self.detail_totp_widget)
         self.copy_totp_btn.setIconSize(QSize(15, 15))
-        self.detail_totp_row.addWidget(self.detail_totp_lbl)
+        self.copy_totp_btn.setMinimumHeight(32)
         self.detail_totp_row.addWidget(self.detail_totp_val, stretch=1)
         self.detail_totp_row.addWidget(self.copy_totp_btn)
+        totp_vbox.addWidget(self.detail_totp_lbl)
+        totp_vbox.addLayout(self.detail_totp_row)
         self.detail_totp_widget.hide()
 
+        self.detail_url_lbl = QLabel(detail_content)
+        self.detail_url_lbl.setObjectName("DetailFieldLabel")
         self.detail_url_val = QLineEdit(detail_content)
         self.detail_url_val.setReadOnly(True)
         block_manual_copy(self.detail_url_val)
+        self.detail_url_group = _make_field_group(
+            detail_content, self.detail_url_lbl, self.detail_url_val
+        )
+
+        self.detail_notes_lbl = QLabel(detail_content)
+        self.detail_notes_lbl.setObjectName("DetailFieldLabel")
         self.detail_notes_val = QPlainTextEdit(detail_content)
         self.detail_notes_val.setReadOnly(True)
         self.detail_notes_val.setMinimumHeight(76)
         self.detail_notes_val.setMaximumHeight(120)
         block_manual_copy(self.detail_notes_val)
+        self.detail_notes_group = _make_field_group(
+            detail_content, self.detail_notes_lbl, self.detail_notes_val
+        )
+
+        self.detail_sep_actions = _make_separator(detail_content)
+        self.detail_actions_lbl = QLabel(detail_content)
+        self.detail_actions_lbl.setObjectName("DetailFieldLabel")
 
         self.copy_actions_host = QWidget(detail_content)
         self.copy_actions_host.setObjectName("TransparentRow")
@@ -279,19 +396,50 @@ class MainVaultView(QWidget):
             btn.setMinimumHeight(34)
             crud_btns.addWidget(btn)
 
+        self.detail_sep_meta = _make_separator(detail_content)
+        self.detail_meta_card = QFrame(detail_content)
+        self.detail_meta_card.setObjectName("DetailMetaCard")
+        meta_form = QFormLayout(self.detail_meta_card)
+        meta_form.setContentsMargins(10, 8, 10, 8)
+        meta_form.setHorizontalSpacing(10)
+        meta_form.setVerticalSpacing(4)
+        self.detail_meta_created_lbl = QLabel(self.detail_meta_card)
+        self.detail_meta_created_lbl.setObjectName("MutedLabel")
+        self.detail_meta_created_val = QLabel(self.detail_meta_card)
+        self.detail_meta_updated_lbl = QLabel(self.detail_meta_card)
+        self.detail_meta_updated_lbl.setObjectName("MutedLabel")
+        self.detail_meta_updated_val = QLabel(self.detail_meta_card)
+        self.detail_meta_pw_updated_lbl = QLabel(self.detail_meta_card)
+        self.detail_meta_pw_updated_lbl.setObjectName("MutedLabel")
+        self.detail_meta_pw_updated_val = QLabel(self.detail_meta_card)
+        self.detail_meta_cipher_lbl = QLabel(self.detail_meta_card)
+        self.detail_meta_cipher_lbl.setObjectName("MutedLabel")
+        self.detail_meta_cipher_val = QLabel(self.detail_meta_card)
+        meta_form.addRow(self.detail_meta_created_lbl, self.detail_meta_created_val)
+        meta_form.addRow(self.detail_meta_updated_lbl, self.detail_meta_updated_val)
+        meta_form.addRow(self.detail_meta_pw_updated_lbl, self.detail_meta_pw_updated_val)
+        meta_form.addRow(self.detail_meta_cipher_lbl, self.detail_meta_cipher_val)
+
         detail_layout.addWidget(self.detail_header_lbl)
         detail_layout.addWidget(self.detail_empty_lbl)
         detail_layout.addWidget(self.detail_title_val)
-        detail_layout.addWidget(self.detail_cat_val)
-        detail_layout.addWidget(self.detail_user_val)
-        detail_layout.addWidget(self.detail_pw_field)
+        detail_layout.addWidget(self.detail_badges_host)
+        detail_layout.addWidget(self.detail_tags_lbl)
+        detail_layout.addWidget(self.detail_tags_host)
+        detail_layout.addWidget(self.detail_sep_top)
+        detail_layout.addWidget(self.detail_user_group)
+        detail_layout.addWidget(self.detail_pw_group)
         detail_layout.addWidget(self.detail_reauth_hint_lbl)
         detail_layout.addWidget(self.unlock_sensitive_btn)
         detail_layout.addWidget(self.detail_totp_widget)
-        detail_layout.addWidget(self.detail_url_val)
-        detail_layout.addWidget(self.detail_notes_val)
+        detail_layout.addWidget(self.detail_url_group)
+        detail_layout.addWidget(self.detail_notes_group)
+        detail_layout.addWidget(self.detail_sep_actions)
+        detail_layout.addWidget(self.detail_actions_lbl)
         detail_layout.addWidget(self.copy_actions_host)
         detail_layout.addWidget(self.crud_actions_host)
+        detail_layout.addWidget(self.detail_sep_meta)
+        detail_layout.addWidget(self.detail_meta_card)
         detail_layout.addStretch()
 
         detail_scroll.setWidget(detail_content)
@@ -338,6 +486,8 @@ class MainVaultView(QWidget):
         self.restore_btn.clicked.connect(self._on_restore_clicked)
         self.delete_perm_btn.clicked.connect(self._on_delete_perm_clicked)
         self.empty_trash_btn.clicked.connect(self._on_empty_trash_clicked)
+        self.undo_btn.clicked.connect(self._on_undo_trash_clicked)
+        self.undo_dismiss_btn.clicked.connect(self._dismiss_undo_banner)
 
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
@@ -370,6 +520,8 @@ class MainVaultView(QWidget):
         self.restore_btn.setIcon(themed_icon("restore", theme, size=16))
         self.delete_perm_btn.setIcon(themed_icon("trash", theme, on_accent=True, size=16))
         self.add_category_btn.setIcon(themed_icon("plus", theme, size=15))
+        self.undo_btn.setIcon(themed_icon("restore", theme, on_accent=True, size=15))
+        self.undo_dismiss_btn.setIcon(themed_icon("x", theme, size=14))
 
         icon_map = {
             "all": "folder",
@@ -473,6 +625,42 @@ class MainVaultView(QWidget):
             return False
         return bool(self._authorize_sensitive_cb())
 
+    def _verify_protected_action(self, prompt_key: str) -> bool:
+        if self._session is None or self._session.is_locked:
+            return False
+        if self._verify_action_cb is None:
+            return False
+        return bool(self._verify_action_cb(prompt_key))
+
+    def _show_undo_banner(self, entry_id: str, title: str) -> None:
+        self._last_trashed_entry_id = entry_id
+        self._last_trashed_title = title
+        self.undo_lbl.setText(self._translator.t("vault.undo_trashed_msg", title=title))
+        self.undo_banner.show()
+        self._undo_timer.start()
+
+    def _dismiss_undo_banner(self) -> None:
+        self._undo_timer.stop()
+        self._last_trashed_entry_id = None
+        self._last_trashed_title = ""
+        self.undo_lbl.clear()
+        self.undo_banner.hide()
+
+    def _on_undo_trash_clicked(self) -> None:
+        """Restore the most recently trashed entry immediately with zero re-auth."""
+        entry_id = self._last_trashed_entry_id
+        if self._session is None or self._session.is_locked or not entry_id:
+            self._dismiss_undo_banner()
+            return
+        try:
+            self._entries.restore_entry(self._session, entry_id)
+        except StorageError:
+            self._dismiss_undo_banner()
+            self.refresh_entries()
+            return
+        self._dismiss_undo_banner()
+        self.refresh_entries(select_entry_id=entry_id)
+
     def _on_add_custom_category(self) -> None:
         if self._session is None or self._session.is_locked:
             return
@@ -514,6 +702,26 @@ class MainVaultView(QWidget):
         )
         self.detail_header_lbl.setText(t("vault.detail_title"))
         self.detail_empty_lbl.setText(t("vault.detail_empty"))
+        self.detail_favorite_badge.setText(f"★ {t('vault.detail_favorite_badge')}")
+        self.detail_tags_lbl.setText(t("vault.detail_tags_label"))
+        self.detail_user_lbl.setText(t("vault.detail_username_label"))
+        self.detail_pw_lbl.setText(t("vault.detail_password_label"))
+        self.detail_url_lbl.setText(t("vault.detail_url_label"))
+        self.detail_notes_lbl.setText(t("vault.detail_notes_label"))
+        self.detail_actions_lbl.setText(t("vault.detail_actions_label"))
+        empty_placeholder = t("vault.empty_value_placeholder")
+        self.detail_user_val.setPlaceholderText(empty_placeholder)
+        self.detail_pw_field.line_edit.setPlaceholderText(empty_placeholder)
+        self.detail_url_val.setPlaceholderText(empty_placeholder)
+        self.detail_notes_val.setPlaceholderText(empty_placeholder)
+        self.detail_meta_created_lbl.setText(t("vault.meta_created"))
+        self.detail_meta_updated_lbl.setText(t("vault.meta_updated"))
+        self.detail_meta_pw_updated_lbl.setText(t("vault.meta_pw_updated"))
+        self.detail_meta_cipher_lbl.setText(t("vault.meta_cipher"))
+        self.undo_btn.setText(t("vault.undo_btn"))
+        self.undo_dismiss_btn.setToolTip(t("app.close"))
+        if self._last_trashed_entry_id is not None:
+            self.undo_lbl.setText(t("vault.undo_trashed_msg", title=self._last_trashed_title))
         self.copy_pw_btn.setText(t("vault.copy_pw_btn"))
         self.copy_pw_btn.setToolTip("")
         self.copy_user_btn.setText(t("vault.copy_user_btn"))
@@ -568,12 +776,16 @@ class MainVaultView(QWidget):
         self.empty_trash_btn.setVisible(only_trash)
         self.refresh_entries()
 
-    def refresh_entries(self) -> None:
+    def refresh_entries(self, *, select_entry_id: str | None = None) -> None:
         """Query EntryService in-memory and repopulate the table safely."""
         if self._session is None or self._session.is_locked:
             return
         self._sync_sidebar_categories()
         category, fav_only, only_trash = self._current_filter()
+        if only_trash:
+            self.empty_trash_btn.setEnabled(
+                any(entry.deleted_at is not None for entry in self._session.list_entries())
+            )
         self._summaries = self._entries.search_entries(
             self._session,
             self.search_edit.text(),
@@ -582,9 +794,14 @@ class MainVaultView(QWidget):
             only_trash=only_trash,
         )
         self.table.setUpdatesEnabled(False)
+        self.table.blockSignals(True)
+        target_row = 0
         try:
+            self.table.clearSelection()
             self.table.setRowCount(len(self._summaries))
             for row_idx, summary in enumerate(self._summaries):
+                if select_entry_id is not None and summary.entry_id == select_entry_id:
+                    target_row = row_idx
                 star = "★ " if summary.favorite else ""
                 cat_text = format_category_label(summary.category, self._translator.t)
                 vals = (
@@ -600,14 +817,16 @@ class MainVaultView(QWidget):
                     if col_idx == 0:
                         cell.setData(Qt.ItemDataRole.UserRole, summary.entry_id)
                     self.table.setItem(row_idx, col_idx, cell)
-
-            if not self._summaries:
-                self._selected_entry_id = None
-                self._set_detail_visible(False)
-            else:
-                self.table.selectRow(0)
         finally:
+            self.table.blockSignals(False)
             self.table.setUpdatesEnabled(True)
+
+        if not self._summaries:
+            self._selected_entry_id = None
+            self._set_detail_visible(False)
+        else:
+            self.table.selectRow(target_row)
+            self._on_table_selection_changed()
 
     def _on_table_selection_changed(self) -> None:
         rows = self.table.selectionModel().selectedRows()
@@ -627,6 +846,24 @@ class MainVaultView(QWidget):
             return
         self._populate_detail(entry)
 
+    def _render_tag_chips(self, tags: list[str]) -> None:
+        while self._detail_tags_flow.count():
+            item = self._detail_tags_flow.takeAt(0)
+            if item is not None:
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+        self._detail_tag_chips.clear()
+        cleaned = [tag.strip() for tag in tags if tag.strip()]
+        for tag in cleaned:
+            chip = QLabel(f"#{tag}", self.detail_tags_host)
+            chip.setObjectName("DetailTagChip")
+            self._detail_tags_flow.addWidget(chip)
+            self._detail_tag_chips.append(chip)
+        has_tags = bool(cleaned)
+        self.detail_tags_lbl.setVisible(has_tags)
+        self.detail_tags_host.setVisible(has_tags)
+
     def _set_detail_visible(self, visible: bool) -> None:
         self.detail_empty_lbl.setVisible(not visible)
         show_reauth_hint = (
@@ -637,16 +874,25 @@ class MainVaultView(QWidget):
         )
         self.detail_reauth_hint_lbl.setVisible(show_reauth_hint)
         self.unlock_sensitive_btn.setVisible(visible and self._is_sensitive_locked())
+        if not visible:
+            self.detail_favorite_badge.hide()
+            self.detail_tags_lbl.hide()
+            self.detail_tags_host.hide()
+            self.detail_totp_widget.hide()
         for widget in (
             self.detail_title_val,
-            self.detail_cat_val,
-            self.detail_user_val,
-            self.detail_pw_field,
-            self.detail_totp_widget,
-            self.detail_url_val,
-            self.detail_notes_val,
+            self.detail_badges_host,
+            self.detail_sep_top,
+            self.detail_user_group,
+            self.detail_pw_group,
+            self.detail_url_group,
+            self.detail_notes_group,
+            self.detail_sep_actions,
+            self.detail_actions_lbl,
             self.copy_actions_host,
             self.crud_actions_host,
+            self.detail_sep_meta,
+            self.detail_meta_card,
         ):
             widget.setVisible(visible)
 
@@ -655,6 +901,8 @@ class MainVaultView(QWidget):
         sensitive_locked = self._is_sensitive_locked()
         self.detail_title_val.setText(entry.title)
         self.detail_cat_val.setText(format_category_label(entry.category, self._translator.t))
+        self.detail_favorite_badge.setVisible(entry.favorite)
+        self._render_tag_chips(entry.tags)
         self.detail_user_val.setText(entry.username)
         # Never load plaintext saved passwords into detail widgets
         self.detail_pw_field.set_text("••••••••••••" if entry.password else "")
@@ -666,6 +914,12 @@ class MainVaultView(QWidget):
         else:
             self.detail_notes_val.setPlainText(entry.notes)
         self._refresh_totp_widget(entry)
+        self.detail_meta_created_val.setText(_format_display_timestamp(entry.created_at))
+        self.detail_meta_updated_val.setText(_format_display_timestamp(entry.updated_at))
+        self.detail_meta_pw_updated_val.setText(
+            _format_display_timestamp(entry.password_updated_at)
+        )
+        self.detail_meta_cipher_val.setText(_format_cipher_name(entry.cipher_id))
         in_trash = entry.deleted_at is not None
         self.trash_btn.setVisible(not in_trash)
         self.restore_btn.setVisible(in_trash)
@@ -737,19 +991,30 @@ class MainVaultView(QWidget):
 
     def _on_soft_delete_clicked(self) -> None:
         entry = self._selected_entry()
-        if self._session is not None and entry is not None:
-            self._entries.soft_delete_entry(self._session, entry.entry_id)
-            self.refresh_entries()
+        if self._session is None or self._session.is_locked or entry is None:
+            return
+        if not self._verify_protected_action("sensitive_auth.prompt_move_trash"):
+            return
+        if self._session is None or self._session.is_locked:
+            return
+        entry_id = entry.entry_id
+        entry_title = entry.title
+        self._entries.soft_delete_entry(self._session, entry_id)
+        self._show_undo_banner(entry_id, entry_title)
+        self.refresh_entries()
 
     def _on_restore_clicked(self) -> None:
         entry = self._selected_entry()
-        if self._session is not None and entry is not None:
-            self._entries.restore_entry(self._session, entry.entry_id)
-            self.refresh_entries()
+        if self._session is None or self._session.is_locked or entry is None:
+            return
+        self._entries.restore_entry(self._session, entry.entry_id)
+        if self._last_trashed_entry_id == entry.entry_id:
+            self._dismiss_undo_banner()
+        self.refresh_entries()
 
     def _on_delete_perm_clicked(self) -> None:
         entry = self._selected_entry()
-        if self._session is None or entry is None:
+        if self._session is None or self._session.is_locked or entry is None:
             return
         ans = QMessageBox.question(
             self,
@@ -757,12 +1022,22 @@ class MainVaultView(QWidget):
             self._translator.t("vault.confirm_delete_perm"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if ans == QMessageBox.StandardButton.Yes:
-            self._entries.delete_entry_permanently(self._session, entry.entry_id)
-            self.refresh_entries()
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        if not self._verify_protected_action("sensitive_auth.prompt_delete_perm"):
+            return
+        if self._session is None or self._session.is_locked:
+            return
+        entry_id = entry.entry_id
+        self._entries.delete_entry_permanently(self._session, entry_id)
+        if self._last_trashed_entry_id == entry_id:
+            self._dismiss_undo_banner()
+        self.refresh_entries()
 
     def _on_empty_trash_clicked(self) -> None:
-        if self._session is None:
+        if self._session is None or self._session.is_locked:
+            return
+        if not any(entry.deleted_at is not None for entry in self._session.list_entries()):
             return
         ans = QMessageBox.question(
             self,
@@ -770,24 +1045,36 @@ class MainVaultView(QWidget):
             self._translator.t("vault.confirm_empty_trash"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if ans == QMessageBox.StandardButton.Yes:
-            self._entries.empty_trash(self._session)
-            self.refresh_entries()
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        if not self._verify_protected_action("sensitive_auth.prompt_empty_trash"):
+            return
+        if self._session is None or self._session.is_locked:
+            return
+        self._entries.empty_trash(self._session)
+        self._dismiss_undo_banner()
+        self.refresh_entries()
 
     def clear_sensitive_ui(self) -> None:
         """Clear table rows, search bar, and secret detail widgets immediately on lock."""
         self._summaries = []
         self._selected_entry_id = None
+        self._dismiss_undo_banner()
         self.search_edit.clear()
         self.table.setRowCount(0)
         self.detail_title_val.clear()
         self.detail_cat_val.clear()
+        self._render_tag_chips([])
         self.detail_user_val.clear()
         self.detail_pw_field.clear_secret()
         self.detail_totp_val.clear()
         self.detail_totp_widget.hide()
         self.detail_url_val.clear()
         self.detail_notes_val.clear()
+        self.detail_meta_created_val.clear()
+        self.detail_meta_updated_val.clear()
+        self.detail_meta_pw_updated_val.clear()
+        self.detail_meta_cipher_val.clear()
         self.copy_toast.reset()
         self._set_detail_visible(False)
 

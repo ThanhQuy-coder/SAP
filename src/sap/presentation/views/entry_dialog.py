@@ -63,12 +63,15 @@ class EntryDialog(QDialog):
         categories: Sequence[EntryCategory | str] | None = None,
         initial_category: EntryCategory | str | None = None,
         authorize_sensitive_cb: Callable[[], bool] | None = None,
+        verify_action_cb: Callable[[str], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._clipboard = clipboard_service
         self._theme_name = theme_name
+        self._authorize_sensitive_cb = authorize_sensitive_cb
+        self._verify_action_cb = verify_action_cb
         self._is_edit = existing is not None
         self._existing_password = existing.password if existing is not None else ""
         self._existing_totp_secret = existing.totp_secret if existing is not None else ""
@@ -319,6 +322,15 @@ class EntryDialog(QDialog):
         final_totp = (
             typed_totp if typed_totp else (self._existing_totp_secret if self._is_edit else "")
         )
+        secret_changed = self._is_edit and (
+            final_pw != self._existing_password or final_totp != self._existing_totp_secret
+        )
+        if (
+            secret_changed
+            and self._verify_action_cb is not None
+            and not self._verify_action_cb("sensitive_auth.prompt_edit_secret")
+        ):
+            return
         self.form_data = EntryFormData(
             title=title,
             category=category,

@@ -27,7 +27,7 @@ from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_
 
 
 class SensitiveAuthDialog(QDialog):
-    """Prompts for Master Password (plus optional Keyfile) during Quick Unlock sessions."""
+    """Prompts for Master Password (plus optional Keyfile) for protected Vault actions."""
 
     def __init__(
         self,
@@ -36,6 +36,8 @@ class SensitiveAuthDialog(QDialog):
         session: UnlockedSession,
         *,
         theme_name: str = "dark",
+        prompt_key: str = "sensitive_auth.prompt_banner",
+        update_sensitive_window: bool = True,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -43,6 +45,8 @@ class SensitiveAuthDialog(QDialog):
         self._auth = auth_service
         self._session = session
         self._theme_name = theme_name
+        self._prompt_key = prompt_key
+        self._update_sensitive_window = update_sensitive_window
         self._worker: WorkerRunnable | None = None
         self._has_keyfile = auth_service.is_keyfile_enabled()
 
@@ -123,7 +127,7 @@ class SensitiveAuthDialog(QDialog):
         """Update localized dialog labels."""
         t = self._translator.t
         self.setWindowTitle(t("sensitive_auth.title"))
-        self.banner_lbl.setText(t("sensitive_auth.prompt_banner"))
+        self.banner_lbl.setText(t(self._prompt_key))
         self.pw_lbl.setText(t("sensitive_auth.password_label"))
         self.keyfile_lbl.setText(t("sensitive_auth.keyfile_label"))
         self.keyfile_browse_btn.setText(t("app.browse"))
@@ -169,7 +173,11 @@ class SensitiveAuthDialog(QDialog):
             keyfile_bytes = kf_path.read_bytes()
 
         self._set_busy(True)
-        run_auth: Callable[..., None] = self._auth.reauthenticate_sensitive_session
+        run_auth: Callable[..., None] = (
+            self._auth.reauthenticate_sensitive_session
+            if self._update_sensitive_window
+            else self._auth.require_master_password
+        )
         self._worker = run_in_background(
             run_auth,
             self._session,
@@ -182,6 +190,9 @@ class SensitiveAuthDialog(QDialog):
     def _on_verified(self, _: object) -> None:
         self._set_busy(False)
         self.pw_field.clear_secret()
+        if self._session.is_locked:
+            self.reject()
+            return
         self.accept()
 
     def _on_error(self, exc: Exception) -> None:
