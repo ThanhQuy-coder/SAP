@@ -2,6 +2,307 @@
   <img src="src/sap/assets/icons/app_sap.ico" alt="SAP Logo" width="72" height="72" />
 </p>
 
+<p align="center">
+  <a href="#english-version">English</a> •
+  <a href="#phien-ban-tieng-viet">Tiếng Việt</a>
+</p>
+
+<a id="english-version"></a>
+
+## English — SAP Local-First Work Platform
+
+**Quick navigation:** [Version history](#en-version-history) • [Platform & Notepad](#en-platform-notepad) • [Screenshots](#en-screenshots) • [Features](#en-features) • [User guide](#en-user-guide) • [Notepad guide](#en-notepad-guide) • [Shortcuts & data](#en-shortcuts) • [Architecture](#en-architecture) • [For developers](#en-developers) • [Project documentation](#en-project-docs) • [Tiếng Việt](#phien-ban-tieng-viet)
+
+SAP is a **local-first platform for personal work** built for **Windows 10/11**. macOS/Linux support is on the future roadmap.
+
+**Current version: V1.1.2 • Windows 10/11 (x64) • Local-first • Vault & Notepad • Lightweight (< 60 MB)**
+
+1. **SAP Vault (since V1.0):** An offline password manager for storing, searching, generating, and copying passwords using modern cryptography and a self-contained `.vault` file.
+2. **SAP Notepad & Dev Scratchpad (since V1.1, upgraded in V1.1.1):** A `.txt` and **Markdown** editor with Multi-Tab, a full-featured File Explorer sidebar (`F2`/`Delete`/`Alt+Up`/open external files), Word-like `Tab` indentation, Task Cards, automatic numbered lists, multi-line code blocks, autosave every `3–5s`, quiet save on exit, a native Qt6 split preview, and HTML/PDF export with floating notifications. The offline **Dev Scratchpad** is completely isolated from password data while sharing the Shell, Dark/Light themes, `vi`/`en` i18n, `F1` help, and Command Palette.
+
+<a id="en-version-history"></a>
+
+### Version history (`V1.1.2` • `V1.1.1` • `V1.1` • `V1.0`)
+
+| Version | Status | Highlights |
+| :--- | :--- | :--- |
+| **`V1.1.2`** | **Current** *(12/2026)* | Hardened SAP Vault security and standardized application version metadata: audited and strengthened `core/crypto` (KDF parameter DoS limits, MAC-key binding for `AeadCipher`, 32-byte DEK and AAD-separator validation, and prevention of KDF downgrade for new slots); disabled Windows DPAPI Quick Unlock by default (enabling it requires a warning and Master Password authentication; Recovery Key recovery or DEK rotation revokes the slot and `.dpapi` file); reduced re-authentication to `120s`, including TOTP, Secure Notes, and Edit locking; saved passwords can no longer be revealed, and manual selection/`Ctrl+C` is blocked in favor of UI Copy buttons (including Copy Note), with Win+V protection and a `20s` auto-clear; HiDPI splash screen displays `SAP v1.1.2` and Windows PE Version Info. |
+| **`V1.1.1`** | Released | Improved Notepad, fixed startup failures, and optimized Windows 10/11 performance: fixed an `empty_card` `QLayout` startup crash and a `2,000 ms` `Win32SessionMonitor` deadlock; lazy-loaded heavyweight dependencies and added a `QSplashScreen` (`SAP.exe --check` ~`0.62s`, warm window ~`1.39s`); reused AEAD contexts, made Quick Unlock probing read-only, cached in-memory search indexes, batched SQLite deletes in one transaction, and ran Security Audit asynchronously; added safe one-pass Markdown preview (background rendering above `16 KB`), faster folder browsing, `O(N)` ordered-list renumbering, and improvements to File Explorer, Task Cards, Word-like `Tab`, autosave, Floating Toast, `F1` Help, PDF typography, and the six-size `app_sap.ico` (~`32.06 MB` ZIP). |
+| **`V1.1`** | Released | Expanded the password manager into a local multi-app platform: `MainShellWindow`, Activity Rail (`Ctrl+1/2/3`), Command Palette (`Ctrl+Shift+P`), Single-Instance IPC, SAP Notepad (Multi-Tab, syntax highlighting, split preview, Regex Find/Replace, Heading Outline, Find in Files, File Watcher, HTML/PDF export), offline Dev Scratchpad, and Windows Explorer “Open with SAP Notepad” integration (HKCU). |
+| **`V1.0`** | Initial application | First SAP Vault release: Envelope encryption (`DEK`/`KEK`) with Argon2id and AES-256-GCM / ChaCha20-Poly1305, SQLite Blind Storage, 32-character Recovery Key, Multi-Vault, custom categories, password generator and `zxcvbn`, TOTP 2FA, Security Audit, `.vault` backup and in-memory `.xlsx` export, Google Drive Sync, Keyfile 2FA, clipboard protection and `20s` Smart Auto-Clear, lock on `Win+L`/Sleep, and Windows DPAPI Quick Unlock (5-minute re-authentication). |
+
+<a id="en-platform-notepad"></a>
+
+### Multi-App Platform & SAP Notepad (`V1.1` → `V1.1.1`)
+
+* **Separate data, shared ecosystem:** Notepad and Dev Scratchpad are available immediately without a Master Password. When Vault locks (`Win+L`, 5-minute idle timeout, `Ctrl+L`, or `Ctrl+Alt+L`), its in-memory `DEK` is erased while open `.txt`/`.md` tabs and Notepad drafts remain available.
+* **Markdown editing beyond Windows Notepad:**
+  * Open and save standard `.txt`/`.md` files with Git, VS Code, and Explorer compatibility; preserve `UTF-8`, `CRLF`, and `LF`; use atomic file writes.
+  * Multi-Tab, `3–5s` autosave, quiet save on application exit, drag and drop, and Regex Find/Replace.
+  * Word-like `Tab` indentation (~`1.27 cm`), automatic numbered-list renumbering, smart multi-line code blocks (`Enter` keeps indentation; `Ctrl+Enter` exits), and coordinated List/Quote/Task/Tab/Link/Table formatting.
+  * Native Qt6 **Split Live Preview** (`< 60 MB`, no `QtWebEngine`) with Task Cards, GFM tables, Word-style indentation, and protection against XSS and remote network resources.
+  * **File Explorer sidebar & export:** browse folders, use `Alt+Up`, rename with `F2` (also updates open tabs), move items to the Recycle Bin with `Delete`, open external files in their default app, navigate headings (`H1–H6`), search files in parallel, watch files, locate paths/open Explorer, and export HTML/PDF (`16pt / 14pt / 13pt`) with Floating Toast notifications.
+* **Developer utilities & extensibility:** Offline Dev Scratchpad tools for JSON, Base64, URL encoding/decoding, UUID v4, Unix timestamps, and SHA-256/512; integrated `F1` help; a Windows Explorer context-menu option to open with SAP Notepad (HKCU, no administrator rights); and platform-extension guidance in [docs/EXTENDING_SAP.md](docs/EXTENDING_SAP.md).
+* **Specifications and roadmap:** [Platform & Notepad roadmap](docs/ROADMAP_NOTEPAD.md) • [Notepad specification](docs/NOTEPAD_SPEC.md) • [Extending the app](docs/EXTENDING_SAP.md).
+
+<a id="en-screenshots"></a>
+
+### Screenshots
+
+| Multi-Vault unlock (Dark) | Accounts & TOTP (Dark) |
+| :---: | :---: |
+| ![SAP unlock screen](docs/images/sap-unlock.png) | ![SAP main screen in Dark Mode](docs/images/sap-vault-dark.png) |
+
+<details>
+<summary>View Light Mode</summary>
+
+![SAP main screen in Light Mode](docs/images/sap-vault-light.png)
+
+</details>
+
+<a id="en-features"></a>
+
+### Key features
+
+#### Everyday password management
+
+* **Multiple independent vaults:** create, open, and switch between portable `.vault` files (for example, *Personal* and *Work*).
+* **Instant search & custom categories:** accent-insensitive search (for example, `bank` matches localized bank names), five built-in categories (Web, Banking, Game, Work, Secure Note), and unlimited encrypted custom categories.
+* **Password generator & strength checks:** generate random passwords or memorable `4–10`-word passphrases; `zxcvbn` flags dates, keyboard patterns such as `qwerty`, and suggests improvements.
+* **Built-in TOTP 2FA:** store per-account TOTP secrets and display six-digit codes with a countdown.
+* **Security Audit:** find weak, reused, or older-than-`365`-day passwords.
+* **Modern bilingual interface:** Dark/Light themes and instant Vietnamese/English switching; heavy cryptographic tasks run in the background to keep the UI responsive.
+* **Portable Windows build:** optimized `--onedir` build with a `QSplashScreen` and multi-size `app_sap.ico`; the distribution ZIP is about `32.06 MB`, below the `< 60 MB` target.
+
+#### Data protection under the hood
+
+* **Envelope encryption (`DEK`/`KEK`) & Recovery Key:** the vault is encrypted with a 256-bit `DEK`, held in a `bytearray` and overwritten with `0x00` using `ctypes.memset` when locked. Daily unlock uses Argon2id (`64 MiB`, `time_cost=3`, `parallelism=4`); a 32-character Crockford Base32 Recovery Key supports recovery.
+* **AEAD crypto agility:** supports `AES-256-GCM` (default) and `ChaCha20-Poly1305`; each record gets a unique random 12-byte nonce and AAD to prevent record substitution/rollback. Algorithms can be changed lazily or with **Re-encrypt All** / **Rotate DEK**.
+* **SQLite Blind Storage:** sensitive fields (including titles, categories, usernames, passwords, URLs, notes, timestamps, deleted state, and TOTP secrets) are stored in `encrypted_blob`; `secure_delete=ON` overwrites deleted data and WAL checkpoints are used.
+* **Clipboard protection, auto-lock & 2-minute re-authentication:** Windows clipboard history and Cloud Clipboard storage are disabled for copied secrets. Smart Auto-Clear removes a secret after `20s` only if the clipboard still contains that same value. Vault locks after `5` idle minutes or Windows Lock/Sleep. Saved passwords are never revealed in plaintext (including Edit); manual selection and `Ctrl+C` are blocked in favor of UI Copy buttons. Quick Unlock (Windows DPAPI) is **off by default** on every machine; enabling it requires a warning acknowledgement and Master Password. With it enabled, viewing TOTP/Secure Notes, editing, and copying secrets requires Master Password re-authentication every `120s`.
+* **Flexible backups & file-free Excel export:** encrypted `.vault` export/import, optional `.xlsx` export with a red warning and Master Password re-authentication, built in memory and encrypted with OOXML Agile AES-256 via `msoffcrypto-tool` without `%TEMP%` files; Google Drive sync (`drive.file`, five rotating versions), Keyfile 2FA, and optional Face Liveness plugin support.
+
+<a id="en-user-guide"></a>
+
+### Complete user guide
+
+No Python installation or command line is required for daily use. Download the packaged `SAP.exe` and follow these steps.
+
+#### Step 0: Launch SAP and learn three core concepts
+
+1. **Run on Windows 10/11:** download `SAP-win64-portable.zip` (or the packaged `SAP/` folder), extract it to a permanent location, then double-click `SAP.exe`. If Windows SmartScreen warns that the app is unsigned, choose **More info → Run anyway** only when the file came from the official source.
+2. **Language, theme & help:** use `EN` / `VI`, Light / Dark, the Activity Rail (`Ctrl+1/2/3`) for Notepad, Vault, or Dev Scratchpad, and `F1` or `?` for in-app help.
+3. **Vault basics:** a `.vault` file is a digital safe stored on your computer; the Master Password is its everyday key (use at least 12 characters); the 32-character Recovery Key is the emergency backup key.
+
+<a id="en-notepad-guide"></a>
+
+#### Quick guide: SAP Notepad & Dev Scratchpad (`V1.1` → `V1.1.1`)
+
+Notepad and Dev Scratchpad are available as soon as `SAP.exe` opens. You can also drag a file into SAP or use **Open with SAP Notepad** in Windows Explorer.
+
+1. **Browse files (`Ctrl+Shift+E`):** open a folder or paste a path into the quick-jump field; use `Alt+Up` or double-click folders to navigate. The location bar offers Copy Path, Locate, and Explorer. `F2` renames and updates open tabs; `Delete` moves items to the Windows Recycle Bin; other file types open in their default Windows app.
+2. **Edit Markdown:** cycle `Edit | Split | Preview` with `Ctrl+\`. Use `Tab` / `Shift+Tab` for Word-like indentation and `Ctrl+Tab` / `Ctrl+Shift+Tab` to switch tabs. Numbered lists renumber automatically; Task Cards toggle with `Ctrl+Enter`. In a code block, `Enter` preserves indentation and `Ctrl+Enter` exits.
+3. **Autosave and export:** toggle autosave in the status bar or configure its `3–5s` interval in Settings → Notepad. Changes are saved on exit. Use **More → Export HTML / Export PDF** (H1 `16pt`, H2–H6 `14pt`, body `13pt`); the Floating Toast can open the output folder.
+4. **Dev Scratchpad (`Ctrl+3`):** format JSON, encode/decode Base64 or URLs, generate UUID v4, convert Unix timestamps, and compute SHA-256/SHA-512 entirely offline.
+
+#### Step 1: Create a vault and save the Recovery Key
+
+1. On the unlock screen, select **`+ Create new Vault`**.
+2. Choose a vault name (default `personal`), storage location, and AEAD algorithm (recommended: `AES-256-GCM`). Set a Master Password of at least 12 characters and confirm it. Aim for a strong `3/4` or `4/4` rating; a medium `2/4` password requires explicit risk acknowledgement, while `0/4` and `1/4` are rejected.
+3. Select **Initialize Vault**.
+4. **Save the 32-character Recovery Key immediately.** It is shown only once. Copy it, print/write it down, or store it securely away from the computer; confirm that it has been saved to enter the Vault.
+
+> [!CAUTION]
+> SAP runs locally and has no central server or password-reset email. If both the Master Password and Recovery Key are lost, the vault cannot be recovered.
+
+#### Step 2: Unlock your vault
+
+1. Open `SAP.exe` and choose a recent `.vault` file, or browse to another file/USB drive.
+2. Enter the Master Password. The eye icon can help check for typing mistakes, Caps Lock, or input-method issues.
+3. Select **Unlock Vault** or press `Enter`.
+4. **Optional Quick Unlock (off by default):** if deliberately enabled in Settings on this Windows machine after Master Password authentication, **Quick Unlock (Windows DPAPI)** becomes available. After a quick unlock, passwords remain hidden and TOTP/Secure Notes are protected; viewing them, editing, or copying secrets requires Master Password authentication, renewed every `2 minutes`.
+
+#### Step 3: Add, search, and safely copy passwords
+
+The main screen has categories on the left, the account list in the center, and account details on the right.
+
+1. **Add an account:** choose **`+ Add New (Ctrl+N)`**. Enter a required title, select one of five built-in categories or create a custom category, and optionally add tags, username/email, password, URL, TOTP secret, secure notes, and favorite status. Use **Generate Random** to create a password, then select **Save**.
+2. **Search and filter:** type in the search bar or press `Ctrl+F` to search titles, usernames, URLs, or tags. Accent-insensitive search is supported. Filter by All Accounts, Favorites, category, or Recycle Bin.
+3. **View and copy safely:** select an account to see its details. Saved passwords are always masked and cannot be revealed, including in Edit; manual selection, context-menu copying, and `Ctrl+C` are blocked. Use **Copy Password**, **Copy Username**, **Copy Note**, or **Copy TOTP**. Quick Unlock requires Master Password re-authentication on first sensitive action and every `2 minutes`. Copied secrets are excluded from Windows clipboard history/cloud sync and are auto-cleared after `20s` (configurable from `10–60s`) only if the clipboard has not changed.
+4. **Edit or delete:** double-click an account or choose **Edit**. **Move to Recycle Bin** is reversible; restore items from the bin or permanently delete them there.
+
+#### Step 4: Generate strong passwords and audit them
+
+* **Password Generator:** choose random characters (`8–128`), character classes, and optionally exclude easily confused characters (`0`, `O`, `I`, `l`, `1`). Or create a `4–10`-word English Diceware passphrase with a chosen separator and capitalization. Regenerate or copy the result.
+* **Security Audit:** checks active accounts (excluding the Recycle Bin) for weak (`WEAK`), reused (`REUSED`), or older-than-`365`-day (`OLD>365D`) passwords.
+
+#### Step 5: Lock, configure, and back up your vault
+
+* **Locking:** use **Lock (`Ctrl+L`)** or press `Ctrl+L`. SAP also locks after `5` idle minutes and immediately on Windows Lock (`Win+L`) or Sleep.
+* **Interface & Lock settings:** change language and theme; configure idle lock (`1–30` minutes), clipboard auto-clear (`10–60` seconds), and lock-on-minimize.
+* **Cryptography & Backup settings:** change the Master Password and optionally rotate the DEK/reissue the Recovery Key. Back up by exporting the encrypted `.vault` file to USB/external storage or personal cloud storage; import it on a new computer. Optional `.xlsx` export requires re-authentication and a separate file password; the encrypted workbook is created in memory, not in a temporary file. Do not send the workbook and its password together.
+* **Quick Unlock:** disabled by default. Enabling requires a risk warning and Master Password (plus Keyfile, if configured); disabling removes both the vault slot and local DPAPI file. Avoid enabling it on shared computers or Windows accounts.
+
+#### Step 6: Recover access if you forget the Master Password
+
+1. Choose **Forgot password? Recover with Recovery Key** on the unlock screen and verify the `.vault` path.
+2. Enter the 32-character Recovery Key (case-insensitive; hyphens may be omitted), then select **Verify Recovery Key**.
+3. Set and confirm a new Master Password (at least 12 characters). Keeping **Rotate DEK + Recovery Key** enabled is recommended.
+4. Select **Reset Master Password** and save the newly issued Recovery Key if rotation was enabled.
+
+#### FAQ
+
+* **Can I use a `.vault` file on another computer?** Yes. Export or copy the encrypted file, import it on the new computer, and unlock it with the Master Password or Recovery Key. DPAPI Quick Unlock is tied to the old Windows account/device and must be enabled again.
+* **Is it safe to store a `.vault` file in the cloud or on USB?** The file encrypts titles, usernames, URLs, notes, and other contents. Keep the Master Password and Recovery Key private and strong.
+* **Why is a copied password missing from `Win+V`?** SAP prevents sensitive clipboard contents from being stored in Windows history or synced to the cloud. Paste directly with `Ctrl+V` within `20` seconds.
+* **Can I recover data if I lose both keys?** No. SAP is local and zero-knowledge; it keeps no server-side copy of your credentials.
+
+<a id="en-shortcuts"></a>
+
+### Keyboard shortcuts & data paths (Windows)
+
+| Scope | Shortcut | Action |
+| :--- | :--- | :--- |
+| Shell | `F1` | Open help (`vi` / `en`) |
+| Shell | `Ctrl+Shift+P` | Open Command Palette |
+| Shell | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch to Notepad / Vault / Dev Scratchpad |
+| Shell | `Ctrl+,` | Open Settings |
+| Shell | `Ctrl+Alt+L` | Emergency-lock Vault without affecting Notepad tabs |
+| Notepad | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New tab / Open `.txt` or `.md` / Save |
+| Notepad | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| Notepad | `Tab` / `Shift+Tab` | Indent / outdent (renumbers ordered lists) |
+| Notepad | `Ctrl+\` | Cycle Edit → Split → Preview |
+| Notepad | `Ctrl+B` / `Ctrl+I` / `` Ctrl+` `` / `Ctrl+K` | Bold / italic / inline code / insert link |
+| Notepad | `Ctrl+Enter` | Toggle Task Card or exit code block |
+| Notepad | `Ctrl+Shift+E` / `Ctrl+Shift+F` | Toggle File Explorer / search files |
+| File Explorer | `F2` / `Delete` / `Alt+Up` | Rename / move to Recycle Bin / parent folder |
+| Vault | `Ctrl+F` / `Ctrl+N` | Focus search / create account |
+| Vault | `Ctrl+L` / UI Copy buttons | Lock / copy secrets with clipboard protection and auto-clear |
+
+* Default vaults: `%LOCALAPPDATA%\SAP\vaults\` (Multi-Vault supports any location)
+* Non-sensitive settings: `%LOCALAPPDATA%\SAP\config\settings.json`
+* Notepad sessions and drafts: `%LOCALAPPDATA%\SAP\notepad\sessions\` and `%LOCALAPPDATA%\SAP\notepad\autosave\`
+* DPAPI Quick Unlock and IPC: `%LOCALAPPDATA%\SAP\quick_unlock\` and `%LOCALAPPDATA%\SAP\run\ipc.json`
+* Secret-filtered logs: `%LOCALAPPDATA%\SAP\logs\sap.log`
+
+<a id="en-architecture"></a>
+
+### System architecture
+
+SAP uses **Clean Architecture (Ports & Adapters)** in a **Modular Hybrid Multi-App Platform**: shared infrastructure in `platform/`, the Vault security module, and independent work apps such as `apps/notepad/` and future `apps/<new_app>/`.
+
+* See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module diagrams, Single-Instance IPC, Zero-Bridge boundaries, sequence diagrams, and the full directory structure.
+* The Vault layers (`core/`, `application/`, `infrastructure/`, `presentation/`) preserve inward-only dependencies on `core/` and integrate with `MainShellWindow` through the `VaultModule` adapter.
+
+```mermaid
+flowchart TB
+    Root["main.py (Composition Root & DI)"]
+    subgraph Pres["Presentation — PySide6 / Qt6"]
+        UI["Views & Dialogs"]
+        ThemeI18n["QSS Themes (Dark/Light) + i18n (vi/en)"]
+        Workers["QThreadPool Workers"]
+    end
+    subgraph App["Application — Use Cases"]
+        Services["Auth • Entry • Clipboard • Backup • Audit • Sync"]
+        Session["UnlockedSession (DEK bytearray + in-memory index)"]
+    end
+    subgraph Core["Core — Pure Python (no UI / DB / OS imports)"]
+        Crypto["Cryptography (Argon2id, AES-GCM, ChaCha20, AAD, Recovery, Keyfile)"]
+        Pwd["Passwords (CSPRNG, Diceware, zxcvbn, RFC 6238 TOTP)"]
+        Ports["Domain models & port protocols"]
+    end
+    subgraph Infra["Infrastructure — OS & Library Adapters"]
+        DB["SQLite Blind Storage (WAL, secure_delete, migrations)"]
+        OSWin["Win32 Clipboard • Session Monitor • DPAPI"]
+        ExportCloud["RAM-only Excel • Google Drive • POSIX stub"]
+    end
+    subgraph Plugins["Optional plugins"]
+        Face["plugins/face_auth (optional onnxruntime)"]
+    end
+    Root --> Pres
+    Root --> App
+    Root --> Infra
+    Pres --> App
+    Pres --> Core
+    App --> Core
+    Infra --> Core
+    Plugins -.->|"Gated via FaceQuickUnlockPort"| Core
+```
+
+<a id="en-developers"></a>
+
+### For developers: setup, testing & packaging
+
+#### Install and run with `uv`
+
+Requirements: **Python 3.12+**, **`uv`**, and Windows 10/11 (x64), the current release target.
+
+```powershell
+# Install core dependencies and development tools
+uv sync
+
+# Run the SAP desktop application
+uv run sap
+
+# Run a startup check without opening the GUI
+uv run sap --check
+
+# Optional: install dependencies for the separate Face Auth plugin
+uv sync --extra face-auth
+```
+
+#### Quality, security & GitHub Actions
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src tests packaging\build.py
+uv run pytest -v
+```
+
+Minimum coverage of `>= 95%` for cryptography and database layers:
+
+```powershell
+uv run pytest --cov=src/sap/core/crypto --cov-fail-under=95 --cov-report=term-missing
+uv run pytest --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
+```
+
+The project uses [CI](.github/workflows/ci.yml) and [Windows Release](.github/workflows/release.yml) workflows. See [docs/CI_CD.md](docs/CI_CD.md) for `permissions: contents: read`, concurrency, offscreen Qt, locked dependency sync, coverage, and packaging checks.
+
+#### Build a Windows release (`< 60 MB`)
+
+SAP uses `PySide6-Essentials` and `PyInstaller --onedir` for fast startup without extracting to `%TEMP%`:
+
+```powershell
+uv run python packaging/build.py
+```
+
+Outputs in `dist/`:
+
+* `dist/SAP/SAP.exe` — standalone app folder (~`76.75 MB` unpacked).
+* `dist/SAP-win64-portable.zip` — distributable archive (~`32.06 MB`).
+* The build validates the multi-size `app_sap.ico` and smoke-tests `SAP.exe` resources, cryptography, SQLite, Excel export, and GUI initialization.
+
+<a id="en-project-docs"></a>
+
+### Project documentation & AI agent rules
+
+* [AI feature context](docs/context/15_12_2026_Context_Feature.md)
+* [Platform & Notepad roadmap](docs/ROADMAP_NOTEPAD.md)
+* [Extending AppModulePort](docs/EXTENDING_SAP.md)
+* [Platform Shell & Markdown Notepad specification](docs/NOTEPAD_SPEC.md)
+* [GitHub Actions & automated testing](docs/CI_CD.md)
+* [Vault technical specification & threat model](docs/SPEC.md)
+* [Architecture & execution flows](docs/ARCHITECTURE.md)
+* [Vault roadmap](docs/ROADMAP.md)
+* [AI coding-agent rules](GEMINI.md)
+* Specialized skills in `.agents/skills/`: [crypto-security-audit](.agents/skills/crypto-security-audit/SKILL.md), [sqlite-vault-storage](.agents/skills/sqlite-vault-storage/SKILL.md), [desktop-ui-ux](.agents/skills/desktop-ui-ux/SKILL.md), and [python-packaging-release](.agents/skills/python-packaging-release/SKILL.md).
+
+---
+
+<a id="phien-ban-tieng-viet"></a>
+
 <h1 align="center">SAP — Nền Tảng Đa Ứng Dụng Cục Bộ Cho Công Việc</h1>
 
 <p align="center">
@@ -12,6 +313,11 @@
 
 1. **SAP Vault (Từ V1.0):** Kho lưu trữ, tìm kiếm, sinh mới và sao chép mật khẩu ngoại tuyến chuẩn mật mã hiện đại với tệp `.vault` tự chứa.
 2. **SAP Notepad &amp; Dev Scratchpad (Từ V1.1 — Nâng cấp tại V1.1.1):** Trình soạn thảo `.txt` &amp; **Markdown** thông minh vượt trội Windows Notepad (Multi-Tab, Sidebar File Explorer đầy đủ `F2`/`Delete`/`Alt+Up`/mở tệp ngoài, Word-like `Tab`, Task Cards, tự đánh số Numbered List, Code Block đa dòng, Tự động lưu `3–5s` &amp; lưu âm thầm khi đóng, Split Live Preview thuần Qt6, Export HTML/PDF kèm thông báo nổi) và tiện ích offline **Dev Scratchpad** — **tách biệt tuyệt đối 100%** khỏi dữ liệu mật khẩu nhưng dùng chung Shell, Dark/Light Theme, i18n `vi`/`en`, Hướng dẫn sử dụng (`F1`) và Command Palette.
+
+<p align="center">
+  <a href="#english-version">English version</a> •
+  <a href="#phien-ban-tieng-viet">Tiếng Việt</a>
+</p>
 
 <p align="center">
   <a href="#lich-su-phien-ban">Lịch sử phiên bản (V1.1.2)</a> •
