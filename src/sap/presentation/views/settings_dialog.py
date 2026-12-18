@@ -575,10 +575,15 @@ class SettingsDialog(QDialog):
             if mod_id not in {"notepad", "vault", "scratchpad", "scheduler"}
         ]
         enabled_modules = ["notepad", "vault"]
+        disabled_modules: list[str] = []
         if self.enable_scratchpad_chk.isChecked():
             enabled_modules.append("scratchpad")
+        else:
+            disabled_modules.append("scratchpad")
         if self.enable_scheduler_chk.isChecked():
             enabled_modules.append("scheduler")
+        else:
+            disabled_modules.append("scheduler")
         enabled_modules.extend(extra_modules)
 
         if self.win_autostart_chk.isVisible():
@@ -593,6 +598,7 @@ class SettingsDialog(QDialog):
             single_instance=self._settings.platform.single_instance,
             minimize_to_tray_on_close=self.minimize_to_tray_chk.isChecked(),
             enabled_modules=enabled_modules,
+            disabled_modules=disabled_modules,
         )
         updated_notepad = NotepadSettings(
             font_family=self.np_font_edit.text().strip() or "Consolas",

@@ -73,6 +73,7 @@ class PlatformSettings:
     enabled_modules: list[str] = field(
         default_factory=lambda: ["notepad", "vault", "scratchpad", "scheduler"]
     )
+    disabled_modules: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.startup_module not in VALID_STARTUP_MODULES:
@@ -90,18 +91,27 @@ class PlatformSettings:
             "single_instance": self.single_instance,
             "minimize_to_tray_on_close": self.minimize_to_tray_on_close,
             "enabled_modules": list(self.enabled_modules),
+            "disabled_modules": list(self.disabled_modules),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> PlatformSettings:
         """Deserialize platform settings safely with bounded defaults."""
         enabled = _coerce_str_list(data.get("enabled_modules"))
+        has_disabled_key = "disabled_modules" in data
+        disabled = _coerce_str_list(data.get("disabled_modules"))
+        if not enabled:
+            enabled = ["notepad", "vault", "scratchpad", "scheduler"]
+        elif not has_disabled_key and "scheduler" not in enabled and "scheduler" not in disabled:
+            # Upgrade pre-V1.2.0 configs automatically while preserving scratchpad preference
+            enabled.append("scheduler")
         return cls(
             startup_module=str(data.get("startup_module", "last_used")),
             last_active_module=str(data.get("last_active_module", "notepad")),
             single_instance=bool(data.get("single_instance", True)),
             minimize_to_tray_on_close=bool(data.get("minimize_to_tray_on_close", False)),
-            enabled_modules=enabled or ["notepad", "vault", "scratchpad", "scheduler"],
+            enabled_modules=enabled,
+            disabled_modules=disabled,
         )
 
 

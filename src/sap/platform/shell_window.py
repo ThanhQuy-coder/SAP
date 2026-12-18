@@ -173,7 +173,14 @@ class MainShellWindow(QMainWindow):
             return
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        tray = QSystemTrayIcon(app_icon, self)
+        tray_icon = app_icon
+        if tray_icon.isNull():
+            app_inst = QApplication.instance()
+            if isinstance(app_inst, QApplication) and not app_inst.windowIcon().isNull():
+                tray_icon = app_inst.windowIcon()
+            else:
+                tray_icon = themed_icon("sap_shield", self._settings.theme, size=24)
+        tray = QSystemTrayIcon(tray_icon, self)
         menu = QMenu(self)
         self._tray_open_act = menu.addAction("")
         self._tray_scheduler_act = menu.addAction("")
@@ -347,6 +354,10 @@ class MainShellWindow(QMainWindow):
             slot = self._rail_slots.get(mod.module_id)
             if slot is not None:
                 slot.setVisible(self._is_module_enabled(mod.module_id))
+        if self._tray_scheduler_act is not None:
+            self._tray_scheduler_act.setVisible(
+                self._registry.get("scheduler") is not None and self._is_module_enabled("scheduler")
+            )
         if self._active_module_id is not None and not self._is_module_enabled(
             self._active_module_id
         ):

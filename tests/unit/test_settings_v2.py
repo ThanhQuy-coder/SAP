@@ -38,6 +38,66 @@ def test_settings_v1_migrates_seamlessly_to_v2(tmp_path: Path) -> None:
     assert loaded.notepad.tab_size == 4
 
 
+def test_settings_v2_upgrade_enables_scheduler_and_respects_explicit_disable(
+    tmp_path: Path,
+) -> None:
+    """Existing V1.1.x/early-V1.2.0 settings auto-enable Scheduler unless explicitly disabled."""
+    svc = SettingsService(tmp_path / "settings.json")
+
+    # 1. Legacy V1.1.2 JSON without scheduler or disabled_modules key
+    legacy_v112 = {
+        "schema_version": 2,
+        "language": "vi",
+        "theme": "dark",
+        "platform": {
+            "startup_module": "last_used",
+            "last_active_module": "notepad",
+            "single_instance": True,
+            "enabled_modules": ["notepad", "vault", "scratchpad"],
+        },
+    }
+    svc.settings_path.write_text(json.dumps(legacy_v112), encoding="utf-8")
+    loaded = svc.load()
+    assert loaded.platform.enabled_modules == ["notepad", "vault", "scratchpad", "scheduler"]
+    assert loaded.platform.disabled_modules == []
+
+    # 2. Legacy JSON where user disabled scratchpad: add scheduler without re-enabling scratchpad
+    legacy_no_scratch = {
+        "schema_version": 2,
+        "platform": {
+            "enabled_modules": ["notepad", "vault"],
+        },
+    }
+    svc.settings_path.write_text(json.dumps(legacy_no_scratch), encoding="utf-8")
+    loaded_no_scratch = svc.load()
+    assert loaded_no_scratch.platform.enabled_modules == ["notepad", "vault", "scheduler"]
+
+    # 3. Early V1.2.0 JSON (has minimize_to_tray_on_close, missing scheduler & disabled_modules)
+    early_v120 = {
+        "schema_version": 2,
+        "platform": {
+            "minimize_to_tray_on_close": False,
+            "enabled_modules": ["notepad", "vault", "scratchpad"],
+        },
+    }
+    svc.settings_path.write_text(json.dumps(early_v120), encoding="utf-8")
+    loaded_early = svc.load()
+    assert "scheduler" in loaded_early.platform.enabled_modules
+
+    # 4. Explicit disable of scheduler persists cleanly across reloads
+    explicit_disabled = {
+        "schema_version": 2,
+        "platform": {
+            "enabled_modules": ["notepad", "vault", "scratchpad"],
+            "disabled_modules": ["scheduler"],
+        },
+    }
+    svc.settings_path.write_text(json.dumps(explicit_disabled), encoding="utf-8")
+    loaded_explicit = svc.load()
+    assert "scheduler" not in loaded_explicit.platform.enabled_modules
+    assert loaded_explicit.platform.disabled_modules == ["scheduler"]
+
+
 def test_settings_v2_roundtrip_and_bounds_clamping(tmp_path: Path) -> None:
     """Settings v2 clamps out-of-range inputs and deduplicates recent file lists."""
     settings_path = tmp_path / "settings.json"

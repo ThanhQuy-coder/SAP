@@ -32,8 +32,10 @@ from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import MainShellWindow
 from sap.platform.vault_module import VaultModule
+from sap.platform.win32_assoc import InMemoryRegistryBackend
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette
+from sap.presentation.views import SettingsDialog
 
 
 def _make_jwt(header: dict[str, object], payload: dict[str, object]) -> str:
@@ -327,5 +329,106 @@ def test_scheduler_module_dashboard_reminder_open_md_and_vault_lock_isolation(
     assert notepad.workspace_view.current_document() is not None
 
     assert scheduler._open_popups == []
+    scheduler.shutdown()
+    shell.close()
+
+
+def test_scheduler_visible_and_ctrl4_works_after_v112_settings_upgrade(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Upgrading from V1.1.2 settings shows Scheduler rail icon, supports Ctrl+4, & allows hide."""
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "language": "vi",
+                "theme": "dark",
+                "platform": {
+                    "startup_module": "last_used",
+                    "last_active_module": "notepad",
+                    "single_instance": True,
+                    "enabled_modules": ["notepad", "vault", "scratchpad"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings_svc = SettingsService(settings_path)
+    settings = settings_svc.load()
+    assert "scheduler" in settings.platform.enabled_modules
+
+    translator = Translator("vi")
+    shell = MainShellWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        settings=settings,
+    )
+    qtbot.addWidget(shell)
+
+    notepad = NotepadModule(
+        translator=translator,
+        settings_service=settings_svc,
+        settings=settings,
+        session_dir=tmp_path / "np_sessions",
+        parent=shell,
+    )
+    repo = SqliteVaultRepository()
+    auth = AuthService(repo, wiper=CtypesMemoryWiper())
+    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    vault = VaultModule(
+        translator=translator,
+        settings_service=settings_svc,
+        settings=settings,
+        auth_service=auth,
+        entry_service=EntryService(repo),
+        clipboard_service=ClipboardService(InMemoryClipboardAdapter()),
+        backup_service=backup,
+        session_monitor=Win32SessionMonitor(),
+        parent=shell,
+    )
+    scratchpad = ScratchpadModule(translator=translator, settings=settings, parent=shell)
+    scheduler = SchedulerModule(
+        translator=translator,
+        settings=settings,
+        store_dir=tmp_path / "scheduler_store",
+        open_md_paths_cb=notepad.open_md_paths,
+        parent=shell,
+    )
+
+    shell.register_module(notepad)
+    shell.register_module(vault)
+    shell.register_module(scratchpad)
+    shell.register_module(scheduler)
+    shell.activate_initial_module()
+    shell.show()
+
+    assert shell._rail_slots["scheduler"].isVisible()
+    shell._activate_by_index(3)
+    assert shell.active_module_id == "scheduler"
+
+    # Unchecking Scheduler in SettingsDialog persists disabled_modules and hides it on reload
+    dlg = SettingsDialog(
+        translator,
+        settings_svc,
+        settings,
+        auth,
+        backup,
+        registry_backend=InMemoryRegistryBackend(),
+        parent=shell,
+    )
+    qtbot.addWidget(dlg)
+    assert dlg.enable_scheduler_chk.isChecked()
+    dlg.enable_scheduler_chk.setChecked(False)
+    dlg.save_btn.click()
+
+    reloaded = settings_svc.load()
+    assert reloaded.platform.disabled_modules == ["scheduler"]
+    assert "scheduler" not in reloaded.platform.enabled_modules
+
+    shell.apply_settings(reloaded)
+    assert not shell._rail_slots["scheduler"].isVisible()
+
     scheduler.shutdown()
     shell.close()
