@@ -388,6 +388,7 @@ class VaultModule(QWidget):
             self._translator,
             self._clipboard,
             theme_name=self._settings.theme,
+            on_copy_secret=self._on_copy_secret,
             parent=self,
         )
         self._track_and_exec_dialog(dlg)
@@ -417,6 +418,7 @@ class VaultModule(QWidget):
             initial_category=initial_category,
             authorize_sensitive_cb=self.authorize_sensitive_access,
             verify_action_cb=self.verify_protected_action,
+            on_copy_secret=self._on_copy_secret,
             parent=self,
         )
         if (

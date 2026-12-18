@@ -20,6 +20,7 @@ class MarkdownTabPane(QWidget):
     """Hosts PlainCodeEditor + MarkdownPreviewPane inside a synchronized Edit/Split/Preview."""
 
     local_file_link_clicked = Signal(object)  # Path
+    zoom_delta_requested = Signal(int)
 
     def __init__(
         self,
@@ -29,16 +30,19 @@ class MarkdownTabPane(QWidget):
         theme_name: str = "dark",
         view_mode: ViewMode = ViewMode.SPLIT,
         large_file_limit_bytes: int = 1_048_576,
+        zoom_percent: int = 100,
         base_dir: Path | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.editor = editor
         self.editor.setParent(self)
+        self.editor.set_delegate_zoom(True)
         self._renderer = renderer
         self._theme_name = theme_name
         self._view_mode = view_mode
         self._large_file_limit = large_file_limit_bytes
+        self._zoom_percent = max(50, min(250, int(zoom_percent)))
         self._base_dir = base_dir
         self._sync_scroll = True
         self._syncing_scroll = False
@@ -67,9 +71,25 @@ class MarkdownTabPane(QWidget):
 
         self.editor.textChanged.connect(self._on_text_changed)
         self.editor.verticalScrollBar().valueChanged.connect(self._on_editor_scrolled)
+        self.editor.zoom_delta_requested.connect(self.zoom_delta_requested.emit)
         self.preview.local_file_link_clicked.connect(self.local_file_link_clicked.emit)
+        self.preview.zoom_delta_requested.connect(self.zoom_delta_requested.emit)
 
+        self.editor.set_zoom_percent(self._zoom_percent)
         self.set_view_mode(view_mode)
+
+    @property
+    def zoom_percent(self) -> int:
+        """Return active synchronized zoom percentage."""
+        return self._zoom_percent
+
+    def set_zoom_percent(self, percent: int) -> None:
+        """Apply synchronized zoom percentage (50%..250%) across Editor and Preview."""
+        clamped = max(50, min(250, int(percent)))
+        self._zoom_percent = clamped
+        self.editor.set_zoom_percent(clamped)
+        if self._view_mode is not ViewMode.EDIT:
+            self.refresh_preview_now()
 
     @property
     def view_mode(self) -> ViewMode:
@@ -132,7 +152,11 @@ class MarkdownTabPane(QWidget):
 
         async_limit = min(self._large_file_limit, 16_384)
         if len(text) <= async_limit:
-            html_doc = self._renderer.render_html(text, theme_name=theme)
+            html_doc = self._renderer.render_html(
+                text,
+                theme_name=theme,
+                zoom_percent=self._zoom_percent,
+            )
             self.preview.set_markdown_html(
                 html_doc,
                 base_dir=self._base_dir,
@@ -144,6 +168,7 @@ class MarkdownTabPane(QWidget):
             self._renderer.render_html,
             text,
             theme_name=theme,
+            zoom_percent=self._zoom_percent,
             on_success=partial(self._on_async_render_done, gen, ratio),
         )
 

@@ -70,10 +70,38 @@ def test_notepad_core_and_application_layer_purity() -> None:
             assert not mod.startswith(("PySide6", "sqlite3")), f"{mod} in {py_file}"
 
 
+def test_scheduler_core_and_application_layer_purity() -> None:
+    """apps/scheduler/core and application obey strict Clean Architecture boundaries."""
+    sched_root = Path(__file__).resolve().parents[2] / "src" / "sap" / "apps" / "scheduler"
+    core_files = list((sched_root / "core").rglob("*.py"))
+    app_files = list((sched_root / "application").rglob("*.py"))
+    assert core_files and app_files
+
+    for py_file in core_files:
+        for mod in _iter_imports(py_file):
+            top = mod.split(".")[0]
+            assert top not in FORBIDDEN_NOTEPAD_CORE_IMPORTS, f"{mod} in {py_file}"
+            assert not mod.startswith(
+                (
+                    "sap.apps.scheduler.application",
+                    "sap.apps.scheduler.infrastructure",
+                    "sap.apps.scheduler.presentation",
+                )
+            ), f"Outward dependency {mod} in {py_file}"
+
+    for py_file in app_files:
+        for mod in _iter_imports(py_file):
+            assert not mod.startswith(("PySide6", "sqlite3")), f"{mod} in {py_file}"
+
+
 def test_strict_zero_bridge_between_notepad_and_vault() -> None:
     """Apps under apps/ must never import Vault crypto, keys, sessions, DB, or clipboard."""
     src_root = Path(__file__).resolve().parents[2] / "src" / "sap"
-    app_roots = [src_root / "apps" / "notepad", src_root / "apps" / "scratchpad"]
+    app_roots = [
+        src_root / "apps" / "notepad",
+        src_root / "apps" / "scratchpad",
+        src_root / "apps" / "scheduler",
+    ]
     app_files = [py_file for root in app_roots for py_file in root.rglob("*.py")]
     assert app_files
 

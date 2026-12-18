@@ -71,10 +71,12 @@ class BackupService:
         master_password: str,
         export_password: str,
         output_path: Path,
+        *,
+        keyfile_bytes: bytes | None = None,
     ) -> Path:
-        """Re-authenticate Master Password and export active entries to encrypted `.xlsx`."""
+        """Re-authenticate Master Password (and Keyfile if active) and export `.xlsx`."""
         session.require_dek()
-        if not self._auth.verify_master_password(master_password):
+        if not self._auth.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
             raise InvalidCredentialsError("Master password verification failed")
         if not export_password:
             raise ExportError("Export password cannot be empty")

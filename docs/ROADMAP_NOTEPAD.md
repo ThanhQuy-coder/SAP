@@ -54,7 +54,10 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
 | **M8** | **v3.0-beta** | Hoàn thành (`5579094`) | **Notepad Core & Multi-Tab Editor:** `apps/notepad/{core,app,infra,pres}`, `.txt`/`.md`, encoding/EOL, Atomic Save, Session Restore, Find/Replace Regex | Round-trip UTF-8/BOM/CRLF-LF, atomic write, crash draft recovery pass |
 | **M9** | **v3.0** | Hoàn thành (`2c50154`) | **Smart Markdown, Live Preview & OS Integration:** Syntax Highlight, Auto-list/pairing, Toolbar, Split `QTextBrowser` (`markdown-it-py`), CLI + IPC, Release `< 60 MB` | Zero-bridge isolation tests, `ruff`/`mypy`/`pytest` 100%, `.zip < 60 MB` + `--smoke` |
 | **M10** | **v3.1** | Hoàn thành (`93dea8f`) | **Work Workspace Productivity:** Folder Tree Sidebar, Heading Outline (`H1–H6`), Find in Files (`QThreadPool`), External File Watcher, Export HTML/PDF | Non-blocking search tests, file watcher conflict tests, PDF/HTML export tests |
-| **M11** | **v3.2+** | Hoàn thành | **Ecosystem Extensibility:** `EXTENDING_SAP.md`, module mẫu thứ 3 `ScratchpadModule`, Settings bật/tắt module, opt-in Windows HKCU "Open with SAP", `95.74%` core/DB/app cov, `SAP-win64-portable.zip` `32.26 MB` (`--smoke` pass) | Onboarding verified (0 edits in `Vault`/`Notepad`) + `80 passed` (`QT_QPA_PLATFORM=offscreen`) |
+| **M11** | **V1.1 / v3.2+** | Hoàn thành | **Ecosystem Extensibility:** `EXTENDING_SAP.md`, module mẫu thứ 3 `ScratchpadModule`, Settings bật/tắt module, opt-in Windows HKCU "Open with SAP", `95.74%` core/DB/app cov, `SAP-win64-portable.zip` `32.26 MB` (`--smoke` pass) | Onboarding verified (0 edits in `Vault`/`Notepad`) + `80 passed` (`QT_QPA_PLATFORM=offscreen`) |
+| **V1.1.1** | **`V1.1.1`** | Hoàn thành | **Startup & Core Performance:** Sửa triệt để crash `QLayout` & deadlock `Win32SessionMonitor`, lazy-load dependency (`QSplashScreen`), batch AEAD reuse, preview 1-pass `> 16 KB` nền, explorer `os.scandir`, `app_sap.ico` | `159 passed`, `crypto 100%`, `database 97%`, ZIP `32.06 MB` |
+| **V1.1.2** | **`V1.1.2`** | Hoàn thành | **Vault Security Tightening:** Trần chống DoS `KdfParams`, MAC khóa `AeadCipher`, Quick Unlock mặc định tắt, Re-auth `120s` & per-action Master Password re-auth (`4eef549`), cấm lộ plaintext/`Ctrl+C`, HiDPI Splash | `168 passed`, Zero-Bridge & security regression pass |
+| **V1.2.0** | **`V1.2.0`** *(Hiện tại)* | Hoàn thành | **Vault Security Audit & Productivity Suite:** Khắc phục 6 phát hiện bảo mật Vault, Notepad **Zoom (`50%–250%`)**, **Local Image Paste (`./assets/`)**, Scratchpad **Offline JWT Decoder** & **Text Diff**, **Work Scheduler (`Ctrl+4`)** gắn `.md`, System Tray & HKCU Auto-Start, tài liệu & báo cáo mới | `184 passed`, `crypto 100%`, `database 100%`, ZIP **`32.19 MB`** (`--smoke` pass) |
 
 ---
 
@@ -174,3 +177,27 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
      * Gộp transformer danh sách + XSS sanitizer thành 1-pass `_SafeQtListHtmlTransformer`, cache CSS `@lru_cache`, hạ ngưỡng preview bất đồng bộ xuống `min(limit, 16 KB)`; chuyển quét thư mục sang `os.scandir` (`~8.5 ms` / 288 tệp) kèm `defer_scan`; thuật toán đánh số Ordered List `O(N)` (`~16 ms` / 2.000 dòng trống); tách `update_cursor`/`update_quick` + debounce stats `180 ms`; gộp lưu khi đóng không trùng lặp giữa `can_close()` và `shutdown()`; Export HTML/PDF tương tác chạy nền.
   5. **Đóng gói & Kiểm định:**
      * Loại thêm plugin `qdirect2d` không dùng: `dist/SAP` đạt `76.75 MB`, `dist/SAP-win64-portable.zip` đạt **`32.06 MB`** (`< 60 MB`), `SAP.exe --smoke` pass sạch, 159/159 test pass với độ phủ `crypto` `100%` và `database` `97%`.
+
+---
+
+### Hậu M11 (`V1.1.2` → `V1.2.0`) — Kiểm Toán Bảo Mật Vault & Nâng Cấp Bộ Công Cụ Công Việc
+
+#### `V1.1.2` — Siết chặt bảo mật Vault & Xác thực theo thao tác (`4eef549`)
+* Chặn DoS/hạ chuẩn `KdfParams`, gắn HMAC key-fingerprint vào ngữ cảnh `AeadCipher` tái sử dụng theo lô, kiểm tra DEK 32-byte và ký tự phân tách AAD.
+* Mặc định tắt DPAPI Quick Unlock trên mọi máy (`vault.quick_unlock_enabled = false`); rút ngắn cửa sổ re-auth xuống `120s` (áp dụng cả TOTP, Ghi chú, Chỉnh sửa); cấm vĩnh viễn lộ mật khẩu rõ và chặn `Ctrl+C` thủ công (bắt buộc qua nút UI Copy).
+* Bổ sung xác thực Master Password theo từng hành động nhạy cảm (*Sửa Mật khẩu/TOTP*, *Chuyển Thùng rác*, *Xóa vĩnh viễn*, *Dọn sạch Thùng rác*) kèm Hoàn tác 10 giây và Khôi phục không cần key.
+
+#### `V1.2.0` — Kiểm toán bảo mật toàn diện & Bộ tính năng công việc mới
+1. **Kiểm toán & Gia cố SAP Vault (`AUDIT-01` .. `AUDIT-06`, [SECURITY_AUDIT.md](SECURITY_AUDIT.md)):**
+   * Đưa thao tác sao chép từ `GeneratorDialog` qua bộ đếm Smart Auto-Clear `20s` + chặn `Win+V`; dọn `DEK`/mật khẩu ngay khi hủy `CreateVaultDialog` / `RecoveryDialog` / `SettingsDialog`.
+   * Hỗ trợ Keyfile 2FA và lọc ký tự điều khiển XML 1.0 trong Export Excel `.xlsx` (giữ nguyên mật khẩu đặc biệt như `=FormulaLookalike#99!`); xoay vòng DEK xóa nguyên tử slot `quick_unlock` trong cùng transaction `replace_all_crypto()` và clone entry copy-before-commit để bảo toàn RAM nếu ghi SQLite thất bại; làm cứng Google Drive query escaping / URL allowlist / `fsync`, mở rộng `SecretRedactionFilter` và kiểm tra cổng/ngưỡng tệp IPC.
+2. **SAP Notepad — Phóng to/Thu nhỏ đồng bộ & Dán ảnh cục bộ (`Ctrl+V`):**
+   * Đồng bộ zoom `50%–250%` (bước `10%`) giữa Raw Editor, Markdown Preview và Status Bar (`- | 100% | +`), phím tắt `Ctrl+=/-/0`, `Ctrl+Wheel`, lưu bền vững `notepad.zoom_percent` nhưng giữ nguyên chuẩn chữ in khi Export PDF (`16pt / 14pt / 13pt`).
+   * Dán ảnh Clipboard (`QImage`) trực tiếp vào tệp `.md` → lưu PNG atomic tại `./assets/img_YYYYMMDD_HHMMSS.png` (hoặc nhắc Save As trước nếu đang ở tab *Untitled*), chèn `![](assets/...)`, hiển thị ngay trên `QTextBrowser` và vẫn chặn `http`/`https`/`data` & traversal `../`.
+3. **Dev Scratchpad (`Ctrl+3`) — Offline JWT Decoder & Text Diff:**
+   * Tách Header/Payload JSON, đổi `iat`/`exp`/`nbf` sang giờ địa phương, tô cảnh báo đỏ khi hết hạn & vàng khi `alg=none`/thiếu chữ ký.
+   * So sánh văn bản Side-by-Side & Unified Diff kèm bộ đếm, `Ignore Whitespace`, `Ignore Case` và lọc XSS.
+4. **Windows Work Scheduler & System Tray (`Ctrl+4`):**
+   * Module thứ 4 tách biệt Zero-Bridge tại `src/sap/apps/scheduler/`: lập lịch công việc (độ ưu tiên, chu kỳ `Once/Daily/Weekdays/Weekly`, liên kết hoặc tạo mới tệp `.md`), Dashboard KPI, `QSystemTrayIcon` + Reminder Popup (`Mở .md`, `Hoàn thành`, `Hoãn 5/15/30 phút`), tùy chọn thu nhỏ xuống khay hệ thống khi đóng và tự khởi động HKCU Windows (`--minimized`).
+5. **Tài liệu & Báo cáo (`README.md`, `SPEC.md`, `SECURITY_AUDIT.md`, `NOTEPAD_SPEC.md`, `ARCHITECTURE.md`):**
+   * Chuyển `README.md` thành trang giới thiệu sản phẩm gọn đẹp song ngữ Anh/Việt, tách toàn bộ phân tích kỹ thuật chuyên sâu sang [SPEC.md](SPEC.md) và phát hành báo cáo kiểm toán mới.

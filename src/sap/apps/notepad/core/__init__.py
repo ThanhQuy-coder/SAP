@@ -18,6 +18,7 @@ from sap.apps.notepad.core.exceptions import (
     InvalidSearchRegexError,
     NotepadError,
 )
+from sap.apps.notepad.core.image_assets import build_pasted_image_relpath
 from sap.apps.notepad.core.markdown_editing import (
     ParsedMarkdownLine,
     apply_wrap_format,
@@ -90,6 +91,7 @@ __all__ = [
     "WorkspaceSearchMatch",
     "apply_line_ending",
     "apply_wrap_format",
+    "build_pasted_image_relpath",
     "compile_find_pattern",
     "compute_document_stats",
     "compute_sha256_hex",

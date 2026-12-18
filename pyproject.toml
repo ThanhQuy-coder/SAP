@@ -1,6 +1,6 @@
 [project]
 name = "sap"
-version = "1.1.2"
+version = "1.2.0"
 description = "SAP — Local-first encrypted password manager with Envelope Encryption and Blind SQLite Storage."
 readme = "README.md"
 requires-python = ">=3.12"

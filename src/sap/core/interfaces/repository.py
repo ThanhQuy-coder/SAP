@@ -90,8 +90,10 @@ class VaultRepository(Protocol):
         updated_at: str,
         slots: Sequence[KeySlot],
         entries: Sequence[EncryptedEntryRecord],
+        *,
+        delete_slot_types: Sequence[SlotType] = (),
     ) -> None:
-        """Atomically update default cipher, key slots, and re-encrypted entries."""
+        """Atomically update default cipher, key slots, optional slot removals, and entries."""
         ...
 
     def backup_to(self, dest_path: Path) -> None:

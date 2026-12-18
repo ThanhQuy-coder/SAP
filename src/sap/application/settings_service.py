@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VALID_STARTUP_MODULES = frozenset({"last_used", "notepad", "vault"})
+VALID_STARTUP_MODULES = frozenset({"last_used", "notepad", "vault", "scheduler"})
 VALID_NOTEPAD_VIEW_MODES = frozenset({"edit", "split", "preview"})
 
 
@@ -28,6 +28,11 @@ def default_vaults_dir() -> Path:
 def default_notepad_dir() -> Path:
     """Return the isolated data directory for Notepad session and draft recovery."""
     return default_app_data_dir() / "notepad"
+
+
+def default_scheduler_dir() -> Path:
+    """Return the isolated data directory for Work Scheduler tasks."""
+    return default_app_data_dir() / "scheduler"
 
 
 def default_settings_path() -> Path:
@@ -64,7 +69,10 @@ class PlatformSettings:
     startup_module: str = "last_used"
     last_active_module: str = "notepad"
     single_instance: bool = True
-    enabled_modules: list[str] = field(default_factory=lambda: ["notepad", "vault", "scratchpad"])
+    minimize_to_tray_on_close: bool = False
+    enabled_modules: list[str] = field(
+        default_factory=lambda: ["notepad", "vault", "scratchpad", "scheduler"]
+    )
 
     def __post_init__(self) -> None:
         if self.startup_module not in VALID_STARTUP_MODULES:
@@ -72,7 +80,7 @@ class PlatformSettings:
         if not self.last_active_module.strip():
             self.last_active_module = "notepad"
         if not self.enabled_modules:
-            self.enabled_modules = ["notepad", "vault", "scratchpad"]
+            self.enabled_modules = ["notepad", "vault", "scratchpad", "scheduler"]
 
     def to_dict(self) -> dict[str, object]:
         """Serialize platform settings to JSON-compatible dictionary."""
@@ -80,6 +88,7 @@ class PlatformSettings:
             "startup_module": self.startup_module,
             "last_active_module": self.last_active_module,
             "single_instance": self.single_instance,
+            "minimize_to_tray_on_close": self.minimize_to_tray_on_close,
             "enabled_modules": list(self.enabled_modules),
         }
 
@@ -91,7 +100,8 @@ class PlatformSettings:
             startup_module=str(data.get("startup_module", "last_used")),
             last_active_module=str(data.get("last_active_module", "notepad")),
             single_instance=bool(data.get("single_instance", True)),
-            enabled_modules=enabled or ["notepad", "vault", "scratchpad"],
+            minimize_to_tray_on_close=bool(data.get("minimize_to_tray_on_close", False)),
+            enabled_modules=enabled or ["notepad", "vault", "scratchpad", "scheduler"],
         )
 
 
@@ -101,6 +111,7 @@ class NotepadSettings:
 
     font_family: str = "Consolas"
     font_size: int = 11
+    zoom_percent: int = 100
     tab_size: int = 4
     word_wrap: bool = True
     show_line_numbers: bool = True
@@ -117,6 +128,7 @@ class NotepadSettings:
         if not self.font_family.strip():
             self.font_family = "Consolas"
         self.font_size = clamp_int(int(self.font_size), 8, 32)
+        self.zoom_percent = clamp_int(int(self.zoom_percent), 50, 250)
         self.tab_size = clamp_int(int(self.tab_size), 2, 8)
         if self.default_view_mode not in VALID_NOTEPAD_VIEW_MODES:
             self.default_view_mode = "split"
@@ -144,6 +156,7 @@ class NotepadSettings:
         return {
             "font_family": self.font_family,
             "font_size": self.font_size,
+            "zoom_percent": self.zoom_percent,
             "tab_size": self.tab_size,
             "word_wrap": self.word_wrap,
             "show_line_numbers": self.show_line_numbers,
@@ -163,6 +176,7 @@ class NotepadSettings:
         return cls(
             font_family=str(data.get("font_family", "Consolas")),
             font_size=_coerce_int(data.get("font_size", 11), 11),
+            zoom_percent=_coerce_int(data.get("zoom_percent", 100), 100),
             tab_size=_coerce_int(data.get("tab_size", 4), 4),
             word_wrap=bool(data.get("word_wrap", True)),
             show_line_numbers=bool(data.get("show_line_numbers", True)),

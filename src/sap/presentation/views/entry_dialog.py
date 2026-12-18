@@ -64,6 +64,7 @@ class EntryDialog(QDialog):
         initial_category: EntryCategory | str | None = None,
         authorize_sensitive_cb: Callable[[], bool] | None = None,
         verify_action_cb: Callable[[str], bool] | None = None,
+        on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -72,6 +73,7 @@ class EntryDialog(QDialog):
         self._theme_name = theme_name
         self._authorize_sensitive_cb = authorize_sensitive_cb
         self._verify_action_cb = verify_action_cb
+        self._on_copy_secret = on_copy_secret
         self._is_edit = existing is not None
         self._existing_password = existing.password if existing is not None else ""
         self._existing_totp_secret = existing.totp_secret if existing is not None else ""
@@ -297,6 +299,7 @@ class EntryDialog(QDialog):
             self._translator,
             self._clipboard,
             theme_name=self._theme_name,
+            on_copy_secret=self._on_copy_secret,
             parent=self,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.selected_password:

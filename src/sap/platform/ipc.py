@@ -53,6 +53,9 @@ class SingleInstanceBridge:
             info = json.loads(self._ipc_path.read_text(encoding="utf-8"))
             port = int(info["port"])
             token = str(info["token"])
+            if not (1 <= port <= 65535) or not token:
+                self._remove_stale_descriptor()
+                return False
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             self._remove_stale_descriptor()
             return False
@@ -159,7 +162,7 @@ class SingleInstanceBridge:
         raw_app = data.get("app")
         app_id = str(raw_app) if isinstance(raw_app, str) and raw_app else None
         raw_files = data.get("files", [])
-        files = [Path(str(x)) for x in raw_files] if isinstance(raw_files, list) else []
+        files = [Path(str(x)) for x in raw_files[:50]] if isinstance(raw_files, list) else []
 
         try:
             conn.sendall(b"OK\n")

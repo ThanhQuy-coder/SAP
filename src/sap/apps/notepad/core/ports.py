@@ -48,6 +48,12 @@ class SessionStorePort(Protocol):
 class MarkdownRendererPort(Protocol):
     """Port for rendering Markdown text into sanitized, themed HTML."""
 
-    def render_html(self, markdown_text: str, *, theme_name: str) -> str:
+    def render_html(
+        self,
+        markdown_text: str,
+        *,
+        theme_name: str,
+        zoom_percent: int = 100,
+    ) -> str:
         """Render GFM Markdown to sanitized HTML styled for ``dark`` or ``light``."""
         ...

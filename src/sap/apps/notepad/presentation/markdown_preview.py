@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import urllib.parse
 from pathlib import Path
 
-from PySide6.QtCore import QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QImage, QTextDocument, QWheelEvent
 from PySide6.QtWidgets import QTextBrowser, QWidget
 
 
@@ -13,6 +14,7 @@ class MarkdownPreviewPane(QTextBrowser):
     """Sanitized offline-first Markdown preview widget."""
 
     local_file_link_clicked = Signal(object)  # Path
+    zoom_delta_requested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -22,6 +24,15 @@ class MarkdownPreviewPane(QTextBrowser):
         self.setReadOnly(True)
         self._base_dir: Path | None = None
         self.anchorClicked.connect(self._on_anchor_clicked)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Support Ctrl+Wheel zooming synchronized with the editor."""
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            delta = 10 if event.angleDelta().y() > 0 else -10
+            self.zoom_delta_requested.emit(delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def set_markdown_html(
         self,
@@ -44,12 +55,23 @@ class MarkdownPreviewPane(QTextBrowser):
         if scheme in {"http", "https", "ftp", "data", "javascript", "vbscript"}:
             return None
         if self._base_dir is not None and not url.isEmpty():
-            rel = Path(url.toLocalFile() if scheme == "file" else url.path())
+            raw_path = url.toLocalFile() if scheme == "file" else urllib.parse.unquote(url.path())
+            rel = Path(raw_path)
             candidate = rel if rel.is_absolute() else (self._base_dir / rel)
             try:
                 resolved = candidate.resolve()
                 base_resolved = self._base_dir.resolve()
                 if resolved.is_relative_to(base_resolved) and resolved.is_file():
+                    if res_type == int(QTextDocument.ResourceType.ImageResource):
+                        img = QImage(str(resolved))
+                        if img.isNull():
+                            return None
+                        max_w = max(240, self.viewport().width() - 64)
+                        if img.width() > max_w:
+                            return img.scaledToWidth(
+                                max_w, Qt.TransformationMode.SmoothTransformation
+                            )
+                        return img
                     return super().loadResource(res_type, QUrl.fromLocalFile(str(resolved)))
             except OSError:
                 return None

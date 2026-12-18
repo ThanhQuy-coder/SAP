@@ -381,14 +381,24 @@ class SqliteVaultRepository:
         updated_at: str,
         slots: Sequence[KeySlot],
         entries: Sequence[EncryptedEntryRecord],
+        *,
+        delete_slot_types: Sequence[SlotType] = (),
     ) -> None:
-        """Atomically update default cipher, key slots, and re-encrypted entries."""
+        """Atomically update default cipher, key slots, optional slot removals, and entries."""
+        for slot_type in delete_slot_types:
+            if slot_type is SlotType.PASSWORD:
+                raise StorageError("Cannot delete the primary password key slot")
         with self._lock:
             with self._write_tx("Atomic crypto replacement failed") as conn:
                 conn.execute(
                     "UPDATE vault_meta SET default_cipher_id = ?, updated_at = ? WHERE id = 1",
                     (default_cipher_id.value, updated_at),
                 )
+                for slot_type in delete_slot_types:
+                    conn.execute(
+                        "DELETE FROM key_slots WHERE slot_type = ?",
+                        (slot_type.value,),
+                    )
                 for slot in slots:
                     self._exec_upsert_slot(conn, slot)
                 for record in entries:

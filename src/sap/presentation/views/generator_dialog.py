@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -41,12 +43,14 @@ class GeneratorDialog(QDialog):
         translator: Translator,
         clipboard_service: ClipboardService,
         theme_name: str = "dark",
+        on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._translator = translator
         self._clipboard = clipboard_service
         self._theme_name = theme_name
+        self._on_copy_secret = on_copy_secret
         self._wordlist = parse_wordlist(
             resource_path("assets/wordlists/diceware_en.txt").read_text(encoding="utf-8")
         )
@@ -229,8 +233,24 @@ class GeneratorDialog(QDialog):
         self.strength_meter.update_for_password(value)
         return value
 
+    def clear_sensitive_ui(self) -> None:
+        """Scrub generated password state before closing on Vault lock."""
+        self.selected_password = ""
+        self.result_edit.clear()
+
+    def reject(self) -> None:
+        """Clear generated password buffer before dismissing dialog."""
+        self.clear_sensitive_ui()
+        super().reject()
+
     def _copy_current(self) -> None:
-        self._clipboard.copy_secret(self.result_edit.text())
+        secret = self.result_edit.text()
+        if not secret:
+            return
+        if self._on_copy_secret is not None:
+            self._on_copy_secret(secret)
+        else:
+            self._clipboard.copy_secret(secret)
 
     def _accept_selected(self) -> None:
         self.selected_password = self.result_edit.text()

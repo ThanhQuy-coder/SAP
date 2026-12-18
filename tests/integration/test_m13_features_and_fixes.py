@@ -86,7 +86,7 @@ def test_app_icon_and_help_dialog_bilingual_rendering(qtbot: QtBot, tmp_path: Pa
         qtbot.addWidget(help_dlg)
         help_dlg.show()
         QApplication.processEvents()
-        assert help_dlg.tabs.count() == 5
+        assert help_dlg.tabs.count() == 6
         vi_title = help_dlg.windowTitle()
         translator.set_language("en")
         assert help_dlg.windowTitle() != vi_title

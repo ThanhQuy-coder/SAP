@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,6 +13,8 @@ from sap.core.exceptions import ExportError
 from sap.core.models.entry import VaultEntry, category_slug
 
 # Heavy Excel dependencies (`openpyxl`, `msoffcrypto`) load lazily inside `export_encrypted`.
+
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 _HEADERS = (
     "Entry ID",
@@ -84,7 +87,8 @@ class MsOffCryptoExcelExporter:
                 ]
                 row_cells = []
                 for val in row_values:
-                    cell = WriteOnlyCell(ws, value=val)
+                    safe_val = _XML_ILLEGAL_CTRL_RE.sub("", val)
+                    cell = WriteOnlyCell(ws, value=safe_val)
                     cell.data_type = "s"
                     cell.number_format = "@"
                     row_cells.append(cell)
@@ -103,7 +107,7 @@ class MsOffCryptoExcelExporter:
         except ExportError:
             raise
         except Exception as exc:
-            raise ExportError(f"Encrypted Excel export failed: {exc}") from exc
+            raise ExportError("Encrypted Excel export failed") from exc
         finally:
             wb.close()
             _zero_bytesio(plain_buf)

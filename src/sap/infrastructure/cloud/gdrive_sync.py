@@ -80,6 +80,17 @@ class GoogleDriveSyncAdapter:
         self._files_url = files_endpoint.rstrip("/")
         self._upload_url = upload_endpoint
 
+    @staticmethod
+    def _validate_request_url(url: str) -> None:
+        parsed = urllib.parse.urlparse(url)
+        scheme = parsed.scheme.lower()
+        host = (parsed.hostname or "").lower()
+        if scheme == "https":
+            return
+        if scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}:
+            return
+        raise StorageError("Rejected unsafe non-HTTPS URL for cloud sync")
+
     def _request_bytes(
         self,
         method: str,
@@ -88,6 +99,7 @@ class GoogleDriveSyncAdapter:
         body: bytes | None = None,
         content_type: str | None = None,
     ) -> bytes:
+        self._validate_request_url(url)
         headers: dict[str, str] = {"Authorization": f"Bearer {self._token}"}
         if content_type is not None:
             headers["Content-Type"] = content_type
@@ -100,7 +112,7 @@ class GoogleDriveSyncAdapter:
 
     def list_remote_versions(self, vault_name: str) -> list[RemoteVaultVersion]:
         """List encrypted backups matching ``vault_name`` ordered newest-first."""
-        escaped_name = vault_name.replace("'", "\\'")
+        escaped_name = vault_name.replace("\\", "\\\\").replace("'", "\\'")
         query = urllib.parse.urlencode(
             {
                 "q": f"name contains '{escaped_name}' and trashed = false",
@@ -153,7 +165,8 @@ class GoogleDriveSyncAdapter:
 
         versions = self.list_remote_versions(vault_name)
         for obsolete in versions[max_versions:]:
-            self._request_bytes("DELETE", f"{self._files_url}/{obsolete.file_id}")
+            encoded_id = urllib.parse.quote(obsolete.file_id, safe="")
+            self._request_bytes("DELETE", f"{self._files_url}/{encoded_id}")
 
         return RemoteVaultVersion(
             file_id=str(created["id"]),
@@ -165,11 +178,15 @@ class GoogleDriveSyncAdapter:
 
     def download_vault(self, file_id: str, dest_path: Path) -> None:
         """Download remote `.vault` bytes atomically into ``dest_path``."""
-        payload = self._request_bytes("GET", f"{self._files_url}/{file_id}?alt=media")
+        encoded_id = urllib.parse.quote(file_id, safe="")
+        payload = self._request_bytes("GET", f"{self._files_url}/{encoded_id}?alt=media")
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = dest_path.parent / f".{dest_path.name}.{uuid.uuid4().hex}.tmp"
         try:
-            tmp_path.write_bytes(payload)
+            with tmp_path.open("wb") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
             os.replace(tmp_path, dest_path)
         finally:
             if tmp_path.exists():

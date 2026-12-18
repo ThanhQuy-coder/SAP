@@ -22,6 +22,13 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
         "wrapped_dek",
         "salt",
         "nonce",
+        "totp_secret",
+        "keyfile",
+        "token",
+        "access_token",
+        "authorization",
+        "passphrase",
+        "quick_secret",
     }
 )
 

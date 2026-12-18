@@ -43,8 +43,11 @@ from sap.platform.win32_assoc import (
     RegistryBackendPort,
     Win32HkcuRegistryBackend,
     is_open_with_registered,
+    is_windows_autostart_enabled,
     register_open_with_sap,
+    register_windows_autostart,
     unregister_open_with_sap,
+    unregister_windows_autostart,
 )
 from sap.presentation.components import (
     FloatingToast,
@@ -125,6 +128,7 @@ class SettingsDialog(QDialog):
         self.startup_combo.addItem("", "last_used")
         self.startup_combo.addItem("", "notepad")
         self.startup_combo.addItem("", "vault")
+        self.startup_combo.addItem("", "scheduler")
         startup_idx = self.startup_combo.findData(current_settings.platform.startup_module)
         if startup_idx >= 0:
             self.startup_combo.setCurrentIndex(startup_idx)
@@ -145,6 +149,20 @@ class SettingsDialog(QDialog):
             "scratchpad" in current_settings.platform.enabled_modules
         )
 
+        self.enable_scheduler_chk = QCheckBox(g_host)
+        self.enable_scheduler_chk.setChecked(
+            "scheduler" in current_settings.platform.enabled_modules
+        )
+
+        self.minimize_to_tray_chk = QCheckBox(g_host)
+        self.minimize_to_tray_chk.setChecked(current_settings.platform.minimize_to_tray_on_close)
+
+        self.win_autostart_chk = QCheckBox(g_host)
+        self.win_autostart_chk.setChecked(
+            is_windows_autostart_enabled(backend=self._registry_backend)
+        )
+        self.win_autostart_chk.setVisible(sys.platform == "win32" or registry_backend is not None)
+
         self.lang_lbl = QLabel(g_host)
         self.theme_lbl = QLabel(g_host)
         self.startup_lbl = QLabel(g_host)
@@ -158,6 +176,9 @@ class SettingsDialog(QDialog):
         g_form.addRow(self.clip_clear_lbl, self.clip_clear_spin)
         g_form.addRow("", self.lock_min_chk)
         g_form.addRow("", self.enable_scratchpad_chk)
+        g_form.addRow("", self.enable_scheduler_chk)
+        g_form.addRow("", self.minimize_to_tray_chk)
+        g_form.addRow("", self.win_autostart_chk)
         g_scroll.setWidget(g_host)
         g_outer.addWidget(g_scroll)
 
@@ -453,6 +474,7 @@ class SettingsDialog(QDialog):
         self.startup_combo.setItemText(0, t("settings.startup_last_used"))
         self.startup_combo.setItemText(1, t("settings.startup_notepad"))
         self.startup_combo.setItemText(2, t("settings.startup_vault"))
+        self.startup_combo.setItemText(3, t("settings.startup_scheduler"))
         self.np_font_lbl.setText(t("settings.notepad_font_label"))
         self.np_font_size_lbl.setText(t("settings.notepad_font_size_label"))
         self.np_tab_size_lbl.setText(t("settings.notepad_tab_size_label"))
@@ -477,6 +499,9 @@ class SettingsDialog(QDialog):
         self.clip_clear_lbl.setText(t("settings.clipboard_clear_label"))
         self.lock_min_chk.setText(t("settings.lock_on_minimize"))
         self.enable_scratchpad_chk.setText(t("settings.enable_scratchpad"))
+        self.enable_scheduler_chk.setText(t("settings.enable_scheduler"))
+        self.minimize_to_tray_chk.setText(t("settings.minimize_to_tray"))
+        self.win_autostart_chk.setText(t("settings.win_autostart"))
         self.cipher_lbl.setText(t("settings.cipher_label"))
         self.reencrypt_btn.setText(t("settings.reencrypt_all_btn"))
         self.pw_group.setTitle(t("settings.change_pw_group"))
@@ -547,22 +572,32 @@ class SettingsDialog(QDialog):
         extra_modules = [
             mod_id
             for mod_id in self._settings.platform.enabled_modules
-            if mod_id not in {"notepad", "vault", "scratchpad"}
+            if mod_id not in {"notepad", "vault", "scratchpad", "scheduler"}
         ]
         enabled_modules = ["notepad", "vault"]
         if self.enable_scratchpad_chk.isChecked():
             enabled_modules.append("scratchpad")
+        if self.enable_scheduler_chk.isChecked():
+            enabled_modules.append("scheduler")
         enabled_modules.extend(extra_modules)
+
+        if self.win_autostart_chk.isVisible():
+            if self.win_autostart_chk.isChecked():
+                register_windows_autostart(backend=self._registry_backend)
+            else:
+                unregister_windows_autostart(backend=self._registry_backend)
 
         updated_platform = PlatformSettings(
             startup_module=str(self.startup_combo.currentData()),
             last_active_module=self._settings.platform.last_active_module,
             single_instance=self._settings.platform.single_instance,
+            minimize_to_tray_on_close=self.minimize_to_tray_chk.isChecked(),
             enabled_modules=enabled_modules,
         )
         updated_notepad = NotepadSettings(
             font_family=self.np_font_edit.text().strip() or "Consolas",
             font_size=self.np_font_size_spin.value(),
+            zoom_percent=self._settings.notepad.zoom_percent,
             tab_size=self.np_tab_size_spin.value(),
             word_wrap=self.np_wrap_chk.isChecked(),
             show_line_numbers=self.np_line_num_chk.isChecked(),
@@ -617,12 +652,36 @@ class SettingsDialog(QDialog):
 
     def _on_reencrypt_done(self, _: object) -> None:
         self._set_busy(False)
+        if self._session is None or self._session.is_locked:
+            return
         self.vault_mutated.emit()
         QMessageBox.information(
             self,
             self._translator.t("settings.title"),
             self._translator.t("settings.reencrypt_done"),
         )
+
+    def _prompt_keyfile_if_enabled(self) -> tuple[bool, bytes | None]:
+        """Prompt for Keyfile 2FA bytes when active on the vault. Returns (ok, bytes)."""
+        if not self._auth.is_keyfile_enabled():
+            return True, None
+        kf_selected, _ = QFileDialog.getOpenFileName(
+            self,
+            self._translator.t("sensitive_auth.keyfile_label"),
+            "",
+            "*.*",
+        )
+        if not kf_selected:
+            return False, None
+        kf_path = Path(kf_selected)
+        if not kf_path.is_file():
+            QMessageBox.warning(
+                self,
+                self._translator.t("errors.title"),
+                self._translator.t("sensitive_auth.keyfile_required"),
+            )
+            return False, None
+        return True, kf_path.read_bytes()
 
     def _on_change_password(self) -> None:
         if self._session is None:
@@ -650,6 +709,10 @@ class SettingsDialog(QDialog):
                 return
             allow_score_2 = True
 
+        kf_ok, keyfile_bytes = self._prompt_keyfile_if_enabled()
+        if not kf_ok:
+            return
+
         self._set_busy(True)
         rotate_dek = self.rotate_dek_chk.isChecked()
         self._worker = run_in_background(
@@ -659,6 +722,7 @@ class SettingsDialog(QDialog):
             new_pw,
             allow_score_2=allow_score_2,
             rotate_dek=rotate_dek,
+            keyfile_bytes=keyfile_bytes,
             quick_port=self._quick_unlock,
             on_success=lambda rec: self._on_pw_changed(rec, rotated_dek=rotate_dek),
             on_error=self._on_worker_error,
@@ -668,6 +732,8 @@ class SettingsDialog(QDialog):
         self._set_busy(False)
         self.cur_pw_field.clear_secret()
         self.new_pw_field.clear_secret()
+        if self._session is None or self._session.is_locked:
+            return
         if rotated_dek and self._settings.quick_unlock_enabled:
             self._settings.quick_unlock_enabled = False
             self._settings_svc.save(self._settings)
@@ -723,6 +789,10 @@ class SettingsDialog(QDialog):
         if not ok_master or not master_pw:
             return
 
+        kf_ok, keyfile_bytes = self._prompt_keyfile_if_enabled()
+        if not kf_ok:
+            return
+
         export_pw, ok_export = QInputDialog.getText(
             self,
             t("export.excel_warning_title"),
@@ -730,6 +800,13 @@ class SettingsDialog(QDialog):
             QLineEdit.EchoMode.Password,
         )
         if not ok_export or not export_pw:
+            return
+        if len(export_pw) < 8:
+            QMessageBox.warning(
+                self,
+                t("errors.title"),
+                t("export.export_pw_too_short"),
+            )
             return
 
         dest, _ = QFileDialog.getSaveFileName(
@@ -748,6 +825,7 @@ class SettingsDialog(QDialog):
             master_pw,
             export_pw,
             Path(dest),
+            keyfile_bytes=keyfile_bytes,
             on_success=lambda out: self._notify_export_done(
                 "settings.export_excel_done",
                 out if isinstance(out, Path) else Path(dest),
@@ -757,6 +835,8 @@ class SettingsDialog(QDialog):
 
     def _notify_export_done(self, msg_key: str, target_path: Path | None = None) -> None:
         self._set_busy(False)
+        if self._session is None or self._session.is_locked:
+            return
         if target_path is not None:
             self.export_toast.show_export_success(msg_key, target_path)
             return
@@ -827,6 +907,9 @@ class SettingsDialog(QDialog):
         )
 
     def _on_quick_unlock_updated(self, *, enabled: bool) -> None:
+        if self._session is None or self._session.is_locked:
+            self._set_busy(False)
+            return
         self._settings.quick_unlock_enabled = enabled
         self._settings_svc.save(self._settings)
         self.settings_applied.emit(self._settings)
@@ -868,11 +951,11 @@ class SettingsDialog(QDialog):
         self.new_pw_field.clear_secret()
 
     def reject(self) -> None:
-        """Dismiss floating toast timer before closing."""
-        self.export_toast.dismiss()
+        """Clear sensitive inputs and dismiss floating toast timer before closing."""
+        self.clear_sensitive_ui()
         super().reject()
 
     def accept(self) -> None:
-        """Dismiss floating toast timer before accepting."""
-        self.export_toast.dismiss()
+        """Clear sensitive inputs and dismiss floating toast timer before accepting."""
+        self.clear_sensitive_ui()
         super().accept()

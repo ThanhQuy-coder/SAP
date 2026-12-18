@@ -1,6 +1,6 @@
 # SAP — Kiến Trúc Hệ Thống (ARCHITECTURE)
 
-Tài liệu này quy định cấu trúc mã nguồn, ranh giới phụ thuộc giữa các tầng, luồng thực thi cốt lõi và mô hình luồng (threading) cho hệ sinh thái **SAP** (nền tảng đa ứng dụng cục bộ gồm **Vault** và **Notepad**). Mọi cài đặt phải bám sát đặc tả bảo mật Vault trong [SPEC.md](SPEC.md) và đặc tả nền tảng & Notepad trong [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md).
+Tài liệu này quy định cấu trúc mã nguồn, ranh giới phụ thuộc giữa các tầng, luồng thực thi cốt lõi và mô hình luồng (threading) cho hệ sinh thái **SAP** (nền tảng đa ứng dụng cục bộ gồm **Vault**, **Notepad**, **Dev Scratchpad** và **Work Scheduler**). Mọi cài đặt phải bám sát đặc tả bảo mật Vault trong [SPEC.md](SPEC.md), [SECURITY_AUDIT.md](SECURITY_AUDIT.md) và đặc tả nền tảng & các ứng dụng công việc trong [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md).
 
 ---
 
@@ -10,12 +10,12 @@ SAP tiến hóa từ một ứng dụng đơn lẻ sang mô hình **Modular Hybr
 
 * **Lớp `platform/` (Hạ tầng Nền tảng dùng chung):** Điều phối cửa sổ chính (`MainShellWindow`), thanh điều hướng `ActivityRail`, `ModuleRegistry` (`AppModulePort`), `CommandPalette` (`Ctrl+Shift+P`), Single-Instance IPC thuần Python, chia sẻ `ThemePalette` (`dark.qss`/`light.qss`), `Translator` (`vi`/`en`) và `Settings` (schema v2).
 * **Module `Vault` (Password Manager):** Giữ nguyên vị trí `core/`, `application/`, `infrastructure/`, `presentation/views/` để bảo toàn 100% tương thích với bộ kiểm định bảo mật M0–M6, đồng thời đăng ký vào Shell qua `VaultModule` adapter với vòng đời Lock / RAM Wipe độc lập.
-* **Các App Mới (`apps/notepad/`, tương lai `apps/<new_app>/`):** Mỗi ứng dụng nghiệp vụ mới tổ chức khép kín theo 4 tầng (`core/`, `application/`, `infrastructure/`, `presentation/`) và **tuyệt đối tách biệt** khỏi dữ liệu/RAM/khóa của `Vault`.
+* **Các App Công Việc (`apps/notepad/`, `apps/scratchpad/`, `apps/scheduler/`):** Mỗi ứng dụng nghiệp vụ mới tổ chức khép kín theo các tầng tách biệt (`core/`, `application/`, `infrastructure/`, `presentation/`) và **tuyệt đối tách biệt** khỏi dữ liệu/RAM/khóa của `Vault`.
 
 ```mermaid
 flowchart TD
-    Main["main.py (Composition Root, CLI & Single-Instance IPC)"]
-    Shell["platform (MainShellWindow, ActivityRail, ModuleRegistry, CommandPalette)"]
+    Main["main.py (Composition Root, CLI, Tray & Single-Instance IPC)"]
+    Shell["platform (MainShellWindow, SystemTray, ActivityRail, ModuleRegistry, CommandPalette)"]
 
     subgraph VaultMod["Vault Module (Password Manager — Isolated DEK Lifecycle)"]
         Pres["presentation (Views, Account Details, Undo, QSS, i18n)"]
@@ -25,10 +25,22 @@ flowchart TD
     end
 
     subgraph NotepadMod["apps/notepad (Smart Markdown Notepad — Zero-Bridge Isolation)"]
-        NPres["apps/notepad/presentation (Tabs, Highlighter, Split Preview)"]
+        NPres["apps/notepad/presentation (Tabs, Zoom, Image Paste, Split Preview)"]
         NApp["apps/notepad/application (DocumentService, SessionService, FindService)"]
-        NCore["apps/notepad/core (Pure Python: TextDoc, Stats, Outline, Ports)"]
+        NCore["apps/notepad/core (Pure Python: TextDoc, ImageAssets, Stats, Ports)"]
         NInfra["apps/notepad/infrastructure (Atomic FS, Draft Store, markdown-it-py)"]
+    end
+
+    subgraph ScratchMod["apps/scratchpad (Offline Utilities — Zero-Bridge Isolation)"]
+        SCore["apps/scratchpad/core (Transforms, JWT Decoder, Text Diff)"]
+        SPres["apps/scratchpad/presentation (ScratchpadModule 3 Tabs)"]
+    end
+
+    subgraph SchedMod["apps/scheduler (Work Scheduler — Zero-Bridge Isolation)"]
+        WPres["apps/scheduler/presentation (Dashboard, TaskDialog, ReminderPopup)"]
+        WApp["apps/scheduler/application (SchedulerService, Recurrence & Polling)"]
+        WCore["apps/scheduler/core (Pure Python: ScheduledTask, Rules, Ports)"]
+        WInfra["apps/scheduler/infrastructure (Atomic JSON Store, .md Template/Preview)"]
     end
 
     Main --> Shell
@@ -36,8 +48,12 @@ flowchart TD
     Main --> Infra
     Main --> NApp
     Main --> NInfra
+    Main --> WApp
     Shell -->|"AppModulePort"| Pres
     Shell -->|"AppModulePort"| NPres
+    Shell -->|"AppModulePort"| SPres
+    Shell -->|"AppModulePort"| WPres
+    WPres -.->|"open_note_cb via main.py"| NPres
     Pres --> App
     Pres --> Core
     App --> Core
@@ -46,6 +62,12 @@ flowchart TD
     NPres --> NCore
     NApp --> NCore
     NInfra --> NCore
+    SPres --> SCore
+    WPres --> WApp
+    WPres --> WCore
+    WPres --> WInfra
+    WApp --> WCore
+    WInfra --> WCore
 ```
 
 ### Quy tắc phụ thuộc & Tách biệt nghiêm ngặt
@@ -61,12 +83,12 @@ flowchart TD
 4. **`platform/` & `presentation/` (PySide6 Shell, Shared UI & Module Views):**
    * Quản lý giao diện Qt6, QSS themes (`dark.qss`, `light.qss`), i18n (`vi.json`, `en.json`), keyboard shortcuts theo phạm vi widget (`WidgetWithChildrenShortcut`), và `QThreadPool` workers để không bao giờ chặn GUI thread.
 5. **Luật Chống Giao Tiếp Chéo (Strict Zero-Bridge Rule):**
-   * `apps/notepad/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hoặc `sap.infrastructure.os_clipboard`.
-   * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi thư mục session của Notepad hay phụ thuộc vào trạng thái của `apps/notepad/`.
+   * `apps/notepad/`, `apps/scratchpad/` và `apps/scheduler/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.core.crypto`, `sap.core.password`, `sap.core.models`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hay `sap.platform.vault_module`.
+   * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi dữ liệu của `apps/` hay phụ thuộc vào trạng thái của `Notepad` / `Scratchpad` / `Scheduler`. Giao tiếp giữa `SchedulerModule` và `NotepadModule` (mở tệp `.md` liên kết từ nhắc việc) được tiêm gián tiếp qua callback `open_note_cb` / `open_md_paths_cb` tại Composition Root (`main.py`).
 6. **`plugins/` (Optional Modules):**
    * Chứa các phần mở rộng nặng/tùy chọn (như `plugins/face_auth/`), tách rời hoàn toàn khỏi core bundle (`< 60 MB`) và chỉ kết nối qua interface trong `core/interfaces/`.
 7. **`main.py` (Composition Root & CLI Bootstrap):**
-   * Phân tích CLI (`--check`, `--smoke`, `--app`, đường dẫn `.txt`/`.md`), điều phối Single-Instance IPC, khởi tạo adapters theo hệ điều hành, tiêm dependencies vào `VaultModule`, `NotepadModule` và mở `MainShellWindow`.
+   * Phân tích CLI (`--check`, `--smoke`, `--app`, `--minimized`, đường dẫn `.txt`/`.md`), điều phối Single-Instance IPC, khởi tạo adapters theo hệ điều hành, tiêm dependencies vào `VaultModule`, `NotepadModule`, `ScratchpadModule`, `SchedulerModule` (nối callback mở `.md` sang Notepad và tín hiệu nhắc việc sang System Tray), rồi mở hoặc thu nhỏ `MainShellWindow`.
 
 ---
 
@@ -91,31 +113,37 @@ SAP/
 │   ├── SPEC.md                           # Đặc tả mật mã & bảo mật lõi Vault
 │   ├── NOTEPAD_SPEC.md                   # Đặc tả Platform Shell & Notepad Markdown
 │   ├── ARCHITECTURE.md                   # Kiến trúc Modular Hybrid 4 tầng
-│   ├── ROADMAP.md                        # Lộ trình M0–M6 (Vault MVP -> v2.0, đã xong)
-│   ├── ROADMAP_NOTEPAD.md                # Lộ trình M7–M11 (Multi-App Platform & Notepad)
+│   ├── ROADMAP.md                        # Lộ trình M0–M6 (Vault MVP -> v1.0, đã xong)
+│   ├── ROADMAP_NOTEPAD.md                # Lộ trình Multi-App Platform, Notepad & Work Suite (V1.1 -> V1.2.0)
+│   ├── SECURITY_AUDIT.md                 # [V1.2.0] Báo cáo kiểm toán & gia cố bảo mật Vault
 │   ├── EXTENDING_SAP.md                  # [M11] Hướng dẫn viết & tích hợp AppModulePort mới
 │   └── CI_CD.md                          # Chuẩn GitHub Actions & Kiểm thử tự động
 ├── src/
 │   └── sap/
 │       ├── __init__.py
-│       ├── main.py                       # Composition Root, CLI & Single-Instance Bootstrap
+│       ├── main.py                       # Composition Root, CLI (--minimized), Tray & Single-Instance IPC
 │       ├── platform/                     # [M7+] Hạ tầng nền tảng đa ứng dụng dùng chung
 │       │   ├── app_module.py             # AppModulePort Protocol & CommandAction model
 │       │   ├── module_registry.py        # Đăng ký/truy xuất các module app
 │       │   ├── ipc.py                    # Single-Instance IPC thuần Python (zero QtNetwork)
-│       │   ├── win32_assoc.py            # [M11] Opt-in HKCU Windows "Open with SAP" Explorer
-│       │   ├── shell_window.py           # MainShellWindow + ActivityRail + Module Stack
+│       │   ├── win32_assoc.py            # [M11/V1.2.0] HKCU "Open with SAP" & HKCU Windows Auto-Start
+│       │   ├── shell_window.py           # MainShellWindow + QSystemTrayIcon + ActivityRail + Stack
 │       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
 │       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
-│       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt
+│       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt Zero-Bridge
 │       │   ├── notepad/
-│       │   │   ├── core/                 # Pure Python: TextDocument, Encoding, Outline, Ports
+│       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, Encoding, Outline, Ports
 │       │   │   ├── application/          # DocumentService, SessionService, SearchService, Workspace
 │       │   │   ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, Exporters
-│       │   │   └── presentation/         # NotepadModule, Multi-Tab, Highlighter, Split Preview
-│       │   └── scratchpad/               # [M11] Module mẫu tối giản (JSON, Base64, UUID, Hash)
-│       │       ├── core/                 # Pure Python transforms
-│       │       └── presentation/         # ScratchpadModule (AppModulePort)
+│       │   │   └── presentation/         # NotepadModule, Tabs, Zoom, Image Paste, Split Preview
+│       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)
+│       │   │   ├── core/                 # Pure Python: transforms.py, jwt_decoder.py, text_diff.py
+│       │   │   └── presentation/         # ScratchpadModule (3-Tab AppModulePort)
+│       │   └── scheduler/                # [V1.2.0] Hẹn giờ công việc gắn Markdown & Reminder Popup
+│       │       ├── core/                 # Pure Python: ScheduledTask, Recurrence/Dashboard Rules, Ports
+│       │       ├── application/          # SchedulerService (CRUD, Snooze, Recurrence, Poll Due)
+│       │       ├── infrastructure/       # JsonTaskStoreAdapter (atomic), .md template/snippet reader
+│       │       └── presentation/         # SchedulerModule, DashboardView, TaskDialog, ReminderPopupDialog
 │       ├── core/
 │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
 │       │   ├── models/
@@ -259,7 +287,7 @@ sequenceDiagram
     participant WinClip as "Win32ClipboardAdapter"
     participant Timer as "QTimer (20s)"
 
-    User->>UI: "Nhan Ctrl+C hoac nut Copy"
+    User->>UI: "Bam nut UI Copy (Copy Mat khau / TOTP / Ghi chu; Ctrl+C thu cong bi chan)"
     UI->>ClipSvc: "copy_secret(secret)"
     ClipSvc->>ClipSvc: "sha256_digest = sha256(secret)"
     ClipSvc->>WinClip: "set_secret_text(secret)"

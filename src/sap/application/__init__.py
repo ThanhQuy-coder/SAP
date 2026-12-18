@@ -16,6 +16,7 @@ from sap.application.settings_service import (
     SettingsService,
     default_app_data_dir,
     default_notepad_dir,
+    default_scheduler_dir,
     default_settings_path,
     default_vaults_dir,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "compute_file_sha256",
     "default_app_data_dir",
     "default_notepad_dir",
+    "default_scheduler_dir",
     "default_settings_path",
     "default_vaults_dir",
     "normalize_search_text",

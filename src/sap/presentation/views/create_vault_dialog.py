@@ -316,6 +316,20 @@ class CreateVaultDialog(QDialog):
         else:
             self._clipboard.copy_secret(key)
 
+    def clear_sensitive_ui(self) -> None:
+        """Clear entered passwords and one-time recovery key from UI fields."""
+        self.pw_field.clear_secret()
+        self.confirm_field.clear_secret()
+        self.rec_key_edit.clear()
+
+    def reject(self) -> None:
+        """Wipe DEK/session and clear sensitive inputs if canceled before completion."""
+        self.clear_sensitive_ui()
+        if self.created_result is not None:
+            self._auth.lock(self.created_result.session)
+            self.created_result = None
+        super().reject()
+
     def _on_finish(self) -> None:
         self.rec_key_edit.clear()
         self.accept()

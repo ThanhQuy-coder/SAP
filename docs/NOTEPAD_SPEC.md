@@ -1,9 +1,9 @@
 # SAP — Đặc Tả Nền Tảng Đa Ứng Dụng & Notepad Markdown (`NOTEPAD_SPEC`)
 
-* **Phiên bản tài liệu:** `1.0.0`
-* **Phạm vi:** Nền tảng đa ứng dụng SAP (`platform/`) và phân hệ **SAP Notepad** (`apps/notepad/`)
-* **Trạng thái:** Đã chốt thiết kế qua phỏng vấn yêu cầu (`/grill-me`)
-* **Liên quan:** [SPEC.md](SPEC.md) (lõi mật mã & bảo mật Vault), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md), [CI_CD.md](CI_CD.md)
+* **Phiên bản tài liệu:** `1.2.0`
+* **Phạm vi:** Nền tảng đa ứng dụng SAP (`platform/`) và các ứng dụng công việc tách biệt (**SAP Notepad**, **Dev Scratchpad**, **Work Scheduler**)
+* **Trạng thái:** Đã chốt thiết kế & triển khai tới **`V1.2.0`**
+* **Liên quan:** [SPEC.md](SPEC.md) (lõi mật mã & bảo mật Vault), [SECURITY_AUDIT.md](SECURITY_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md), [CI_CD.md](CI_CD.md)
 
 ---
 
@@ -25,10 +25,10 @@
 ### 2.1. Unified App Shell & Activity Rail
 
 * **Một cửa sổ chính (`MainShellWindow`)** dùng chung:
-  * Thanh điều hướng dọc bên trái (**Activity Rail**, rộng ~48–56 px) để chuyển tức thì giữa các module đã đăng ký (`Notepad`, `Vault`, và các ứng dụng công việc mở rộng sau này).
-  * Hệ thống **Theme (`dark.qss` / `light.qss`, `ThemePalette`)**, **Đa ngôn ngữ (`vi` / `en`)**, và **Settings UI** phân chia theo tab/nhóm (`Platform`, `Notepad`, `Vault`).
-  * **Biểu tượng trạng thái module trên Activity Rail:** Icon `Vault` hiển thị huy hiệu khóa/mở (🔒 / 🔓) giúp người dùng nhận biết trạng thái két mật khẩu mà không cần rời tab Notepad.
-* **Module khởi động:** Cấu hình trong `settings.json` mục `platform.startup_module`: `"last_used"` (mặc định), `"notepad"`, hoặc `"vault"`. Khi mở bằng tham số file (`SAP.exe note.md`), Shell luôn ưu tiên mở thẳng vào `Notepad`.
+  * Thanh điều hướng dọc bên trái (**Activity Rail**, rộng ~48–56 px) để chuyển tức thì giữa các module đã đăng ký (**Notepad** `Ctrl+1`, **Vault** `Ctrl+2`, **Dev Scratchpad** `Ctrl+3`, **Work Scheduler** `Ctrl+4`).
+  * Hệ thống **Theme (`dark.qss` / `light.qss`, `ThemePalette`)**, **Đa ngôn ngữ (`vi` / `en`)**, **System Tray** (thu nhỏ khi đóng & thông báo nhắc việc Windows) và **Settings UI** phân chia theo tab/nhóm (`Platform & Lock`, `Crypto & Backup`, `Notepad`).
+  * **Biểu tượng trạng thái module trên Activity Rail:** Icon `Vault` hiển thị huy hiệu khóa/mở (🔒 / 🔓); icon `Scheduler` hiển thị số công việc quá hạn để người dùng nhận biết ngay khi làm việc ở tab khác.
+* **Module khởi động:** Cấu hình trong `settings.json` mục `platform.startup_module`: `"last_used"` (mặc định), `"notepad"`, `"vault"`, hoặc `"scheduler"`. Khi mở bằng tham số file (`SAP.exe note.md`), Shell luôn ưu tiên mở thẳng vào `Notepad`. Hỗ trợ cờ `--minimized` (dành cho tùy chọn **Khởi động cùng Windows** HKCU `Run` không cần Admin) để chạy nền ở System Tray.
 
 ### 2.2. Command Palette (`Ctrl + Shift + P`)
 
@@ -40,7 +40,8 @@
 
 * **Tham số dòng lệnh (CLI):**
   * `SAP.exe` — mở cửa sổ chính theo `startup_module`.
-  * `SAP.exe --app <notepad|vault>` — mở trực tiếp module chỉ định.
+  * `SAP.exe --app <notepad|vault|scratchpad|scheduler>` — mở trực tiếp module chỉ định.
+  * `SAP.exe --minimized` — khởi động ẩn xuống System Tray (vẫn chạy polling nhắc việc Work Scheduler).
   * `SAP.exe <file1> [file2 ...]` — mở một hoặc nhiều tệp `.txt`/`.md` trong module Notepad.
   * Giữ nguyên `--check` và `--smoke` cho kiểm thử tự động và CI.
 * **Single-Instance IPC (Zero `QtNetwork` bloat):**
@@ -59,17 +60,21 @@
   "platform": {
     "startup_module": "last_used",
     "last_active_module": "notepad",
-    "single_instance": true
+    "single_instance": true,
+    "minimize_to_tray_on_close": false,
+    "enabled_modules": ["notepad", "vault", "scratchpad", "scheduler"]
   },
   "vault": {
     "recent_vaults": [],
     "auto_lock_minutes": 5,
     "clipboard_clear_seconds": 20,
-    "lock_on_minimize": false
+    "lock_on_minimize": false,
+    "quick_unlock_enabled": false
   },
   "notepad": {
     "font_family": "Consolas",
     "font_size": 11,
+    "zoom_percent": 100,
     "tab_size": 4,
     "word_wrap": true,
     "show_line_numbers": true,
@@ -147,7 +152,14 @@
   * **Auto-Pairing & Selection Wrap:** Tự động đóng cặp `**`, `*`, `` ` ``, `[ ]`, `( )`, `" "` khi gõ; nếu đang bôi đen đoạn text rồi bấm cặp ký tự hoặc nhấn phím tắt (`Ctrl+B`, `Ctrl+I`, `` Ctrl+` ``), tự động bọc đoạn text thay vì xóa mất.
   * **Phối hợp lớp Markdown không chồng chéo:** Tầng phân tích thuần Python phân tách độc lập `indent + quote + heading/list/task` để phối hợp `List`, `Quote`, `Task`, `Tab`, `Shift+Tab`, `Link`, `Table` không bị chồng tiền tố; highlighter bảo vệ `` `inline code` `` và URL link khỏi xung đột in nghiêng/gạch chéo.
   * **Task List Toggle (`Ctrl+Enter`):** Đảo nhanh `- [ ]` ↔ `- [x]` ngay tại dòng con trỏ (ngoài Code Block).
-  * **Thao tác dòng năng suất:** Di chuyển dòng/khối lên xuống (`Alt+Up` / `Alt+Down`), nhân bản dòng (`Ctrl+Shift+D`), thụt/giảm lề cả khối (`Tab` / `Shift+Tab` khi bôi đen nhiều dòng), thu phóng cỡ chữ (`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+Wheel`).
+  * **Thao tác dòng năng suất:** Di chuyển dòng/khối lên xuống (`Alt+Up` / `Alt+Down`), nhân bản dòng (`Ctrl+Shift+D`), thụt/giảm lề cả khối (`Tab` / `Shift+Tab` khi bôi đen nhiều dòng).
+* **Phóng to / Thu nhỏ đồng bộ (`50%–250%`, bước `10%`, `V1.2.0`):**
+  * Điều khiển qua `Ctrl + =` / `Ctrl + +` / `Ctrl + Shift + =`, `Ctrl + -`, `Ctrl + 0`, `Ctrl + Wheel` (trên **cả** Raw Editor lẫn Markdown Preview), Command Palette hoặc cụm nút **`- | 100% | +`** trên Status Bar.
+  * Áp dụng đồng bộ sang toàn bộ tab đang mở và tab mở mới; phóng to đồng thời cỡ chữ Raw Editor và cỡ chữ + độ rộng bảng/ảnh trên Markdown Preview (nhưng **không** ảnh hưởng kích thước chữ in cố định `16pt/14pt/13pt` khi Export PDF); tự động lưu debounce vào `notepad.zoom_percent` trong `settings.json`.
+* **Dán ảnh chụp màn hình cục bộ vào Markdown (`Ctrl + V`, `V1.2.0`):**
+  * Khi Clipboard chứa `QImage` và tab hiện tại là tệp Markdown (`.md`/`.markdown`/`.mdown`), Notepad lưu ảnh PNG atomic (`tmp` + `fsync` + `os.replace`) vào thư mục tương đối **`./assets/img_YYYYMMDD_HHMMSS.png`** cạnh tệp `.md` (tự đánh hậu tố `_1`, `_2` nếu trùng tên) và chèn cú pháp `![](assets/...)`.
+  * Nếu tab `.md` đang ở trạng thái *Untitled* (chưa lưu ra đĩa), SAP nhắc hộp thoại **Save As** trước để xác định thư mục gốc; nếu người dùng bấm Hủy thì hủy thao tác dán gọn gàng, không sinh tệp rác.
+  * Ảnh trong `./assets/` hiển thị trực tiếp và tự co giãn theo khung `QTextBrowser` (lẫn Export PDF nội bộ), đồng thời **giữ nguyên 100% lớp khiên chặn tải tài nguyên mạng `http`/`https`/`ftp`/`data` và path traversal `../`** trên `MarkdownPreviewPane.loadResource()`. Tab `.txt` thuần túy bỏ qua dữ liệu ảnh.
 * **Format Toolbar gọn nhẹ:**
   * Sử dụng `FlowLayout` giống thanh công cụ hiện tại của SAP để tự xuống dòng gọn trên màn hình nhỏ: `H1/H2/H3`, `Bold`, `Italic`, `Strike`, `Code`, `Code Block`, `Quote`, `Bullet`, `Numbered`, `Task`, `Link`, `Table`, kèm bộ chuyển chế độ `Edit | Split | Preview`.
 
@@ -165,8 +177,8 @@
     * Blockquote có thanh nhấn trái `accent` + nền dịu.
     * Danh sách dấu chấm / đánh số đặt khoảng cách giữa ký hiệu và chữ ~`1,27 cm` (`48px`), thụt lề đoạn văn `\t` kiểu Word được giữ nguyên trong preview.
     * Task list (`[ ]` / `[x]`) hiển thị dạng **Task Card** hiện đại (loại bỏ dấu chấm đầu dòng, viền trái nhấn màu trạng thái, ô checkbox căn giữa và gạch ngang chữ khi hoàn thành).
-* **Hiệu năng & Đồng bộ cuộn:**
-  * Debounce cập nhật preview `150 ms` sau lần gõ cuối; đối với tài liệu vượt ngưỡng `min(large_file_preview_limit_bytes, 16 KB)`, tự động đẩy render sang `QThreadPool` theo generation counter để không bao giờ block GUI thread (`50 KB` chỉ `~307 ms` trong worker).
+  * **Hiệu năng & Đồng bộ cuộn:**
+  * Debounce cập nhật preview `150 ms` sau lần gõ cuối; đối với tài liệu vượt ngưỡng `min(large_file_preview_limit_bytes, 16 KB)` (cấu hình trần tối đa tại `large_file_preview_limit_bytes`), tự động đẩy render sang `QThreadPool` theo generation counter để không bao giờ block GUI thread (`50 KB` chỉ `~307 ms` trong worker).
   * Đồng bộ vị trí cuộn theo tỷ lệ phần trăm giữa khung Editor và khung Preview (có nút bật/tắt Sync Scroll); lưu giữ bộ lọc đường dẫn, chỉ tính lại `DocumentStats` theo debounce `180 ms` khi gõ, và cập nhật cursor trực tiếp `update_cursor` (`O(1)`) khi di chuyển con trỏ.
 
 ### 4.4. Find & Replace và Status Bar
@@ -174,11 +186,13 @@
 * **Find & Replace Bar (`Ctrl+F` / `Ctrl+H`):**
   * Thanh tìm kiếm gắn gọn ở đầu/cuối editor (không mở modal che khuất văn bản).
   * Hỗ trợ: Match Case (`Aa`), Whole Word (`\b`), **Regular Expression (`.*`)** kèm báo lỗi cú pháp regex nhẹ nhàng nếu biểu thức chưa hợp lệ, điều hướng `Enter` / `Shift+Enter` (`F3` / `Shift+F3`), hiển thị `idx / total`, `Replace` và `Replace All` trong 1 thao tác Undo.
-* **Status Bar:** `Ln X, Col Y` | `Words` | `Chars` | `~Read time` | `Encoding` | `EOL (CRLF/LF)` | `Indent (Spaces: 4)` | `Saved / Modified`.
+* **Status Bar:** `Ln X, Col Y` | `Words` | `Chars` | `~Read time` | `- | 100% | +` (Zoom) | `Auto-Save` | `Saved / Modified` | `Encoding` | `EOL (CRLF/LF)`.
 
 ---
 
-## 5. Đặc Tả Mở Rộng Năng Suất Công Việc — Pha 2 (Work Workspace)
+## 5. Đặc Tả Năng Suất & Các Ứng Dụng Công Việc Mở Rộng (`M10` – `V1.2.0`)
+
+### 5.1. Work Workspace trong Notepad (`M10`)
 
 1. **File Explorer & Folder Tree Sidebar (Có thể ẩn/hiện qua `Ctrl+B` phụ hoặc `Ctrl+Shift+E`):**
    * Quét thư mục workspace bằng `os.scandir` (`~8.5 ms` cho ~300 node, nhanh hơn ~31× so với `Path.iterdir`) và hoãn quét (`defer_scan`) lúc khởi động nếu đang mở tab Ghi chú; mở thư mục làm việc (`Open Folder...`), dán nhanh đường dẫn thư mục, định vị thư mục của ghi chú đang mở, hoặc quay lên 1 cấp thư mục (`Up`, `Alt+Up`); nhấn đúp vào thư mục để đi sâu vào thư mục đó như Windows Explorer.
@@ -194,7 +208,24 @@
    * Theo dõi thay đổi từ tiến trình ngoài (`git pull`, trình biên tập khác) cho các tab đã gắn đường dẫn đĩa; khi nội dung đĩa đổi khác hash lần đọc/lưu cuối, hiển thị thanh thông báo không chặn (non-blocking info bar) cho phép **Reload from Disk** hoặc **Keep Current Buffer**.
 5. **Export HTML & PDF (Zero `QtWebEngine`/`QtPdf`):**
    * **Export `.html`:** Xuất bản HTML tự chứa (embedded CSS theo Dark hoặc Light theme tùy chọn); thao tác từ menu/Command Palette chạy nền trên `QThreadPool`.
-   * **Export `.pdf`:** Worker `QThreadPool` render trước tài liệu HTML theo light palette, sau đó `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) xuất PDF sạch đẹp chuẩn cỡ chữ (`H1 = 16pt`, `H2–H6 = 14pt`, chữ thường `13pt`) và ghi atomic kèm thông báo nổi `FloatingToast` có nút mở thư mục đích.
+   * **Export `.pdf`:** Worker `QThreadPool` render trước tài liệu HTML theo light palette, sau đó `PySide6.QtGui.QPdfWriter` + `QTextDocument` (có sẵn trong `PySide6-Essentials`) xuất PDF sạch đẹp chuẩn cỡ chữ (`H1 = 16pt`, `H2–H6 = 14pt`, chữ thường `13pt`, hỗ trợ nhúng ảnh cục bộ cùng thư mục nhưng chặn URL mạng/traversal) và ghi atomic kèm thông báo nổi `FloatingToast` có nút mở thư mục đích.
+
+### 5.2. Dev Scratchpad (`apps/scratchpad/`, nâng cấp `V1.2.0`)
+
+Module tiện ích lập trình viên 100% offline gồm 3 tab độc lập:
+
+1. **Quick Transforms:** Format/Minify JSON, Base64 UTF-8 Encode/Decode, URL Encode/Decode, UUID v4, Unix Timestamp converter, SHA-256 / SHA-512, đảo chiều Output → Input.
+2. **Offline JWT Decoder:** Dán token JWT (hỗ trợ cả tiền tố `Bearer `) để tách trực tiếp **Header** & **Payload** (định dạng JSON, UTF-8), quy đổi tự động **`iat` / `exp` / `nbf`** sang **giờ địa phương kèm UTC offset**, gắn **banner đỏ** báo ngay khi token đã hết hạn và cảnh báo vàng với `alg=none` hoặc token không có chữ ký. Không verify chữ ký qua mạng, không lưu log.
+3. **Text Diff:** So sánh trực quan **Side-by-Side** hoặc **Unified Diff** giữa hai văn bản, tô màu dòng thêm/xóa/thay đổi, thống kê số dòng thay đổi, tùy chọn `Ignore Whitespace`, `Ignore Case` và làm sạch HTML chống XSS khi render lên `QTextBrowser`.
+
+### 5.3. Windows Work Scheduler & System Tray (`apps/scheduler/`, `V1.2.0`)
+
+Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridge 100%** với Password Vault:
+
+* **Lưu trữ độc lập:** Tệp JSON `%LOCALAPPDATA%\SAP\scheduler\tasks.json` ghi atomic (`.tmp` + `fsync` + `os.replace`).
+* **Lược đồ công việc (`ScheduledTask`):** Tiêu đề, ghi chú mô tả việc cần làm, mốc thời gian địa phương (`due_at`), mức ưu tiên (`Thấp / Trung bình / Cao`), chu kỳ lặp (`Một lần / Hàng ngày / Ngày làm việc T2–T6 / Hàng tuần`), và **đường dẫn tệp `.md` liên kết** (chọn từ đĩa, chọn nhanh từ các tab `.md` đang mở trong Notepad, hoặc tạo mới `.md` theo mẫu có sẵn).
+* **Dashboard & Badge:** Phân nhóm *Tất cả / Hôm nay / Sắp tới / Quá hạn / Đã hoàn thành*, thẻ KPI đếm nhanh, tìm kiếm theo từ khóa, khung **xem trước nội dung `.md`** ngay tại Dashboard và nút **Mở tệp `.md`** để chuyển sang `NotepadModule` và mở đúng tệp đó.
+* **Nhắc việc nền & System Tray:** `QTimer` (chu kỳ `5s`, chỉ đánh thức `poll_due_tasks()` phát tín hiệu duy nhất 1 lần cho mỗi lần đến hạn) kích hoạt thông báo **Windows System Tray (`QSystemTrayIcon`)** và **Reminder Popup** không chặn (hiện ghi chú, xem trước `.md`, nút `Mở .md`, `Hoàn thành`, `Hoãn 5 / 15 / 30 phút`). Hỗ trợ tùy chọn *Thu nhỏ về khay hệ thống khi đóng* và *Khởi động cùng Windows* qua HKCU `Run` (`--minimized`).
 
 ---
 
@@ -206,15 +237,17 @@
 | :--- | :--- | :--- |
 | **Shell (Toàn cục)** | `F1` | Mở **Hướng dẫn sử dụng** trong ứng dụng |
 | **Shell (Toàn cục)** | `Ctrl + Shift + P` | Mở **Command Palette** |
-| **Shell (Toàn cục)** | `Ctrl + 1` / `Ctrl + 2` | Chuyển nhanh sang `Notepad` / `Vault` |
+| **Shell (Toàn cục)** | `Ctrl + 1` / `2` / `3` / `4` | Chuyển nhanh sang `Notepad` / `Vault` / `Dev Scratchpad` / `Work Scheduler` |
 | **Shell (Toàn cục)** | `Ctrl + Alt + L` | Khóa khẩn cấp **Vault** từ bất kỳ màn hình nào |
-| **Shell (Toàn cục)** | `Ctrl + ,` | Mở Cài đặt (`Platform` / `Notepad` / `Vault`) |
+| **Shell (Toàn cục)** | `Ctrl + ,` | Mở Cài đặt (`Appearance · Lock` / `Crypto · Backup` / `Notepad`) |
 | **Notepad** | `Ctrl + N` / `Ctrl + T` | Tạo tab ghi chú mới |
 | **Notepad** | `Ctrl + O` | Mở tệp `.txt` / `.md` |
 | **Notepad** | `Ctrl + S` / `Ctrl + Shift + S` | Lưu / Lưu thành tệp khác |
 | **Notepad** | `Ctrl + W` / `Ctrl + Shift + T` | Đóng tab / Mở lại tab vừa đóng |
 | **Notepad** | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Chuyển giữa các tab ghi chú đang mở |
 | **Notepad** | `Tab` / `Shift + Tab` | Thụt lề kiểu Word (`~1,27 cm`) / Giảm lề |
+| **Notepad** | `Ctrl + =` (`+`) / `Ctrl + -` / `Ctrl + 0` / `Ctrl + Wheel` | Phóng to / Thu nhỏ / Đặt lại `100%` đồng bộ (`50%–250%`) |
+| **Notepad** | `Ctrl + V` *(ảnh Clipboard)* | Lưu ảnh PNG vào `./assets/img_YYYYMMDD_HHMMSS.png` & chèn `![](assets/...)` |
 | **Notepad** | `Ctrl + F` / `Ctrl + H` | Tìm kiếm / Tìm & Thay thế (Regex) |
 | **Notepad** | `Ctrl + \` | Chuyển vòng chế độ `Edit -> Split -> Preview` |
 | **Notepad** | `Ctrl + B` / `Ctrl + I` / `` Ctrl + ` `` / `Ctrl + K` | Bôi đậm / In nghiêng / Inline Code / Chèn Link |
@@ -222,7 +255,7 @@
 | **Notepad (Sidebar)** | `F2` / `Delete` / `Alt + Up` | Đổi tên trực tiếp / Xóa vào Thùng rác / Quay lên 1 cấp thư mục |
 | **Notepad** | `Alt + Up` / `Alt + Down` | Di chuyển dòng lên / xuống |
 | **Notepad (Pha 2)** | `Ctrl + Shift + E` / `Ctrl + Shift + F` | Bật tắt Folder Sidebar / Tìm xuyên thư mục |
-| **Vault (khi focus)** | `Ctrl + F`, `Ctrl + N`, `Ctrl + C`, `Ctrl + Shift + C`, `Ctrl + L` | Giữ nguyên 100% hành vi hiện hành trong `MainVaultView` |
+| **Vault (khi focus)** | `Ctrl + F`, `Ctrl + N`, `Ctrl + L`, nút **UI Copy** | Tìm kiếm / Thêm mới / Khóa Vault; sao chép qua nút UI Copy chống `Win+V` & auto-clear (`Ctrl+C` thủ công bị chặn) |
 
 ---
 

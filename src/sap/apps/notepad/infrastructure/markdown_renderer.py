@@ -423,9 +423,14 @@ def _preprocess_word_indents(markdown_text: str, sentinel: str) -> str:
     return result
 
 
-@lru_cache(maxsize=8)
-def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
-    """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette."""
+@lru_cache(maxsize=64)
+def build_preview_css(
+    theme_name: str,
+    *,
+    for_pdf: bool = False,
+    zoom_percent: int = 100,
+) -> str:
+    """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette and zoom."""
     p = get_palette("light" if for_pdf else theme_name)
     is_dark = p.name == "dark" and not for_pdf
     preview_bg = "#111726" if is_dark else "#ffffff"
@@ -449,20 +454,22 @@ def build_preview_css(theme_name: str, *, for_pdf: bool = False) -> str:
         indent_3 = "108pt"
         indent_4 = "144pt"
         line_h = "1.55"
+        h3_fs = h_other_fs
+        h4_fs = h_other_fs
     else:
-        body_fs = "14px"
-        h1_fs = "24px"
-        h_other_fs = "19px"
-        code_fs = "13px"
-        task_icon_fs = "16px"
-        indent_unit = "48px"
-        indent_2 = "96px"
-        indent_3 = "144px"
-        indent_4 = "192px"
+        scale = max(50, min(250, int(zoom_percent))) / 100.0
+        body_fs = f"{max(7, round(14 * scale))}px"
+        h1_fs = f"{max(12, round(24 * scale))}px"
+        h_other_fs = f"{max(10, round(19 * scale))}px"
+        h3_fs = f"{max(9, round(16 * scale))}px"
+        h4_fs = f"{max(7, round(14 * scale))}px"
+        code_fs = f"{max(7, round(13 * scale))}px"
+        task_icon_fs = f"{max(8, round(16 * scale))}px"
+        indent_unit = f"{max(20, round(48 * scale))}px"
+        indent_2 = f"{max(40, round(96 * scale))}px"
+        indent_3 = f"{max(60, round(144 * scale))}px"
+        indent_4 = f"{max(80, round(192 * scale))}px"
         line_h = "1.68"
-
-    h3_fs = h_other_fs if for_pdf else "16px"
-    h4_fs = h_other_fs if for_pdf else "14px"
 
     return f"""
         body {{
@@ -647,10 +654,11 @@ class MarkdownItRenderer:
         *,
         theme_name: str,
         for_pdf: bool = False,
+        zoom_percent: int = 100,
     ) -> str:
         """Render full themed HTML5 document ready for QTextBrowser, HTML export, or PDF."""
         body = self.render_body_html(markdown_text)
-        css = build_preview_css(theme_name, for_pdf=for_pdf)
+        css = build_preview_css(theme_name, for_pdf=for_pdf, zoom_percent=zoom_percent)
         return (
             "<!DOCTYPE html>"
             '<html><head><meta charset="utf-8">'

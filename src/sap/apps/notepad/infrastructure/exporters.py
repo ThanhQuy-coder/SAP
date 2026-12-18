@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import urllib.parse
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QMarginsF
+from PySide6.QtCore import QMarginsF, Qt, QUrl
 from PySide6.QtGui import (
     QFont,
+    QImage,
     QPageLayout,
     QPageSize,
     QPdfWriter,
@@ -77,7 +79,43 @@ def export_markdown_html(
     return resolved
 
 
-def write_rendered_html_to_pdf(dest: Path, html_doc: str) -> Path:
+class _OfflinePdfTextDocument(QTextDocument):
+    """QTextDocument blocking remote network loads while resolving safe local assets."""
+
+    def __init__(self, base_dir: Path | None = None) -> None:
+        super().__init__()
+        self._base_dir = base_dir.resolve() if base_dir is not None else None
+
+    def loadResource(self, res_type: int, name: QUrl) -> object:  # type: ignore[override]
+        scheme = name.scheme().lower()
+        if scheme in {"http", "https", "ftp", "data", "javascript", "vbscript"}:
+            return None
+        if self._base_dir is not None and not name.isEmpty():
+            raw_path = name.toLocalFile() if scheme == "file" else urllib.parse.unquote(name.path())
+            rel = Path(raw_path)
+            candidate = rel if rel.is_absolute() else (self._base_dir / rel)
+            try:
+                resolved = candidate.resolve()
+                if resolved.is_relative_to(self._base_dir) and resolved.is_file():
+                    if res_type == int(QTextDocument.ResourceType.ImageResource):
+                        img = QImage(str(resolved))
+                        if not img.isNull() and img.width() > 620:
+                            return img.scaledToWidth(
+                                620, Qt.TransformationMode.SmoothTransformation
+                            )
+                        return img if not img.isNull() else None
+                    return super().loadResource(res_type, QUrl.fromLocalFile(str(resolved)))
+            except OSError:
+                return None
+        return None
+
+
+def write_rendered_html_to_pdf(
+    dest: Path,
+    html_doc: str,
+    *,
+    base_dir: Path | None = None,
+) -> Path:
     """Print pre-rendered HTML5 into an A4 PDF file atomically on the GUI thread."""
     resolved = dest.resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)
@@ -89,7 +127,7 @@ def write_rendered_html_to_pdf(dest: Path, html_doc: str) -> Path:
         writer.setPageMargins(QMarginsF(16, 16, 16, 16), QPageLayout.Unit.Millimeter)
         writer.setTitle(resolved.stem)
 
-        doc = QTextDocument()
+        doc = _OfflinePdfTextDocument(base_dir=base_dir)
         doc.setDefaultFont(QFont("Segoe UI", 13))
         doc.setHtml(html_doc)
         _normalize_pdf_typography(doc)
@@ -110,8 +148,9 @@ def export_markdown_pdf(
     *,
     theme_name: str,
     renderer: MarkdownItRenderer,
+    base_dir: Path | None = None,
 ) -> Path:
     """Export rendered Markdown to PDF atomically using PySide6.QtGui.QPdfWriter."""
     _ = theme_name  # PDF print output always uses clean light paper palette
     html_doc = renderer.render_html(markdown_text, theme_name="light", for_pdf=True)
-    return write_rendered_html_to_pdf(dest, html_doc)
+    return write_rendered_html_to_pdf(dest, html_doc, base_dir=base_dir)

@@ -447,7 +447,7 @@ def test_app_version_sync_and_offscreen_splash_guard(monkeypatch: pytest.MonkeyP
 
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
     pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-    assert __version__ == "1.1.2"
+    assert __version__ == "1.2.0"
     assert pyproject_data["project"]["version"] == __version__
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")

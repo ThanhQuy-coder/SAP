@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QMimeData, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QImage,
     QKeyEvent,
     QPainter,
     QPaintEvent,
@@ -67,6 +68,8 @@ class PlainCodeEditor(QPlainTextEdit):
 
     cursor_coords_changed = Signal(int, int)
     zoom_changed = Signal(int)
+    zoom_delta_requested = Signal(int)
+    image_paste_requested = Signal(object)
 
     def __init__(
         self,
@@ -85,7 +88,10 @@ class PlainCodeEditor(QPlainTextEdit):
         self.setObjectName("CodeEditor")
         self._theme_name = theme_name
         self._base_font_family = font_family
-        self._font_size = font_size
+        self._base_font_size = max(8, min(32, font_size))
+        self._font_size = self._base_font_size
+        self._zoom_percent = 100
+        self._delegate_zoom = False
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
         self._markdown_mode = markdown_mode
@@ -128,6 +134,20 @@ class PlainCodeEditor(QPlainTextEdit):
         self._rebuild_match_selections()
         self._refresh_extra_selections()
 
+    def _apply_editor_font(self, point_size: float) -> None:
+        safe_family = re.sub(r"[\"'`;{}\r\n]", "", self._base_font_family).strip() or "Consolas"
+        font = QFont(safe_family)
+        font.setPointSizeF(point_size)
+        font.setStyleHint(QFont.StyleHint.Monospace)
+        self.setFont(font)
+        self.document().setDefaultFont(font)
+        # Override app-level QWidget font-size in dark/light QSS without dropping theme colors.
+        self.setStyleSheet(
+            f'QPlainTextEdit#CodeEditor {{ font-family: "{safe_family}", monospace; '
+            f"font-size: {point_size:.1f}pt; }}"
+        )
+        self.ensurePolished()
+
     def apply_editor_preferences(
         self,
         *,
@@ -140,14 +160,14 @@ class PlainCodeEditor(QPlainTextEdit):
     ) -> None:
         """Apply font, tab width, wrap mode, auto-pairing, and gutter visibility."""
         self._base_font_family = font_family
-        self._font_size = max(8, min(32, font_size))
+        self._base_font_size = max(8, min(32, font_size))
+        scaled_pt = max(6.0, min(48.0, self._base_font_size * self._zoom_percent / 100.0))
+        self._font_size = max(8, min(32, round(scaled_pt)))
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
         self._auto_pair = auto_pair
 
-        font = QFont(self._base_font_family, self._font_size)
-        font.setStyleHint(QFont.StyleHint.Monospace)
-        self.setFont(font)
+        self._apply_editor_font(scaled_pt)
         self.document().setDocumentMargin(14)
         self._apply_tab_stop_distance()
         self.setLineWrapMode(
@@ -159,15 +179,28 @@ class PlainCodeEditor(QPlainTextEdit):
         self._update_line_number_area_width()
         self._line_number_area.update()
 
+    def set_delegate_zoom(self, delegate: bool) -> None:
+        """Control whether Ctrl+Wheel emits zoom_delta_requested without local step."""
+        self._delegate_zoom = delegate
+
+    def set_zoom_percent(self, percent: int) -> None:
+        """Apply synchronized percentage zoom (50%..250%) relative to base font size."""
+        clamped = max(50, min(250, int(percent)))
+        self._zoom_percent = clamped
+        scaled_pt = max(6.0, min(48.0, self._base_font_size * clamped / 100.0))
+        self._font_size = max(8, min(32, round(scaled_pt)))
+        self._apply_editor_font(scaled_pt)
+        self._apply_tab_stop_distance()
+        self._update_line_number_area_width()
+        self.zoom_changed.emit(clamped)
+
     def set_font_size(self, size: int) -> None:
         """Set editor font size clamped between 8pt and 32pt."""
         clamped = max(8, min(32, size))
         if clamped == self._font_size:
             return
         self._font_size = clamped
-        font = self.font()
-        font.setPointSize(clamped)
-        self.setFont(font)
+        self._apply_editor_font(float(clamped))
         self._apply_tab_stop_distance()
         self._update_line_number_area_width()
         self.zoom_changed.emit(clamped)
@@ -553,11 +586,27 @@ class PlainCodeEditor(QPlainTextEdit):
     def wheelEvent(self, event: QWheelEvent) -> None:
         """Support Ctrl+Wheel zooming smoothly."""
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            delta = 1 if event.angleDelta().y() > 0 else -1
-            self.adjust_zoom(delta)
+            delta = 10 if event.angleDelta().y() > 0 else -10
+            if not self._delegate_zoom:
+                self.set_zoom_percent(self._zoom_percent + delta)
+            self.zoom_delta_requested.emit(delta)
             event.accept()
             return
         super().wheelEvent(event)
+
+    def insertFromMimeData(self, source: QMimeData) -> None:
+        """Intercept clipboard images in Markdown mode and delegate atomic asset save."""
+        if (
+            self._markdown_mode
+            and source.hasImage()
+            and not (source.hasText() and source.text().strip())
+        ):
+            raw = source.imageData()
+            img = raw if isinstance(raw, QImage) else QImage(raw)
+            if not img.isNull():
+                self.image_paste_requested.emit(img)
+                return
+        super().insertFromMimeData(source)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Handle Word-like Tab indent, smart Markdown newlines, and delimiter auto-pairing."""

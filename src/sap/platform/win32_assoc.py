@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 SUPPORTED_OPEN_WITH_EXTENSIONS = (".md", ".markdown", ".txt")
+WINDOWS_RUN_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+WINDOWS_RUN_VALUE_NAME = "SAPWorkPlatform"
 
 
 @runtime_checkable
@@ -29,6 +31,10 @@ class RegistryBackendPort(Protocol):
 
     def get_named_value(self, subkey: str, name: str) -> str | None:
         """Read named REG_SZ value for ``subkey``, or None if absent."""
+        ...
+
+    def delete_named_value(self, subkey: str, name: str) -> None:
+        """Delete a single named value under ``subkey`` if present."""
         ...
 
     def delete_tree(self, subkey: str) -> None:
@@ -54,6 +60,9 @@ class InMemoryRegistryBackend:
 
     def get_named_value(self, subkey: str, name: str) -> str | None:
         return self.named_values.get((subkey, name))
+
+    def delete_named_value(self, subkey: str, name: str) -> None:
+        self.named_values.pop((subkey, name), None)
 
     def delete_tree(self, subkey: str) -> None:
         prefix = subkey.rstrip("\\") + "\\"
@@ -91,6 +100,22 @@ class Win32HkcuRegistryBackend:
                 return str(val)
         except OSError:
             return None
+
+    def delete_named_value(self, subkey: str, name: str) -> None:
+        if sys.platform != "win32":
+            return
+        import winreg
+
+        with (
+            contextlib.suppress(OSError),
+            winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                subkey,
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as key,
+        ):
+            winreg.DeleteValue(key, name)
 
     def delete_tree(self, subkey: str) -> None:
         if sys.platform != "win32":
@@ -186,3 +211,33 @@ def unregister_open_with_sap(backend: RegistryBackendPort | None = None) -> None
         reg.delete_tree(_shell_subkey(ext))
     if backend is None:
         _notify_shell_assoc_changed()
+
+
+def resolve_sap_autostart_command() -> str:
+    """Return command string for launching SAP minimized on Windows user logon."""
+    if getattr(sys, "frozen", False):
+        return f'"{Path(sys.executable).resolve()}" --minimized'
+    return f'"{Path(sys.executable).resolve()}" -m sap.main --minimized'
+
+
+def is_windows_autostart_enabled(backend: RegistryBackendPort | None = None) -> bool:
+    """Return True if HKCU Run autostart entry for SAP Work Platform exists."""
+    reg = backend or Win32HkcuRegistryBackend()
+    return reg.get_named_value(WINDOWS_RUN_SUBKEY, WINDOWS_RUN_VALUE_NAME) is not None
+
+
+def register_windows_autostart(
+    *,
+    launch_command: str | None = None,
+    backend: RegistryBackendPort | None = None,
+) -> None:
+    """Register opt-in per-user Windows HKCU Run entry (no Admin rights needed)."""
+    reg = backend or Win32HkcuRegistryBackend()
+    cmd = launch_command or resolve_sap_autostart_command()
+    reg.set_named_value(WINDOWS_RUN_SUBKEY, WINDOWS_RUN_VALUE_NAME, cmd)
+
+
+def unregister_windows_autostart(backend: RegistryBackendPort | None = None) -> None:
+    """Remove only SAPWorkPlatform from HKCU Run without disturbing other startup entries."""
+    reg = backend or Win32HkcuRegistryBackend()
+    reg.delete_named_value(WINDOWS_RUN_SUBKEY, WINDOWS_RUN_VALUE_NAME)

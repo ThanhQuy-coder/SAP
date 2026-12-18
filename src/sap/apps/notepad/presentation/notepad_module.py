@@ -98,6 +98,10 @@ class NotepadModule(QWidget):
         """Open external file paths (CLI / IPC / Drag-Drop) in Notepad tabs."""
         self.workspace_view.open_files(paths)
 
+    def open_md_paths(self) -> list[Path]:
+        """Return disk paths of currently open Markdown tabs."""
+        return self.workspace_view.open_md_paths()
+
     def on_activate(self) -> None:
         """Focus active editor when switching to Notepad."""
         editor = self.workspace_view.current_editor()
@@ -212,6 +216,31 @@ class NotepadModule(QWidget):
                 action_id="notepad.toggle_auto_save",
                 title=t("notepad.cmd_toggle_auto_save"),
                 callback=self.workspace_view.toggle_auto_save,
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.zoom_in",
+                title=t("notepad.cmd_zoom_in"),
+                shortcut="Ctrl+=",
+                callback=lambda: self.workspace_view.set_zoom_percent(
+                    self.workspace_view.zoom_percent + 10
+                ),
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.zoom_out",
+                title=t("notepad.cmd_zoom_out"),
+                shortcut="Ctrl+-",
+                callback=lambda: self.workspace_view.set_zoom_percent(
+                    self.workspace_view.zoom_percent - 10
+                ),
+                category=cat,
+            ),
+            CommandAction(
+                action_id="notepad.zoom_reset",
+                title=t("notepad.cmd_zoom_reset"),
+                shortcut="Ctrl+0",
+                callback=lambda: self.workspace_view.set_zoom_percent(100),
                 category=cat,
             ),
         ]

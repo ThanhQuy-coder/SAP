@@ -18,6 +18,9 @@ class NotepadStatusBar(QFrame):
     encoding_selected = Signal(object)  # EncodingKind
     line_ending_toggled = Signal()
     auto_save_toggled = Signal()
+    zoom_out_requested = Signal()
+    zoom_reset_requested = Signal()
+    zoom_in_requested = Signal()
 
     def __init__(
         self,
@@ -37,6 +40,7 @@ class NotepadStatusBar(QFrame):
         self._empty = False
         self._auto_save = True
         self._auto_save_interval_s = 4
+        self._zoom_percent = 100
 
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 3, 10, 3)
@@ -71,9 +75,26 @@ class NotepadStatusBar(QFrame):
         self.auto_save_btn.setObjectName("StatusChipButton")
         self.auto_save_btn.clicked.connect(self.auto_save_toggled.emit)
 
+        self.zoom_out_btn = QPushButton("-", self)
+        self.zoom_out_btn.setObjectName("StatusChipButton")
+        self.zoom_out_btn.setFixedWidth(26)
+        self.zoom_out_btn.clicked.connect(self.zoom_out_requested.emit)
+
+        self.zoom_reset_btn = QPushButton("100%", self)
+        self.zoom_reset_btn.setObjectName("StatusChipButton")
+        self.zoom_reset_btn.clicked.connect(self.zoom_reset_requested.emit)
+
+        self.zoom_in_btn = QPushButton("+", self)
+        self.zoom_in_btn.setObjectName("StatusChipButton")
+        self.zoom_in_btn.setFixedWidth(26)
+        self.zoom_in_btn.clicked.connect(self.zoom_in_requested.emit)
+
         row.addWidget(self.cursor_lbl)
         row.addWidget(self.stats_lbl)
         row.addStretch()
+        row.addWidget(self.zoom_out_btn)
+        row.addWidget(self.zoom_reset_btn)
+        row.addWidget(self.zoom_in_btn)
         row.addWidget(self.auto_save_btn)
         row.addWidget(self.state_lbl)
         row.addWidget(self.encoding_btn)
@@ -99,6 +120,14 @@ class NotepadStatusBar(QFrame):
         self._auto_save = enabled
         self._auto_save_interval_s = max(3, min(5, interval_seconds))
         self.retranslate_ui()
+
+    def set_zoom_percent(self, percent: int) -> None:
+        """Update displayed zoom percentage and min/max button states."""
+        clamped = max(50, min(250, int(percent)))
+        self._zoom_percent = clamped
+        self.zoom_reset_btn.setText(f"{clamped}%")
+        self.zoom_out_btn.setEnabled(clamped > 50)
+        self.zoom_in_btn.setEnabled(clamped < 250)
 
     def update_cursor(self, line: int, col: int) -> None:
         """Update only the cursor Ln/Col indicator without re-formatting document stats."""
@@ -197,3 +226,6 @@ class NotepadStatusBar(QFrame):
         else:
             self.auto_save_btn.setText(t("notepad.auto_save_off_chip"))
         self.auto_save_btn.setToolTip(t("notepad.auto_save_toggle_tooltip"))
+        self.zoom_out_btn.setToolTip(t("notepad.zoom_out_tooltip"))
+        self.zoom_reset_btn.setToolTip(t("notepad.zoom_reset_tooltip"))
+        self.zoom_in_btn.setToolTip(t("notepad.zoom_in_tooltip"))

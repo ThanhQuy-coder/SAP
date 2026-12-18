@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import os
+import uuid
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QFileSystemWatcher,
+    QIODevice,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import (
+    QDragEnterEvent,
+    QDropEvent,
+    QImage,
+    QImageWriter,
+    QKeySequence,
+    QShortcut,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -44,6 +63,7 @@ from sap.apps.notepad.core import (
     LineEnding,
     NotepadDocument,
     ViewMode,
+    build_pasted_image_relpath,
     compute_document_stats,
     extract_markdown_headings,
     is_markdown_path,
@@ -119,6 +139,7 @@ class NotepadWorkspaceView(QWidget):
         self._saving_active = False
         self._cached_stats: dict[str, DocumentStats] = {}
         self._export_worker: WorkerRunnable | None = None
+        self._zoom_percent = max(50, min(250, int(settings.notepad.zoom_percent)))
 
         self.setAcceptDrops(True)
 
@@ -373,6 +394,7 @@ class NotepadWorkspaceView(QWidget):
             settings.notepad.auto_save,
             settings.notepad.auto_save_interval_seconds,
         )
+        self.status_bar.set_zoom_percent(self._zoom_percent)
         root.addWidget(self.status_bar)
 
         self.export_toast = FloatingToast(
@@ -407,6 +429,11 @@ class NotepadWorkspaceView(QWidget):
         self._saving_pulse_timer.setSingleShot(True)
         self._saving_pulse_timer.setInterval(320)
         self._saving_pulse_timer.timeout.connect(self._finish_saving_pulse)
+
+        self._zoom_save_timer = QTimer(self)
+        self._zoom_save_timer.setSingleShot(True)
+        self._zoom_save_timer.setInterval(400)
+        self._zoom_save_timer.timeout.connect(self._persist_zoom_setting)
 
         # Wire UI events
         self.sidebar_toggle_btn.toggled.connect(self.set_sidebar_visible)
@@ -490,6 +517,9 @@ class NotepadWorkspaceView(QWidget):
         self.status_bar.encoding_selected.connect(self._on_encoding_selected)
         self.status_bar.line_ending_toggled.connect(self._on_eol_toggled)
         self.status_bar.auto_save_toggled.connect(self.toggle_auto_save)
+        self.status_bar.zoom_out_requested.connect(lambda: self._adjust_zoom(-10))
+        self.status_bar.zoom_reset_requested.connect(self._reset_zoom)
+        self.status_bar.zoom_in_requested.connect(lambda: self._adjust_zoom(10))
 
         # Scoped module shortcuts (never steal Vault shortcuts!)
         self._shortcuts = [
@@ -531,8 +561,10 @@ class NotepadWorkspaceView(QWidget):
                 "Ctrl+Shift+D",
                 lambda: self._with_editor(lambda e: e.duplicate_line()),
             ),
-            self._bind_shortcut("Ctrl+=", lambda: self._adjust_zoom(1)),
-            self._bind_shortcut("Ctrl+-", lambda: self._adjust_zoom(-1)),
+            self._bind_shortcut("Ctrl+=", lambda: self._adjust_zoom(10)),
+            self._bind_shortcut("Ctrl++", lambda: self._adjust_zoom(10)),
+            self._bind_shortcut("Ctrl+Shift+=", lambda: self._adjust_zoom(10)),
+            self._bind_shortcut("Ctrl+-", lambda: self._adjust_zoom(-10)),
             self._bind_shortcut("Ctrl+0", self._reset_zoom),
         ]
 
@@ -809,11 +841,20 @@ class NotepadWorkspaceView(QWidget):
 
     def save_current_tab_as(self) -> bool:
         """Prompt target path and atomically write active tab to disk."""
-        doc = self.current_document()
+        return self.save_tab_as()
+
+    def save_tab_as(self, doc_id: str | None = None, *, default_ext: str | None = None) -> bool:
+        """Prompt target path and atomically write the specified (or active) tab to disk."""
+        doc = self._doc_svc.get_document(doc_id) if doc_id is not None else self.current_document()
         if doc is None:
             return False
         t = self._translator.t
-        default_name = str(doc.file_path) if doc.file_path is not None else doc.title
+        if doc.file_path is not None:
+            default_name = str(doc.file_path)
+        elif default_ext and not Path(doc.title).suffix:
+            default_name = f"{doc.title}{default_ext}"
+        else:
+            default_name = doc.title
         selected, _ = QFileDialog.getSaveFileName(
             self,
             t("notepad.save_dialog_title"),
@@ -923,21 +964,27 @@ class NotepadWorkspaceView(QWidget):
         if not selected:
             return None
         dest = Path(selected)
+        base_dir = doc.file_path.parent if doc.file_path is not None else None
         self._export_worker = run_in_background(
             self._md_renderer.render_html,
             doc.content,
             theme_name="light",
             for_pdf=True,
-            on_success=partial(self._on_async_pdf_html_ready, dest),
+            on_success=partial(self._on_async_pdf_html_ready, dest, base_dir),
             on_error=self._on_async_export_error,
         )
         return dest.resolve()
 
-    def _on_async_pdf_html_ready(self, dest: Path, html_doc: object) -> None:
+    def _on_async_pdf_html_ready(
+        self,
+        dest: Path,
+        base_dir: Path | None,
+        html_doc: object,
+    ) -> None:
         if not isinstance(html_doc, str):
             return
         try:
-            written = write_rendered_html_to_pdf(dest, html_doc)
+            written = write_rendered_html_to_pdf(dest, html_doc, base_dir=base_dir)
         except DocumentStorageError as exc:
             self._on_async_export_error(exc)
             return
@@ -966,6 +1013,7 @@ class NotepadWorkspaceView(QWidget):
             doc.content,
             theme_name="light",
             renderer=self._md_renderer,
+            base_dir=doc.file_path.parent if doc.file_path is not None else None,
         )
         self.export_toast.show_export_success("notepad.export_pdf_done", written)
         return written
@@ -1037,7 +1085,18 @@ class NotepadWorkspaceView(QWidget):
         self._outline_timer.stop()
         self._stats_timer.stop()
         self._saving_pulse_timer.stop()
+        if self._zoom_save_timer.isActive():
+            self._zoom_save_timer.stop()
+            self._persist_zoom_setting()
         self.export_toast.dismiss()
+
+    def open_md_paths(self) -> list[Path]:
+        """Return disk paths of currently open Markdown tabs."""
+        return [
+            doc.file_path
+            for doc in self._doc_svc.list_documents()
+            if doc.file_path is not None and doc.is_markdown
+        ]
 
     def copy_current_location(self) -> None:
         """Copy active note path (or active folder) to the standard clipboard."""
@@ -1319,6 +1378,8 @@ class NotepadWorkspaceView(QWidget):
             np_cfg.auto_save,
             np_cfg.auto_save_interval_seconds,
         )
+        self._zoom_percent = max(50, min(250, int(np_cfg.zoom_percent)))
+        self.status_bar.set_zoom_percent(self._zoom_percent)
         for pane in self._panes.values():
             pane.editor.apply_editor_preferences(
                 font_family=np_cfg.font_family,
@@ -1329,6 +1390,7 @@ class NotepadWorkspaceView(QWidget):
                 auto_pair=np_cfg.auto_pair,
             )
             pane.set_large_file_limit(np_cfg.large_file_preview_limit_bytes)
+            pane.set_zoom_percent(self._zoom_percent)
         self.set_theme(settings.theme)
 
     def retranslate_ui(self) -> None:
@@ -1705,6 +1767,7 @@ class NotepadWorkspaceView(QWidget):
             theme_name=self._settings.theme,
             view_mode=initial_mode,
             large_file_limit_bytes=cfg.large_file_preview_limit_bytes,
+            zoom_percent=self._zoom_percent,
             base_dir=base_dir,
             parent=self.tabs,
         )
@@ -1729,8 +1792,65 @@ class NotepadWorkspaceView(QWidget):
         self.workspace_stack.setCurrentWidget(self.tabs)
         editor.textChanged.connect(partial(self._on_editor_text_changed, doc.doc_id))
         editor.cursor_coords_changed.connect(partial(self._on_editor_cursor_changed, doc.doc_id))
+        editor.image_paste_requested.connect(partial(self._on_image_pasted, doc.doc_id))
+        pane.zoom_delta_requested.connect(self._adjust_zoom)
         pane.local_file_link_clicked.connect(self._on_preview_local_link)
         return pane
+
+    def _on_image_pasted(self, doc_id: str, image_obj: object) -> None:
+        if not isinstance(image_obj, QImage) or image_obj.isNull():
+            return
+        doc = self._doc_svc.get_document(doc_id)
+        if doc is None or not doc.is_markdown:
+            return
+        if doc.file_path is None:
+            if not self.save_tab_as(doc_id, default_ext=".md"):
+                return
+            doc = self._doc_svc.get_document(doc_id)
+            if doc is None or doc.file_path is None or not doc.is_markdown:
+                return
+
+        target_path, rel_posix = build_pasted_image_relpath(doc.file_path.parent)
+        tmp_path = target_path.parent / f".{target_path.name}.{uuid.uuid4().hex}.tmp"
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        writer = QImageWriter(buf, QByteArray(b"PNG"))
+        if not writer.write(image_obj):
+            QMessageBox.warning(
+                self,
+                self._translator.t("errors.title"),
+                self._translator.t("notepad.image_paste_error"),
+            )
+            return
+        png_bytes = buf.data().data()
+        try:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp_path, "wb") as fh:
+                fh.write(png_bytes)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, target_path)
+        except OSError:
+            tmp_path.unlink(missing_ok=True)
+            QMessageBox.warning(
+                self,
+                self._translator.t("errors.title"),
+                self._translator.t("notepad.image_paste_error"),
+            )
+            return
+
+        editor = self._editors.get(doc_id)
+        pane = self._panes.get(doc_id)
+        if editor is not None:
+            cursor = editor.textCursor()
+            cursor.beginEditBlock()
+            cursor.insertText(f"![]({rel_posix})")
+            cursor.endEditBlock()
+            editor.setTextCursor(cursor)
+        if pane is not None:
+            pane.set_base_dir(doc.file_path.parent)
+            pane.refresh_preview_now()
+        self.export_toast.show_export_success("notepad.image_pasted_toast", target_path)
 
     def _close_pane_widget(self, pane: MarkdownTabPane) -> None:
         idx = self.tabs.indexOf(pane)
@@ -1988,15 +2108,31 @@ class NotepadWorkspaceView(QWidget):
             editor.centerCursor()
         self.find_bar.set_match_status(self._match_idx, len(self._matches))
 
+    @property
+    def zoom_percent(self) -> int:
+        """Return active synchronized zoom percentage across Notepad editors and previews."""
+        return self._zoom_percent
+
+    def set_zoom_percent(self, percent: int, *, persist: bool = True) -> None:
+        """Apply synchronized zoom (50%..250%) to all tabs, preview panes, and status bar."""
+        clamped = max(50, min(250, int(percent)))
+        self._zoom_percent = clamped
+        self.status_bar.set_zoom_percent(clamped)
+        for pane in self._panes.values():
+            pane.set_zoom_percent(clamped)
+        self._settings.notepad.zoom_percent = clamped
+        if persist:
+            self._zoom_save_timer.start()
+
+    def _persist_zoom_setting(self) -> None:
+        self._settings_svc.save(self._settings)
+
     def _adjust_zoom(self, delta: int) -> None:
-        editor = self.current_editor()
-        if editor is not None:
-            editor.adjust_zoom(delta)
+        step = delta * 10 if abs(delta) <= 3 else delta
+        self.set_zoom_percent(self._zoom_percent + step)
 
     def _reset_zoom(self) -> None:
-        editor = self.current_editor()
-        if editor is not None:
-            editor.set_font_size(self._settings.notepad.font_size)
+        self.set_zoom_percent(100)
 
     def _recompute_active_stats(self) -> None:
         self._refresh_status_bar(force_stats=True)

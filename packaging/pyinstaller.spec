@@ -11,7 +11,7 @@ SAP_DIR = SRC_DIR / "sap"
 
 _init_text = (SAP_DIR / "__init__.py").read_text(encoding="utf-8")
 _ver_match = re.search(r'__version__\s*=\s*"([^"]+)"', _init_text)
-APP_VERSION = _ver_match.group(1) if _ver_match else "1.1.2"
+APP_VERSION = _ver_match.group(1) if _ver_match else "1.2.0"
 _ver_parts = [int(p) for p in APP_VERSION.split(".") if p.isdigit()]
 while len(_ver_parts) < 4:
     _ver_parts.append(0)

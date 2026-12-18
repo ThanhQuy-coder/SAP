@@ -63,6 +63,7 @@ class HelpDialog(QDialog):
             "help.body_notepad",
             "help.body_vault",
             "help.body_scratchpad",
+            "help.body_scheduler",
             "help.body_shortcuts",
         ):
             browser = QTextBrowser(self.tabs)
@@ -106,6 +107,7 @@ class HelpDialog(QDialog):
             "help.tab_notepad",
             "help.tab_vault",
             "help.tab_scratchpad",
+            "help.tab_scheduler",
             "help.tab_shortcuts",
         )
         for idx, tab_key in enumerate(tab_keys):

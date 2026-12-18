@@ -87,6 +87,8 @@ def build_main_window(
         EntryService,
     )
     from sap.apps.notepad.presentation import NotepadModule
+    from sap.apps.scheduler.core import ScheduledTask
+    from sap.apps.scheduler.presentation import SchedulerModule
     from sap.apps.scratchpad.presentation import ScratchpadModule
     from sap.core.interfaces import ClipboardPort
     from sap.infrastructure.database import SqliteVaultRepository
@@ -154,9 +156,44 @@ def build_main_window(
         settings=loaded_settings,
         parent=shell,
     )
+
+    def _open_note_from_scheduler(path: Path) -> None:
+        shell.restore_from_tray()
+        shell.activate_module("notepad")
+        if path.is_file():
+            notepad_module.open_files([path])
+
+    scheduler_module = SchedulerModule(
+        translator=translator,
+        settings=loaded_settings,
+        open_note_cb=_open_note_from_scheduler,
+        open_md_paths_cb=notepad_module.open_md_paths,
+        parent=shell,
+    )
+
+    def _on_scheduler_reminder_due(task_obj: object) -> None:
+        if not isinstance(task_obj, ScheduledTask):
+            return
+        task: ScheduledTask = task_obj
+
+        def _open_reminder() -> None:
+            shell.activate_module("scheduler")
+            scheduler_module.show_reminder_popup(task)
+
+        body = task.notes or task.due_at
+        shell.show_system_notification(
+            f"{translator.t('scheduler.reminder_title')}: {task.title}",
+            body,
+            on_clicked=_open_reminder,
+        )
+        scheduler_module.show_reminder_popup(task)
+
+    scheduler_module.reminder_due.connect(_on_scheduler_reminder_due)
+
     shell.register_module(notepad_module)
     shell.register_module(vault_module)
     shell.register_module(scratchpad_module)
+    shell.register_module(scheduler_module)
     shell.activate_initial_module()
     return shell
 
@@ -168,6 +205,10 @@ def _run_frozen_smoke_suite() -> int:
     from sap.application import AuthService, BackupService, ClipboardService, EntryService
     from sap.apps.notepad.core import EncodingKind, LineEnding
     from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
+    from sap.apps.scheduler.application import SchedulerService
+    from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
+    from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
+    from sap.apps.scratchpad.core import compute_text_diff, decode_jwt_offline
     from sap.core.models import EntryCategory
     from sap.core.password import generate_password, parse_wordlist
     from sap.infrastructure.database import SqliteVaultRepository
@@ -185,6 +226,8 @@ def _run_frozen_smoke_suite() -> int:
         "assets/icons/file_text.svg",
         "assets/icons/command.svg",
         "assets/icons/wrench.svg",
+        "assets/icons/calendar_clock.svg",
+        "assets/icons/bell.svg",
         "assets/wordlists/diceware_en.txt",
     ):
         if not resource_path(rel).is_file():
@@ -233,6 +276,27 @@ def _run_frozen_smoke_suite() -> int:
         text_back, _, _, _ = fs.read_text_file(md_file)
         if text_back != "# Smoke\nOK":
             raise RuntimeError("Frozen smoke Notepad atomic storage check failed")
+
+        # Verify offline JWT Decoder, Text Diff, and Work Scheduler JSON persistence
+        diff_res = compute_text_diff("a\nb", "a\nc")
+        if diff_res.changed_lines != 1:
+            raise RuntimeError("Frozen smoke Text Diff check failed")
+        jwt_res = decode_jwt_offline(
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJzdWIiOiIxMjM0NTY3ODkwIiwiZXhwIjoyMDAwMDAwMDAwfQ.sig"
+        )
+        if jwt_res.payload.get("sub") != "1234567890":
+            raise RuntimeError("Frozen smoke JWT Decoder check failed")
+        sched_svc = SchedulerService(JsonTaskStoreAdapter(root / "scheduler"))
+        created_task = sched_svc.create_task(
+            title="Smoke Task",
+            due_at="2099-01-01T09:00:00+00:00",
+            priority=TaskPriority.HIGH,
+            recurrence=TaskRecurrence.ONCE,
+            linked_md_path=str(md_file),
+        )
+        if not sched_svc.get_task(created_task.task_id):
+            raise RuntimeError("Frozen smoke Scheduler check failed")
 
     app = QApplication([])
     window = build_main_window(headless_clipboard=True)
@@ -320,7 +384,7 @@ def _create_startup_splash(
     painter.drawText(
         QRect(0, 116, width, 22),
         Qt.AlignmentFlag.AlignCenter,
-        "Vault · Notepad · Scratchpad",
+        "Vault · Notepad · Scratchpad · Scheduler",
     )
 
     status_font = QFont("Segoe UI", 9, QFont.Weight.Normal)
@@ -370,7 +434,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
 
-        qt_args = [sys.argv[0], *args]
+        start_minimized = "--minimized" in args
+        qt_args = [sys.argv[0], *[a for a in args if a != "--minimized"]]
         app = QApplication(qt_args)
         app.setStyle("Fusion")
         app.setApplicationName("SAP")
@@ -379,7 +444,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not app_icon.isNull():
             app.setWindowIcon(app_icon)
 
-        splash = _create_startup_splash(app_icon, settings.theme, settings.language)
+        splash = (
+            None
+            if start_minimized
+            else _create_startup_splash(app_icon, settings.theme, settings.language)
+        )
         if splash is not None:
             app.processEvents()
 
@@ -398,9 +467,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
         try:
-            window.show()
-            window.raise_()
-            window.activateWindow()
+            if start_minimized and window.has_system_tray:
+                window.hide()
+            elif start_minimized:
+                window.showMinimized()
+            else:
+                window.show()
+                window.raise_()
+                window.activateWindow()
             if splash is not None:
                 splash.finish(window)
             return int(app.exec())

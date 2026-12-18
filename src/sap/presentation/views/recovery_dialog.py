@@ -275,8 +275,11 @@ class RecoveryDialog(QDialog):
         self.reject()
 
     def reject(self) -> None:
-        """Clear sensitive inputs before rejecting dialog."""
+        """Clear sensitive inputs and lock uncompleted recovered session before rejecting."""
         self.clear_sensitive_ui()
+        if self.recovered_session is not None:
+            self._auth.lock(self.recovered_session)
+            self.recovered_session = None
         super().reject()
 
     def _on_verify(self) -> None:

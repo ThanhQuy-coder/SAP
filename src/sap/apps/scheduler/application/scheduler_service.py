@@ -1,0 +1,255 @@
+"""Application service orchestrating Work Scheduler CRUD, recurrence, snooze, and polling."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime, timedelta
+
+from sap.apps.scheduler.core import (
+    DashboardCounts,
+    ScheduledTask,
+    TaskPriority,
+    TaskRecurrence,
+    TaskStorePort,
+    compute_dashboard_counts,
+    compute_next_occurrence,
+    filter_and_sort_tasks,
+    format_iso_datetime,
+    is_task_due_for_notification,
+    parse_iso_datetime,
+)
+
+
+def _local_now() -> datetime:
+    return datetime.now().astimezone()
+
+
+class SchedulerService:
+    """Use-case service managing scheduled tasks and due notification polling."""
+
+    def __init__(
+        self,
+        store: TaskStorePort,
+        *,
+        now_fn: Callable[[], datetime] = _local_now,
+    ) -> None:
+        self._store = store
+        self._now_fn = now_fn
+        self._tasks: dict[str, ScheduledTask] = {task.task_id: task for task in store.load_tasks()}
+
+    def reload(self) -> None:
+        """Reload persisted tasks from storage."""
+        self._tasks = {task.task_id: task for task in self._store.load_tasks()}
+
+    def _persist(self) -> None:
+        self._store.save_tasks(list(self._tasks.values()))
+
+    def list_tasks(self) -> list[ScheduledTask]:
+        """Return shallow copies of all scheduled tasks."""
+        return [replace(task) for task in self._tasks.values()]
+
+    def get_task(self, task_id: str) -> ScheduledTask | None:
+        """Return a shallow copy of task ``task_id``, or None if absent."""
+        task = self._tasks.get(task_id)
+        return replace(task) if task is not None else None
+
+    def create_task(
+        self,
+        *,
+        title: str,
+        due_at: datetime | str,
+        notes: str = "",
+        priority: TaskPriority = TaskPriority.MEDIUM,
+        recurrence: TaskRecurrence = TaskRecurrence.ONCE,
+        linked_md_path: str = "",
+    ) -> ScheduledTask:
+        """Create and atomically persist a new scheduled work task."""
+        clean_title = title.strip()
+        if not clean_title:
+            raise ValueError("Task title cannot be empty")
+        due_iso = (
+            format_iso_datetime(due_at)
+            if isinstance(due_at, datetime)
+            else format_iso_datetime(parse_iso_datetime(due_at))
+        )
+        now_iso = format_iso_datetime(self._now_fn())
+        task = ScheduledTask(
+            task_id=str(uuid.uuid4()),
+            title=clean_title,
+            notes=notes.strip(),
+            due_at=due_iso,
+            priority=priority,
+            recurrence=recurrence,
+            linked_md_path=linked_md_path.strip(),
+            completed=False,
+            completed_at=None,
+            snoozed_until=None,
+            last_notified_at=None,
+            created_at=now_iso,
+            updated_at=now_iso,
+        )
+        self._tasks[task.task_id] = task
+        self._persist()
+        return replace(task)
+
+    def update_task(
+        self,
+        task_id: str,
+        *,
+        title: str | None = None,
+        due_at: datetime | str | None = None,
+        notes: str | None = None,
+        priority: TaskPriority | None = None,
+        recurrence: TaskRecurrence | None = None,
+        linked_md_path: str | None = None,
+    ) -> ScheduledTask:
+        """Update an existing task and reset snooze/notification when schedule changes."""
+        existing = self._tasks.get(task_id)
+        if existing is None:
+            raise KeyError(f"Unknown task_id: {task_id}")
+
+        new_title = existing.title if title is None else title.strip()
+        if not new_title:
+            raise ValueError("Task title cannot be empty")
+
+        due_changed = False
+        new_due = existing.due_at
+        if due_at is not None:
+            formatted = (
+                format_iso_datetime(due_at)
+                if isinstance(due_at, datetime)
+                else format_iso_datetime(parse_iso_datetime(due_at))
+            )
+            if formatted != existing.due_at:
+                new_due = formatted
+                due_changed = True
+
+        updated = replace(
+            existing,
+            title=new_title,
+            notes=existing.notes if notes is None else notes.strip(),
+            due_at=new_due,
+            priority=existing.priority if priority is None else priority,
+            recurrence=existing.recurrence if recurrence is None else recurrence,
+            linked_md_path=(
+                existing.linked_md_path if linked_md_path is None else linked_md_path.strip()
+            ),
+            snoozed_until=None if due_changed else existing.snoozed_until,
+            last_notified_at=None if due_changed else existing.last_notified_at,
+            updated_at=format_iso_datetime(self._now_fn()),
+        )
+        self._tasks[task_id] = updated
+        self._persist()
+        return replace(updated)
+
+    def delete_task(self, task_id: str) -> bool:
+        """Delete a task permanently and persist immediately."""
+        removed = self._tasks.pop(task_id, None)
+        if removed is None:
+            return False
+        self._persist()
+        return True
+
+    def complete_task(self, task_id: str) -> ScheduledTask:
+        """Complete a one-time task or advance a recurring task to its next occurrence."""
+        existing = self._tasks.get(task_id)
+        if existing is None:
+            raise KeyError(f"Unknown task_id: {task_id}")
+
+        now = self._now_fn()
+        now_iso = format_iso_datetime(now)
+        next_dt = compute_next_occurrence(
+            parse_iso_datetime(existing.due_at),
+            existing.recurrence,
+            after=now,
+        )
+        if next_dt is not None:
+            updated = replace(
+                existing,
+                due_at=format_iso_datetime(next_dt),
+                completed=False,
+                completed_at=now_iso,
+                snoozed_until=None,
+                last_notified_at=None,
+                updated_at=now_iso,
+            )
+        else:
+            updated = replace(
+                existing,
+                completed=True,
+                completed_at=now_iso,
+                snoozed_until=None,
+                updated_at=now_iso,
+            )
+        self._tasks[task_id] = updated
+        self._persist()
+        return replace(updated)
+
+    def reopen_task(self, task_id: str) -> ScheduledTask:
+        """Mark a completed task active again."""
+        existing = self._tasks.get(task_id)
+        if existing is None:
+            raise KeyError(f"Unknown task_id: {task_id}")
+        now_iso = format_iso_datetime(self._now_fn())
+        updated = replace(
+            existing,
+            completed=False,
+            completed_at=None,
+            last_notified_at=None,
+            updated_at=now_iso,
+        )
+        self._tasks[task_id] = updated
+        self._persist()
+        return replace(updated)
+
+    def snooze_task(self, task_id: str, minutes: int = 15) -> ScheduledTask:
+        """Defer task reminder by ``minutes`` from current local time."""
+        existing = self._tasks.get(task_id)
+        if existing is None:
+            raise KeyError(f"Unknown task_id: {task_id}")
+        clamped = max(1, min(1440, int(minutes)))
+        now = self._now_fn()
+        target = now + timedelta(minutes=clamped)
+        updated = replace(
+            existing,
+            completed=False,
+            snoozed_until=format_iso_datetime(target),
+            last_notified_at=None,
+            updated_at=format_iso_datetime(now),
+        )
+        self._tasks[task_id] = updated
+        self._persist()
+        return replace(updated)
+
+    def poll_due_tasks(self) -> list[ScheduledTask]:
+        """Return tasks newly due at ``now_fn()`` and mark them notified atomically."""
+        now = self._now_fn()
+        now_iso = format_iso_datetime(now)
+        due_list: list[ScheduledTask] = []
+        changed = False
+
+        for task_id, task in list(self._tasks.items()):
+            if is_task_due_for_notification(task, now=now):
+                marked = replace(task, last_notified_at=now_iso)
+                self._tasks[task_id] = marked
+                due_list.append(replace(marked))
+                changed = True
+
+        if changed:
+            self._persist()
+        return due_list
+
+    def dashboard_counts(self) -> DashboardCounts:
+        """Return KPI counts across all persisted tasks."""
+        return compute_dashboard_counts(list(self._tasks.values()), now=self._now_fn())
+
+    def filtered_tasks(self, bucket: str = "all", query: str = "") -> list[ScheduledTask]:
+        """Return sorted tasks filtered by dashboard bucket and search query."""
+        return filter_and_sort_tasks(
+            list(self._tasks.values()),
+            bucket=bucket,
+            query=query,
+            now=self._now_fn(),
+        )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sap.application.session_state import UnlockedSession
@@ -297,7 +297,6 @@ class AuthService:
         slot_id = old_slot.slot_id if old_slot is not None else str(uuid.uuid4())
         quick_secret = bytearray(secrets.token_bytes(32))
         try:
-            quick_port.protect_secret(session.vault_id, quick_secret)
             slot = self._build_wrapped_slot(
                 secret=quick_secret,
                 vault_id=session.vault_id,
@@ -308,11 +307,16 @@ class AuthService:
                 dek=dek,
                 timestamp=now,
             )
+            self._repo.upsert_key_slot(slot)
+            self._repo.checkpoint()
+            try:
+                quick_port.protect_secret(session.vault_id, quick_secret)
+            except Exception:
+                self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
+                self._repo.checkpoint()
+                raise
         finally:
             zero_bytearray(quick_secret, wiper=self._wiper)
-
-        self._repo.upsert_key_slot(slot)
-        self._repo.checkpoint()
 
     def disable_quick_unlock(
         self,
@@ -580,6 +584,7 @@ class AuthService:
                     quick_port.delete_secret(session.vault_id)
             self._repo.checkpoint()
             session.requires_password_reset = False
+            session.invalidate_sensitive_reauth()
             return None
 
         old_rec_slot = self._repo.get_key_slot(SlotType.RECOVERY)
@@ -656,32 +661,36 @@ class AuthService:
             updated_entries: list[VaultEntry] = []
             batch_aead = build_aead_cipher(cipher_id, new_dek)
             for entry in session.list_entries():
-                entry.record_version += 1
-                entry.cipher_id = cipher_id
-                entry.updated_at = now
+                cloned = replace(
+                    entry,
+                    record_version=entry.record_version + 1,
+                    cipher_id=cipher_id,
+                    updated_at=now,
+                )
                 reencrypted_records.append(
                     encrypt_entry(
                         new_dek,
                         session.vault_id,
-                        entry,
+                        cloned,
                         cipher_id=cipher_id,
                         aead=batch_aead,
                     )
                 )
-                updated_entries.append(entry)
+                updated_entries.append(cloned)
+
+            slots_to_delete: list[SlotType] = []
+            if clear_keyfile_on_recovery and self.is_keyfile_enabled():
+                slots_to_delete.append(SlotType.KEYFILE)
+            if self.has_quick_unlock_slot():
+                slots_to_delete.append(SlotType.QUICK_UNLOCK)
 
             self._repo.replace_all_crypto(
                 cipher_id,
                 now,
                 slots_to_save,
                 reencrypted_records,
+                delete_slot_types=slots_to_delete,
             )
-            if clear_keyfile_on_recovery and self.is_keyfile_enabled():
-                self._repo.delete_key_slot(SlotType.KEYFILE)
-                self._repo.checkpoint()
-            if self.has_quick_unlock_slot():
-                self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
-                self._repo.checkpoint()
             if quick_port is not None:
                 quick_port.delete_secret(session.vault_id)
         except Exception:
@@ -699,6 +708,7 @@ class AuthService:
             updated_at=now,
         )
         session.requires_password_reset = False
+        session.invalidate_sensitive_reauth()
         return new_recovery_key
 
     def change_master_password(
@@ -770,13 +780,16 @@ class AuthService:
         updated_entries: list[VaultEntry] = []
         batch_aead = build_aead_cipher(new_cipher, dek)
         for entry in session.list_entries():
-            entry.record_version += 1
-            entry.cipher_id = new_cipher
-            entry.updated_at = now
-            reencrypted_records.append(
-                encrypt_entry(dek, session.vault_id, entry, cipher_id=new_cipher, aead=batch_aead)
+            cloned = replace(
+                entry,
+                record_version=entry.record_version + 1,
+                cipher_id=new_cipher,
+                updated_at=now,
             )
-            updated_entries.append(entry)
+            reencrypted_records.append(
+                encrypt_entry(dek, session.vault_id, cloned, cipher_id=new_cipher, aead=batch_aead)
+            )
+            updated_entries.append(cloned)
 
         self._repo.replace_all_crypto(
             new_cipher,
