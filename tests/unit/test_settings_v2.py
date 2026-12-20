@@ -31,7 +31,6 @@ def test_settings_v1_migrates_seamlessly_to_v2(tmp_path: Path) -> None:
     assert loaded.auto_lock_minutes == 12
     assert loaded.clipboard_clear_seconds == 35
     assert loaded.lock_on_minimize is True
-    assert loaded.quick_unlock_enabled is False
     assert loaded.platform.startup_module == "last_used"
     assert loaded.platform.last_active_module == "notepad"
     assert loaded.notepad.default_view_mode == "split"
@@ -96,6 +95,21 @@ def test_settings_v2_upgrade_enables_scheduler_and_respects_explicit_disable(
     loaded_explicit = svc.load()
     assert "scheduler" not in loaded_explicit.platform.enabled_modules
     assert loaded_explicit.platform.disabled_modules == ["scheduler"]
+
+    # 5. Legacy settings containing removed quick_unlock_enabled are tolerated and dropped on save
+    legacy_qu = {
+        "schema_version": 2,
+        "vault": {
+            "auto_lock_minutes": 7,
+            "quick_unlock_enabled": True,
+        },
+    }
+    svc.settings_path.write_text(json.dumps(legacy_qu), encoding="utf-8")
+    loaded_qu = svc.load()
+    assert loaded_qu.auto_lock_minutes == 7
+    svc.save(loaded_qu)
+    saved_qu = json.loads(svc.settings_path.read_text(encoding="utf-8"))
+    assert "quick_unlock_enabled" not in saved_qu["vault"]
 
 
 def test_settings_v2_roundtrip_and_bounds_clamping(tmp_path: Path) -> None:

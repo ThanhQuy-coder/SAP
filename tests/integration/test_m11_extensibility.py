@@ -18,7 +18,6 @@ from sap.application import (
 from sap.apps.notepad.presentation import NotepadModule
 from sap.apps.scratchpad.presentation import ScratchpadModule
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import MainShellWindow
@@ -48,7 +47,7 @@ def test_shell_hosts_third_module_cleanly_and_toggles_visibility(
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries = EntryService(repo)
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     clipboard = ClipboardService(InMemoryClipboardAdapter())
 
     shell = MainShellWindow(
@@ -122,7 +121,7 @@ def test_settings_dialog_toggles_scratchpad_and_open_with_backend(
     translator = Translator("en")
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     reg_backend = InMemoryRegistryBackend()
 
     dlg = SettingsDialog(

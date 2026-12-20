@@ -21,7 +21,6 @@ from sap.apps.notepad.core import EncodingKind, LineEnding
 from sap.apps.notepad.presentation import NotepadModule
 from sap.core.models import EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import MainShellWindow
@@ -133,7 +132,7 @@ def test_shell_with_real_notepad_and_vault_isolates_lock_and_shortcuts(
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "config" / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()

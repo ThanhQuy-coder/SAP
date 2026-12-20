@@ -16,7 +16,7 @@ Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này b�
 * **UI Framework:** Thuần **`PySide6-Essentials`** (Qt6) + QSS Design Tokens (`dark.qss` / `light.qss`). **CẤM** thêm `PySide6-Fluent-Widgets`, `QtWebEngine*`, `QtPdf*`, `QtNetwork` (IPC dùng giải pháp thuần Python) hoặc thư viện UI giấy phép GPLv3.
 * **Mật mã & Mật khẩu (Vault):** `cryptography` (AEAD), `argon2-cffi` (Argon2id KDF), `secrets` (CSPRNG), `zxcvbn` (chấm điểm độ mạnh).
 * **Markdown (Notepad M9+):** Parser GFM thuần Python nhẹ (như `markdown-it-py`) render qua `QTextBrowser` / `QPlainTextEdit`, giữ bundle phân phối `< 60 MB`.
-* **Lưu trữ & Export:** `sqlite3` (stdlib) với Blind Storage cho Vault; `openpyxl` + `msoffcrypto-tool` cho Export Excel mã hóa trong RAM; Atomic local file I/O (`.txt`/`.md`) cho Notepad.
+* **Lưu trữ & Backup:** `sqlite3` (stdlib) với Blind Storage cho Vault (chỉ xuất/nhập bản sao lưu `.vault` mã hóa tự chứa — đã gỡ bỏ Export Excel để tránh rò rỉ tệp tạm `%TEMP%`); Atomic local file I/O (`.txt`/`.md`) cho Notepad.
 * **Đóng gói:** `PyInstaller` (`--onedir`, mục tiêu `< 60 MB`) cho MVP v1.0; Nuitka là tùy chọn cho bản v1.1/v2.0.
 * **Kiểm tra chất lượng (Quality Gates & CI):**
   * `uv run ruff check .`
@@ -38,9 +38,9 @@ platform (Shell, Registry, CommandPalette, IPC) ──▶ AppModulePort
                      main.py (Composition Root / DI)
 ```
 
-1. **Tầng `core/` và `apps/<app>/core/` là Pure Python:** **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, `win32*`, hoặc thực hiện disk/network/UI I/O trực tiếp. Tầng `core` chỉ giao tiếp với bên ngoài thông qua `Protocol` trong `core/interfaces/`.
+1. **Tầng `core/` và `apps/<app>/core/` là Pure Python:** **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `win32*`, hoặc thực hiện disk/network/UI I/O trực tiếp. Tầng `core` chỉ giao tiếp với bên ngoài thông qua `Protocol` trong `core/interfaces/`.
 2. **Tầng `application/` và `apps/<app>/application/`** điều phối use cases thông qua interfaces của `core`, **không** import widget Qt (`PySide6.QtWidgets`).
-3. **Tầng `infrastructure/` và `apps/<app>/infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `excel/`, `os_session/`, hoặc atomic local filesystem/session store/markdown renderer cho Notepad).
+3. **Tầng `infrastructure/` và `apps/<app>/infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `security/`, `cloud/`, hoặc atomic local filesystem/session store/markdown renderer cho Notepad).
 4. **Tầng `platform/` & `presentation/`** chỉ xử lý Shell đa ứng dụng, hiển thị, i18n, theme, scoped shortcuts (`WidgetWithChildrenShortcut`) và điều phối tác vụ nặng sang worker thread.
 5. **Luật Tách Biệt Tuyệt Đối (Strict Zero-Bridge Isolation):**
    * `apps/notepad/` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
@@ -55,7 +55,7 @@ Vi phạm bất kỳ điều nào sau đây đều bị xem là lỗi nghiêm tr
 
 1. **Zero Plaintext Leak:**
    * **CẤM** ghi `Master Password`, `Recovery Key`, `DEK`, `KEK`, `password`, `notes`, hoặc `encrypted_blob` thô vào log, exception message, crash dump, hoặc file tạm trong `%TEMP%`.
-   * **CẤM** ghi file `.xlsx` chưa mã hóa xuống ổ đĩa (phải tạo bằng `openpyxl` vào `io.BytesIO`, mã hóa bằng `msoffcrypto-tool` trong RAM, rồi ghi atomic ra file đích).
+   * **CẤM** thêm lại thư viện xuất `.xlsx` (`openpyxl`/`msoffcrypto-tool`) hoặc ghi bản sao mật khẩu plaintext dưới mọi hình thức ra ổ đĩa.
 2. **AEAD Whitelist & Nonce Hygiene:**
    * Chỉ chấp nhận `aes-256-gcm` (mặc định) và `chacha20-poly1305`.
    * **CẤM** dùng `random`, `md5`, `sha1`, `DES`, `RC4`, `AES-ECB`, hoặc thuật toán không xác thực (unauthenticated).
@@ -80,7 +80,7 @@ Vi phạm bất kỳ điều nào sau đây đều bị xem là lỗi nghiêm tr
 ## 4. Quy Tắc UI/UX & Đóng Gói
 
 * **i18n bắt buộc:** Mọi chuỗi hiển thị trên giao diện phải gọi qua `i18n.t("key")` (`vi.json`, `en.json`). Cấm hardcode text Việt/Anh trong widget.
-* **Non-blocking UI:** Mọi tác vụ `Argon2id`, `Re-encrypt All`, `Export Excel`, render Markdown file lớn (`> 1 MB`), Find in Files và xuất PDF phải chạy trên worker thread (`QThreadPool`/`QRunnable`), không bao giờ làm treo UI thread.
+* **Non-blocking UI:** Mọi tác vụ `Argon2id`, `Re-encrypt All`, đọc Keyfile 2FA, render Markdown file lớn (`> 1 MB`), Find in Files và xuất PDF phải chạy trên worker thread (`QThreadPool`/`QRunnable`), không bao giờ làm treo UI thread.
 * **Resource Path:** Mọi đường dẫn đến `assets/`, `themes/`, `i18n/` phải đi qua helper `resource_path()` tương thích cả lúc chạy dev (`uv run`) lẫn PyInstaller frozen (`sys._MEIPASS`).
 
 ---

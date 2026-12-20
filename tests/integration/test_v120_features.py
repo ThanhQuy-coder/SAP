@@ -27,7 +27,6 @@ from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
 from sap.apps.scheduler.presentation import SchedulerModule
 from sap.apps.scratchpad.presentation import ScratchpadModule
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import MainShellWindow
@@ -260,7 +259,7 @@ def test_scheduler_module_dashboard_reminder_open_md_and_vault_lock_isolation(
     )
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     vault = VaultModule(
         translator=translator,
         settings_service=settings_svc,
@@ -376,7 +375,7 @@ def test_scheduler_visible_and_ctrl4_works_after_v112_settings_upgrade(
     )
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     vault = VaultModule(
         translator=translator,
         settings_service=settings_svc,

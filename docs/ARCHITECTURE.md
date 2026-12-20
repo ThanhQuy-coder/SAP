@@ -21,7 +21,7 @@ flowchart TD
         Pres["presentation (Views, Account Details, Undo, QSS, i18n)"]
         App["application (Auth, Entry, Clipboard, Backup, Audit, Sync)"]
         Core["core (Pure Python: Crypto, Envelope, Password, Models, Ports)"]
-        Infra["infrastructure (SQLite Blind Repo, Win32 Clipboard/DPAPI, Excel)"]
+        Infra["infrastructure (SQLite Blind Repo, Win32 Clipboard/Session, Cloud Sync)"]
     end
 
     subgraph NotepadMod["apps/notepad (Smart Markdown Notepad — Zero-Bridge Isolation)"]
@@ -74,7 +74,7 @@ flowchart TD
 
 1. **`core/` và `apps/<app>/core/` (Pure Python Domain):**
    * Thuần Python + thư viện nghiệp vụ thuần (`cryptography`, `argon2-cffi`, `zxcvbn` cho Vault; dataclasses/regex/protocols cho Notepad) và stdlib (`secrets`/`hmac`/`json`/`dataclasses`).
-   * **CẤM** import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, `msoffcrypto`, hay các module OS-specific.
+   * **CẤM** import `PySide6`, `sqlite3`, `ctypes`, hay các module OS-specific.
    * Định nghĩa các `Protocol` (Ports) để tầng `infrastructure` tương ứng triển khai.
 2. **`application/` và `apps/<app>/application/` (Use Cases & Session State):**
    * Chỉ phụ thuộc vào tầng `core/` của phân hệ mình. **CẤM** import `PySide6.QtWidgets` hoặc `sqlite3`.
@@ -85,8 +85,8 @@ flowchart TD
 5. **Luật Chống Giao Tiếp Chéo (Strict Zero-Bridge Rule):**
    * `apps/notepad/`, `apps/scratchpad/` và `apps/scheduler/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.core.crypto`, `sap.core.password`, `sap.core.models`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hay `sap.platform.vault_module`.
    * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi dữ liệu của `apps/` hay phụ thuộc vào trạng thái của `Notepad` / `Scratchpad` / `Scheduler`. Giao tiếp giữa `SchedulerModule` và `NotepadModule` (mở tệp `.md` liên kết từ nhắc việc) được tiêm gián tiếp qua callback `open_note_cb` / `open_md_paths_cb` tại Composition Root (`main.py`).
-6. **`plugins/` (Optional Modules):**
-   * Chứa các phần mở rộng nặng/tùy chọn (như `plugins/face_auth/`), tách rời hoàn toàn khỏi core bundle (`< 60 MB`) và chỉ kết nối qua interface trong `core/interfaces/`.
+6. **Thành phần đã loại bỏ để tinh gọn bề mặt bảo mật (`20/12/2026`):**
+   * Export Excel (`.xlsx` / `openpyxl` / `msoffcrypto-tool`), TOTP (`totp.py`), Face Auth Plugin (`plugins/face_auth/`), và Windows DPAPI Quick Unlock (`win32_dpapi.py`).
 7. **`main.py` (Composition Root & CLI Bootstrap):**
    * Phân tích CLI (`--check`, `--smoke`, `--app`, `--minimized`, đường dẫn `.txt`/`.md`), điều phối Single-Instance IPC, khởi tạo adapters theo hệ điều hành, tiêm dependencies vào `VaultModule`, `NotepadModule`, `ScratchpadModule`, `SchedulerModule` (nối callback mở `.md` sang Notepad và tín hiệu nhắc việc sang System Tray), rồi mở hoặc thu nhỏ `MainShellWindow`.
 
@@ -159,25 +159,22 @@ SAP/
 │       │   ├── password/
 │       │   │   ├── generator.py          # CSPRNG password & Diceware passphrase
 │       │   │   ├── strength.py           # zxcvbn analyzer + localized suggestion codes
-│       │   │   ├── totp.py               # Pure-Python RFC 6238 TOTP generator
 │       │   │   └── wordlist.py           # Diceware wordlist parser & validator
 │       │   └── interfaces/
 │       │       ├── repository.py         # VaultRepository Protocol
 │       │       ├── clipboard.py          # ClipboardPort Protocol
 │       │       ├── session.py            # SessionMonitorPort Protocol
-│       │       ├── export.py             # ExcelExporterPort Protocol
 │       │       ├── memory.py             # MemoryWiperPort Protocol
-│       │       ├── cloud.py              # CloudSyncPort (v1.1)
-│       │       └── biometrics.py         # QuickUnlockPort, FaceQuickUnlockPort (v2.0)
+│       │       └── cloud.py              # CloudSyncPort (adapter lõi, chưa nối UI)
 │       ├── application/
-│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & TTL re-auth 120s (2m)
-│       │   ├── auth_service.py           # Create, Unlock, 2FA, Quick Unlock, Sensitive Re-auth, Lock
+│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & entry cache
+│       │   ├── auth_service.py           # Create, Unlock, Keyfile 2FA helpers, Re-auth, Lock
 │       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
 │       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
-│       │   ├── backup_service.py         # Export/Import .vault & Protected Excel orchestration
+│       │   ├── backup_service.py         # Export/Import .vault mã hóa tự chứa
 │       │   ├── audit_service.py          # Weak / reused / stale password health audit
 │       │   ├── sync_service.py           # Encrypted .vault sync & 5-version rotation
-│       │   └── settings_service.py       # Đọc/ghi settings.json (non-sensitive; quick_unlock_enabled=false)
+│       │   └── settings_service.py       # Đọc/ghi settings.json (non-sensitive)
 │       ├── infrastructure/
 │       │   ├── resources.py              # resource_path() hỗ trợ dev & PyInstaller _MEIPASS
 │       │   ├── database/
@@ -191,16 +188,8 @@ SAP/
 │       │   │   ├── ctypes_memory.py      # ctypes.memset RAM zeroing
 │       │   │   ├── logging_config.py     # RotatingFileHandler + SecretRedactionFilter
 │       │   │   └── win32_session.py      # WM_WTSSESSION_CHANGE & WM_POWERBROADCAST hook
-│       │   ├── os_security/
-│       │   │   └── win32_dpapi.py        # Win32DpapiQuickUnlockStore (CryptProtectData)
-│       │   ├── cloud/
-│       │   │   └── gdrive_sync.py        # Google Drive OAuth 2.0 PKCE + drive.file adapter
-│       │   └── excel/
-│       │       └── excel_exporter.py     # openpyxl -> BytesIO -> msoffcrypto-tool -> atomic write
-│       ├── plugins/
-│       │   └── face_auth/                # Optional v2.0 plugin (tách khỏi bundle chính)
-│       │       ├── liveness.py           # Blink & head-pose anti-spoofing liveness check
-│       │       └── face_matcher.py       # Cosine similarity + optional onnxruntime detector
+│       │   └── cloud/
+│       │       └── gdrive_sync.py        # Google Drive OAuth 2.0 PKCE + drive.file adapter (chưa nối UI)
 │       ├── presentation/
 │       │   ├── i18n/
 │       │   │   ├── translator.py         # Translator.t(key, **kwargs) + live language switch
@@ -225,7 +214,7 @@ SAP/
 │       │       ├── unlock_view.py
 │       │       ├── create_vault_dialog.py
 │       │       ├── recovery_dialog.py
-│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password sau Quick Unlock (2m)
+│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password (+ Keyfile) cho thao tác nhạy cảm
 │       │       ├── main_vault_view.py
 │       │       ├── entry_dialog.py
 │       │       ├── generator_dialog.py
@@ -287,7 +276,7 @@ sequenceDiagram
     participant WinClip as "Win32ClipboardAdapter"
     participant Timer as "QTimer (20s)"
 
-    User->>UI: "Bam nut UI Copy (Copy Mat khau / TOTP / Ghi chu; Ctrl+C thu cong bi chan)"
+    User->>UI: "Bam nut UI Copy (Copy Mat khau / Ghi chu; Ctrl+C thu cong bi chan)"
     UI->>ClipSvc: "copy_secret(secret)"
     ClipSvc->>ClipSvc: "sha256_digest = sha256(secret)"
     ClipSvc->>WinClip: "set_secret_text(secret)"
@@ -317,35 +306,11 @@ flowchart LR
     Checkpoint --> ShowUnlock["6. Quay ve UnlockView"]
 ```
 
-### 3.4. Luồng Export Excel Bảo Vệ Mật Khẩu (Zero Temp File)
+### 3.4. Luồng Xác Thực Lại Khi Thực Hiện Thao Tác Nhạy Cảm
 
-```mermaid
-flowchart LR
-    Action["User chon Export Excel"] --> Warn["1. Dialog Canh bao Do + Xac thuc lai Master Password"]
-    Warn --> AskPass["2. Nhap mat khau bao ve file .xlsx + chon duong dan dich"]
-    AskPass --> Worker["3. Background Worker"]
-    Worker --> BuildRAM["4. openpyxl ghi workbook vao io.BytesIO() (RAM)"]
-    BuildRAM --> EncryptRAM["5. msoffcrypto-tool OOXMLFile.encrypt() vao buffer/tmp cung thu muc dich"]
-    EncryptRAM --> Atomic["6. Flush + fsync + os.replace() ra file .xlsx dich"]
-    Atomic --> Clean["7. Close & zero buffer BytesIO + xoa password"]
-```
+Các thao tác ghi/xóa nhạy cảm gồm **Sửa Mật khẩu đã lưu**, **Chuyển vào Thùng rác**, **Xóa vĩnh viễn** và **Dọn sạch Thùng rác** luôn mở `SensitiveAuthDialog` và gọi `AuthService.require_master_password` để xác thực lại Master Password (+ Keyfile 2FA nếu Vault đang bật) **mỗi lần thực hiện**. Ngược lại, **Hoàn tác** 10 giây và **Khôi phục** từ Thùng rác không yêu cầu xác thực lại key.
 
-### 3.5. Luồng Xác Thực Nhạy Cảm Sau Quick Unlock (2-Minute Re-auth Gate)
-
-```mermaid
-flowchart TD
-    QUnlock["Mo khoa nhanh thanh cong (unlocked_via_quick_unlock = true)"] --> Browse["Xem tieu de, phan loai, tim kiem, username (Mat khau/TOTP/Ghi chu bi che)"]
-    Browse --> Action["Nguoi dung bam Xem TOTP-Ghi chu / Chinh sua / UI Copy Mat khau-TOTP-Ghi chu"]
-    Action --> Check{"Cua so xac thuc 120s\ncon hieu luc?"}
-    Check -- "Het han hoac lan dau" --> Prompt["Mo SensitiveAuthDialog -> chay Argon2id tren QThreadPool"]
-    Prompt --> Verify{"Master Password\n(+ Keyfile neu co) dung?"}
-    Verify -- "Sai hoac Huy" --> Block["Giu che TOTP/Ghi chu & chan Edit/Copy"]
-    Verify -- "Dung" --> Grant["Ghi moc monotonic (hieu luc 2 phut) + bat Timer 120s -> mo khoa UI"]
-    Check -- "Con hieu luc (< 120s)" --> GrantDirect["Thuc thi xem TOTP-Ghi chu / Edit / UI Copy ngay"]
-    Grant --> Expire["Het 2 phut -> Timer tu che lai TOTP/Ghi chu & reset cua so"]
-```
-
-*(Lưu ý: Khác với luồng đọc TOTP/Ghi chú 2 phút sau Quick Unlock, các thao tác ghi/xóa nhạy cảm gồm **Sửa Mật khẩu/TOTP**, **Chuyển vào Thùng rác**, **Xóa vĩnh viễn** và **Dọn sạch Thùng rác** luôn gọi `AuthService.require_master_password` để xác thực lại key **mỗi lần thực hiện** trên mọi phiên Vault; ngược lại **Hoàn tác** 10 giây và **Khôi phục** từ Thùng rác không yêu cầu xác thực lại key.)*
+*(Các luồng cũ Export Excel `.xlsx`, TOTP, Face Auth và DPAPI Quick Unlock 120s đã được loại bỏ để tinh gọn bề mặt tấn công.)*
 
 ### 3.6. Luồng Khung Nền Tảng Đa Ứng Dụng & Tách Biệt Vòng Đời (M7–M9)
 
@@ -383,20 +348,19 @@ sequenceDiagram
 ### 4.1. Nguyên tắc bất biến của Qt GUI Thread
 
 * **Main/GUI Thread & Bootstrap tối ưu:**
-  * `sap.main` thực hiện IPC Single-Instance (`SingleInstanceBridge`) và `--check` **trước khi** import `PySide6`; các thư viện nặng (`argon2`, `zxcvbn`, `openpyxl`/`msoffcrypto`, `markdown-it-py`) được lazy-import tại điểm sử dụng, giảm thời gian khởi tạo `build_main_window` xuống `~1.39s` và hiển thị `QSplashScreen` nhẹ tức thì.
+  * `sap.main` thực hiện IPC Single-Instance (`SingleInstanceBridge`) và `--check` **trước khi** import `PySide6`; các thư viện nặng (`argon2`, `zxcvbn`, `markdown-it-py`) được lazy-import tại điểm sử dụng, giảm thời gian khởi tạo `build_main_window` và hiển thị `QSplashScreen` nhẹ tức thì.
   * `Win32SessionMonitor.start()` nhả `self._lock` trước khi chờ `_ready.wait()` và đảm bảo `_ready.set()` trong `try/finally`, khởi tạo message window trong `~11 ms` không tự khóa chéo.
   * Trên GUI thread chỉ xử lý render widget, input người dùng, cập nhật vị trí con trỏ `update_cursor` / `update_quick`, debounce thống kê `180 ms`, `QTimer` idle/clipboard/preview và nhận tín hiệu khóa từ `Win32SessionMonitor` qua `Qt.ConnectionType.QueuedConnection`.
 * **Worker Thread (`QThreadPool` + `WorkerRunnable`):** Thực hiện toàn bộ tác vụ blocking > 20ms:
-  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Re-auth trước Export Excel và Quick Unlock sensitive re-auth 2 phút).
+  * `Argon2id` key derivation (Unlock, Create Vault, Recovery, Change Master Password, Keyfile 2FA enable/disable, và xác thực lại thao tác nhạy cảm).
   * `Security Audit` (quét `zxcvbn` + kiểm tra tái sử dụng/quá hạn trên bản snapshot `VaultEntry` tách biệt session; hủy hiển thị nếu Vault khóa giữa chừng).
   * `Re-encrypt All` / `Rotate DEK` toàn bộ Vault (tái sử dụng 1 ngữ cảnh AEAD `build_aead_cipher` trong mỗi lô với `nonce` 12-byte CSPRNG mới hoàn toàn).
-  * Sinh và mã hóa `.xlsx` trong RAM (`Workbook(write_only=True)` + `msoffcrypto`).
-  * Backup/Import file `.vault` lớn.
+  * Đọc Keyfile 2FA có giới hạn kích thước `[32 B, 16 MiB]` và backup/import file `.vault` lớn.
   * Parse/Render Markdown trên tệp `> min(large_file_preview_limit_bytes, 16 KB)`, Find in Files xuyên thư mục workspace (`os.scandir`), và xuất HTML/PDF tương tác (phần ghi `QPdfWriter` đồng bộ lại gọn trên GUI thread sau khi worker render HTML xong).
 
 ### 4.2. An toàn đồng thời với SQLite (`SqliteVaultRepository`)
 
-* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._write_tx(...):`). Các tác vụ xóa hàng loạt (`delete_entries_permanent`) gom vào một transaction `BEGIN IMMEDIATE` bằng `executemany`, và kiểm tra khả dụng Quick Unlock (`inspect_quick_unlock_meta`) chỉ mở `?mode=ro` một lần không kích hoạt ghi PRAGMA.
+* Do `WorkerRunnable` chạy trên thread pool, `SqliteVaultRepository` mở kết nối với `check_same_thread=False` nhưng **mọi thao tác DB đều đi qua một `threading.RLock` duy nhất** và transaction context manager (`with self._write_tx(...):`). Các tác vụ xóa hàng loạt (`delete_entries_permanent`) gom vào một transaction `BEGIN IMMEDIATE` bằng `executemany`, và kiểm tra yêu cầu Keyfile 2FA (`inspect_keyfile_required`) chỉ mở `?mode=ro` một lần không kích hoạt ghi PRAGMA.
 * Không chia sẻ `sqlite3.Cursor` giữa các thread. Mọi ghi chép đều dùng `BEGIN IMMEDIATE` để tránh deadlock nâng cấp khóa trong SQLite WAL mode.
 
 ---
@@ -413,8 +377,7 @@ SapError (base)
 ├── VaultAlreadyExistsError     # Tạo đè lên file .vault đang tồn tại
 ├── WeakPasswordPolicyError     # Vi phạm ngưỡng tối thiểu Master Password
 ├── StorageError                # Lỗi I/O, SQLite, WAL checkpoint, migration
-├── ClipboardError              # Lỗi Win32 OpenClipboard / SetClipboardData
-└── ExportError                 # Lỗi tạo/mã hóa Excel hoặc ghi atomic
+└── ClipboardError              # Lỗi Win32 OpenClipboard / SetClipboardData
 ```
 
 ### 5.2. Chính sách Logging

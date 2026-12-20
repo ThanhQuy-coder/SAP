@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sap.application.session_state import UnlockedSession
 from sap.core.crypto import (
     DEFAULT_KDF_PARAMS,
+    MAX_KEYFILE_BYTES,
     AeadCipher,
     build_aead_cipher,
     combine_password_and_keyfile,
@@ -18,6 +19,7 @@ from sap.core.crypto import (
     derive_kek,
     encrypt_entry,
     generate_dek,
+    generate_keyfile_bytes,
     generate_recovery_key,
     generate_salt,
     normalize_recovery_key,
@@ -26,13 +28,7 @@ from sap.core.crypto import (
     zero_bytearray,
 )
 from sap.core.exceptions import CryptoError, InvalidCredentialsError
-from sap.core.interfaces import (
-    FaceQuickUnlockPort,
-    LivenessFrame,
-    MemoryWiperPort,
-    QuickUnlockPort,
-    VaultRepository,
-)
+from sap.core.interfaces import MemoryWiperPort, VaultRepository
 from sap.core.models import (
     CipherAlgorithm,
     KdfParams,
@@ -43,6 +39,44 @@ from sap.core.models import (
     utc_now_iso,
 )
 from sap.core.password import validate_master_password_policy
+
+
+def read_keyfile_bytes(path: Path) -> bytes:
+    """Validate and read a Keyfile 2FA file safely within ``[32, MAX_KEYFILE_BYTES]``."""
+    resolved = path.resolve()
+    if not resolved.is_file():
+        raise InvalidCredentialsError("Keyfile does not exist")
+    try:
+        size = resolved.stat().st_size
+    except OSError as exc:
+        raise InvalidCredentialsError("Unable to inspect keyfile") from exc
+    if size < 32 or size > MAX_KEYFILE_BYTES:
+        raise CryptoError(f"Keyfile size must be between 32 bytes and {MAX_KEYFILE_BYTES} bytes")
+    try:
+        data = resolved.read_bytes()
+    except OSError as exc:
+        raise InvalidCredentialsError("Unable to read keyfile") from exc
+    if len(data) < 32 or len(data) > MAX_KEYFILE_BYTES:
+        raise CryptoError(f"Keyfile size must be between 32 bytes and {MAX_KEYFILE_BYTES} bytes")
+    return data
+
+
+def write_generated_keyfile(dest_path: Path, *, length: int = 64) -> Path:
+    """Generate a CSPRNG Keyfile and write it atomically inside ``dest_path.parent``."""
+    raw = generate_keyfile_bytes(length)
+    resolved = dest_path.resolve()
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = resolved.parent / f".{resolved.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        with tmp_path.open("wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, resolved)
+        return resolved
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,7 +210,6 @@ class AuthService:
         secret: str | bytes | bytearray,
         *,
         requires_password_reset: bool = False,
-        unlocked_via_quick_unlock: bool = False,
     ) -> UnlockedSession:
         dek: bytearray | None = None
         try:
@@ -219,7 +252,6 @@ class AuthService:
                 entries=entries,
                 wiper=self._wiper,
                 requires_password_reset=requires_password_reset,
-                unlocked_via_quick_unlock=unlocked_via_quick_unlock,
             )
         except Exception:
             if dek is not None:
@@ -230,6 +262,10 @@ class AuthService:
     def is_keyfile_enabled(self) -> bool:
         """Return True if the currently open vault requires Keyfile 2FA."""
         return self._repo.get_key_slot(SlotType.KEYFILE) is not None
+
+    def is_keyfile_required_for_path(self, path: Path) -> bool:
+        """Check read-only whether ``path`` requires Keyfile 2FA without opening a session."""
+        return self._repo.inspect_keyfile_required(path)
 
     def unlock_with_password(
         self,
@@ -262,105 +298,6 @@ class AuthService:
             normalized,
             requires_password_reset=True,
         )
-
-    def has_quick_unlock_slot(self) -> bool:
-        """Return True if the open vault defines a quick_unlock key slot."""
-        return self._repo.get_key_slot(SlotType.QUICK_UNLOCK) is not None
-
-    def is_quick_unlock_available(self, path: Path, quick_port: QuickUnlockPort) -> bool:
-        """Return True if ``path`` has both a quick_unlock slot and local DPAPI secret."""
-        if not quick_port.is_available():
-            return False
-        info = self._repo.inspect_quick_unlock_meta(path)
-        if info is None:
-            return False
-        vault_id, has_slot = info
-        return has_slot and quick_port.has_secret(vault_id)
-
-    def enable_quick_unlock(
-        self,
-        session: UnlockedSession,
-        quick_port: QuickUnlockPort,
-        master_password: str,
-        *,
-        keyfile_bytes: bytes | None = None,
-    ) -> None:
-        """Verify Master Password, protect random secret via DPAPI, and add QUICK_UNLOCK slot."""
-        dek = session.require_dek()
-        if not quick_port.is_available():
-            raise InvalidCredentialsError("Quick Unlock is not available on this OS")
-        if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
-            raise InvalidCredentialsError("Master Password verification failed")
-
-        now = utc_now_iso()
-        old_slot = self._repo.get_key_slot(SlotType.QUICK_UNLOCK)
-        slot_id = old_slot.slot_id if old_slot is not None else str(uuid.uuid4())
-        quick_secret = bytearray(secrets.token_bytes(32))
-        try:
-            slot = self._build_wrapped_slot(
-                secret=quick_secret,
-                vault_id=session.vault_id,
-                slot_id=slot_id,
-                slot_type=SlotType.QUICK_UNLOCK,
-                cipher_id=session.meta.default_cipher_id,
-                kdf_params=DEFAULT_KDF_PARAMS,
-                dek=dek,
-                timestamp=now,
-            )
-            self._repo.upsert_key_slot(slot)
-            self._repo.checkpoint()
-            try:
-                quick_port.protect_secret(session.vault_id, quick_secret)
-            except Exception:
-                self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
-                self._repo.checkpoint()
-                raise
-        finally:
-            zero_bytearray(quick_secret, wiper=self._wiper)
-
-    def disable_quick_unlock(
-        self,
-        session: UnlockedSession,
-        quick_port: QuickUnlockPort,
-    ) -> None:
-        """Remove QUICK_UNLOCK slot from the vault and delete local DPAPI blob."""
-        session.require_dek()
-        self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
-        self._repo.checkpoint()
-        quick_port.delete_secret(session.vault_id)
-
-    def unlock_with_quick_unlock(
-        self,
-        path: Path,
-        quick_port: QuickUnlockPort,
-        *,
-        face_gate: tuple[FaceQuickUnlockPort, Sequence[float], Sequence[LivenessFrame]]
-        | None = None,
-    ) -> UnlockedSession:
-        """Unlock a vault using DPAPI Quick Unlock (optionally gated by Face Liveness)."""
-        if face_gate is not None:
-            face_plugin, enrolled_embedding, frames = face_gate
-            result = face_plugin.verify_frames(enrolled_embedding, frames)
-            if not (result.liveness_passed and result.matched):
-                raise InvalidCredentialsError(f"Face verification failed: {result.reason}")
-
-        self._repo.open(path)
-        quick_secret: bytearray | None = None
-        try:
-            meta = self._repo.load_vault_meta()
-            quick_secret = quick_port.unprotect_secret(meta.vault_id)
-            return self._unlock_from_open_repo(
-                path,
-                SlotType.QUICK_UNLOCK,
-                quick_secret,
-                unlocked_via_quick_unlock=True,
-            )
-        except Exception:
-            self._repo.close()
-            raise
-        finally:
-            if quick_secret is not None:
-                zero_bytearray(quick_secret, wiper=self._wiper)
 
     def verify_master_password(
         self,
@@ -409,19 +346,6 @@ class AuthService:
                 zero_bytearray(kek, wiper=self._wiper)
             if test_dek is not None:
                 zero_bytearray(test_dek, wiper=self._wiper)
-
-    def reauthenticate_sensitive_session(
-        self,
-        session: UnlockedSession,
-        master_password: str,
-        *,
-        keyfile_bytes: bytes | None = None,
-    ) -> None:
-        """Verify Master Password (and Keyfile if enabled) and grant the 2-minute access window."""
-        session.require_dek()
-        if not self.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
-            raise InvalidCredentialsError("Master Password verification failed")
-        session.mark_sensitive_reauthenticated()
 
     def require_master_password(
         self,
@@ -530,7 +454,6 @@ class AuthService:
         rotate_dek: bool,
         keyfile_bytes: bytes | None = None,
         clear_keyfile_on_recovery: bool = False,
-        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         validate_master_password_policy(new_password, allow_score_2=allow_score_2)
         now = utc_now_iso()
@@ -575,16 +498,10 @@ class AuthService:
                     timestamp=now,
                 )
                 self._repo.upsert_key_slot(new_pw_slot)
-            if clear_keyfile_on_recovery:
-                if self.is_keyfile_enabled():
-                    self._repo.delete_key_slot(SlotType.KEYFILE)
-                if self.has_quick_unlock_slot():
-                    self._repo.delete_key_slot(SlotType.QUICK_UNLOCK)
-                if quick_port is not None:
-                    quick_port.delete_secret(session.vault_id)
+            if clear_keyfile_on_recovery and self.is_keyfile_enabled():
+                self._repo.delete_key_slot(SlotType.KEYFILE)
             self._repo.checkpoint()
             session.requires_password_reset = False
-            session.invalidate_sensitive_reauth()
             return None
 
         old_rec_slot = self._repo.get_key_slot(SlotType.RECOVERY)
@@ -681,8 +598,6 @@ class AuthService:
             slots_to_delete: list[SlotType] = []
             if clear_keyfile_on_recovery and self.is_keyfile_enabled():
                 slots_to_delete.append(SlotType.KEYFILE)
-            if self.has_quick_unlock_slot():
-                slots_to_delete.append(SlotType.QUICK_UNLOCK)
 
             self._repo.replace_all_crypto(
                 cipher_id,
@@ -691,8 +606,6 @@ class AuthService:
                 reencrypted_records,
                 delete_slot_types=slots_to_delete,
             )
-            if quick_port is not None:
-                quick_port.delete_secret(session.vault_id)
         except Exception:
             zero_bytearray(new_dek, wiper=self._wiper)
             raise
@@ -708,7 +621,6 @@ class AuthService:
             updated_at=now,
         )
         session.requires_password_reset = False
-        session.invalidate_sensitive_reauth()
         return new_recovery_key
 
     def change_master_password(
@@ -720,7 +632,6 @@ class AuthService:
         allow_score_2: bool = False,
         rotate_dek: bool = False,
         keyfile_bytes: bytes | None = None,
-        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         """Verify current credentials and update Master Password."""
         session.require_dek()
@@ -732,7 +643,6 @@ class AuthService:
             allow_score_2=allow_score_2,
             rotate_dek=rotate_dek,
             keyfile_bytes=keyfile_bytes,
-            quick_port=quick_port,
         )
 
     def reset_password_after_recovery(
@@ -742,7 +652,6 @@ class AuthService:
         *,
         allow_score_2: bool = False,
         rotate_dek: bool = False,
-        quick_port: QuickUnlockPort | None = None,
     ) -> str | None:
         """Set a new Master Password after unlocking with a Recovery Key."""
         session.require_dek()
@@ -752,7 +661,6 @@ class AuthService:
             allow_score_2=allow_score_2,
             rotate_dek=rotate_dek,
             clear_keyfile_on_recovery=True,
-            quick_port=quick_port,
         )
 
     def switch_default_cipher(

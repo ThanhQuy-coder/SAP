@@ -10,7 +10,6 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from sap.core.exceptions import (
     ClipboardError,
-    ExportError,
     InvalidCredentialsError,
     StorageError,
     UnsupportedCipherError,
@@ -92,7 +91,6 @@ def map_error_to_i18n_key(exc: Exception) -> str:
         (WeakPasswordPolicyError, "errors.weak_password"),
         (StorageError, "errors.storage"),
         (ClipboardError, "errors.clipboard"),
-        (ExportError, "errors.export"),
     )
     for exc_type, key in mapping:
         if isinstance(exc, exc_type):

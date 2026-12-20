@@ -15,8 +15,7 @@ from sap.application import (
 from sap.core.exceptions import InvalidCredentialsError, StorageError
 from sap.core.models import CipherAlgorithm, EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
-from sap.infrastructure.security import CtypesMemoryWiper, InMemoryQuickUnlockStore
+from sap.infrastructure.security import CtypesMemoryWiper
 
 
 def test_full_vault_lifecycle_recovery_rotation_and_search(tmp_path: Path) -> None:
@@ -191,7 +190,6 @@ def test_custom_categories_persist_filter_search_and_export(tmp_path: Path) -> N
     wiper = CtypesMemoryWiper()
     auth = AuthService(repo, wiper=wiper)
     entries_svc = EntryService(repo)
-    exporter = MsOffCryptoExcelExporter()
 
     master_pw = "Custom-Category-Master-2026!"
     created = auth.create_vault(vault_path, master_pw)
@@ -244,11 +242,6 @@ def test_custom_categories_persist_filter_search_and_export(tmp_path: Path) -> N
     )
     assert "Hạ tầng Cloud" in entries_svc.list_categories(session)
 
-    # Excel export handles custom categories without Enum assumptions
-    xlsx_path = tmp_path / "custom_cats.xlsx"
-    exporter.export_encrypted(session.list_entries(), xlsx_path, "ExportPass#123")
-    assert xlsx_path.is_file()
-
     auth.lock(session)
 
     # Custom categories remain intact after lock & unlock
@@ -263,32 +256,24 @@ def test_custom_categories_persist_filter_search_and_export(tmp_path: Path) -> N
 
 
 def test_require_master_password_one_shot_and_keyfile_enforcement(tmp_path: Path) -> None:
-    """require_master_password validates credentials without opening the 2-minute window."""
+    """require_master_password validates Master Password and Keyfile 2FA cleanly."""
     vault_path = tmp_path / "one_shot.vault"
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    quick_port = InMemoryQuickUnlockStore()
 
     master_pw = "Copper-Harbor-Cedar-2026!"
     created = auth.create_vault(vault_path, master_pw)
-    auth.enable_quick_unlock(created.session, quick_port, master_pw)
     auth.lock(created.session)
-
-    quick_session = auth.unlock_with_quick_unlock(vault_path, quick_port)
-    try:
-        assert quick_session.requires_sensitive_reauth() is True
-        auth.require_master_password(quick_session, master_pw)
-        # Must remain independent of the 2-minute Quick Unlock sensitive read window
-        assert quick_session.requires_sensitive_reauth() is True
-        with pytest.raises(InvalidCredentialsError):
-            auth.require_master_password(quick_session, "Wrong-Password-Attempt-99!")
-    finally:
-        auth.lock(quick_session)
 
     pw_session = auth.unlock_with_password(vault_path, master_pw)
     keyfile = b"sap-2fa-keyfile-material-for-one-shot-test"
     try:
+        auth.require_master_password(pw_session, master_pw)
+        with pytest.raises(InvalidCredentialsError):
+            auth.require_master_password(pw_session, "Wrong-Password-Attempt-99!")
+
         auth.enable_keyfile_2fa(pw_session, master_pw, keyfile)
+        assert auth.is_keyfile_required_for_path(vault_path) is True
         with pytest.raises(InvalidCredentialsError):
             auth.require_master_password(pw_session, master_pw)
         auth.require_master_password(pw_session, master_pw, keyfile_bytes=keyfile)

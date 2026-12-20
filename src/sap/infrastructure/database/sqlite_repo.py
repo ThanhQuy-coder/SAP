@@ -31,6 +31,7 @@ from sap.infrastructure.database.migrations import (
 )
 
 _SQLITE_HEADER = b"SQLite format 3\x00"
+_LEGACY_IGNORED_SLOT_TYPES = frozenset({"quick_unlock"})
 
 _UPSERT_SLOT_SQL = """
 INSERT INTO key_slots (
@@ -297,7 +298,11 @@ class SqliteVaultRepository:
                 )
                 .fetchall()
             )
-            return [self._row_to_slot(row) for row in rows]
+            return [
+                self._row_to_slot(row)
+                for row in rows
+                if str(row[1]) not in _LEGACY_IGNORED_SLOT_TYPES
+            ]
 
     def get_key_slot(self, slot_type: SlotType) -> KeySlot | None:
         """Return the key slot matching ``slot_type`` or None if not present."""
@@ -399,6 +404,11 @@ class SqliteVaultRepository:
                         "DELETE FROM key_slots WHERE slot_type = ?",
                         (slot_type.value,),
                     )
+                for legacy_slot_type in _LEGACY_IGNORED_SLOT_TYPES:
+                    conn.execute(
+                        "DELETE FROM key_slots WHERE slot_type = ?",
+                        (legacy_slot_type,),
+                    )
                 for slot in slots:
                     self._exec_upsert_slot(conn, slot)
                 for record in entries:
@@ -453,17 +463,17 @@ class SqliteVaultRepository:
             if conn is not None:
                 conn.close()
 
-    def inspect_quick_unlock_meta(self, path: Path) -> tuple[str, bool] | None:
-        """Return ``(vault_id, has_quick_unlock_slot)`` in a single read-only SQLite open."""
+    def inspect_keyfile_required(self, path: Path) -> bool:
+        """Return True when ``path`` is a valid `.vault` that requires Keyfile 2FA."""
         resolved = path.resolve()
         if not resolved.is_file():
-            return None
+            return False
         try:
             with resolved.open("rb") as fh:
                 if fh.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER:
-                    return None
+                    return False
         except OSError:  # pragma: no cover
-            return None
+            return False
 
         ro_uri = f"{resolved.as_uri()}?mode=ro"
         conn: sqlite3.Connection | None = None
@@ -476,26 +486,26 @@ class SqliteVaultRepository:
                 ).fetchall()
             }
             if not {"vault_meta", "key_slots", "entries"}.issubset(tables):
-                return None
+                return False
             meta_row = conn.execute(
-                "SELECT vault_id, default_cipher_id FROM vault_meta WHERE id = 1"
+                "SELECT default_cipher_id FROM vault_meta WHERE id = 1"
             ).fetchone()
             if meta_row is None:
-                return None
-            CipherAlgorithm.from_str(str(meta_row[1]))
+                return False
+            CipherAlgorithm.from_str(str(meta_row[0]))
             pw_row = conn.execute(
                 "SELECT 1 FROM key_slots WHERE slot_type = ? LIMIT 1",
                 (SlotType.PASSWORD.value,),
             ).fetchone()
             if pw_row is None:
-                return None
-            qu_row = conn.execute(
+                return False
+            kf_row = conn.execute(
                 "SELECT 1 FROM key_slots WHERE slot_type = ? LIMIT 1",
-                (SlotType.QUICK_UNLOCK.value,),
+                (SlotType.KEYFILE.value,),
             ).fetchone()
-            return str(meta_row[0]), qu_row is not None
+            return kf_row is not None
         except (sqlite3.Error, UnsupportedCipherError):
-            return None
+            return False
         finally:
             if conn is not None:
                 conn.close()

@@ -1,25 +1,36 @@
-"""End-to-end security audit tests for M4 hardening verification."""
+"""End-to-end security audit tests for SAP Vault hardening verification."""
 
 from __future__ import annotations
 
 import ast
 import logging
-import tempfile
 from pathlib import Path
 
 from sap.application import AuthService, BackupService, ClipboardService, EntryService
 from sap.core.models import CipherAlgorithm, EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, configure_logging
 
-_BANNED_CRYPTO_IMPORTS = frozenset({"random"})
+_BANNED_CRYPTO_IMPORTS = frozenset(
+    {
+        "random",
+        "openpyxl",
+        "msoffcrypto",
+        "onnxruntime",
+    }
+)
 _BANNED_HASHLIB_CALLS = frozenset({"md5", "sha1"})
+_BANNED_REMOVED_INTERNAL_PREFIXES = (
+    "sap.infrastructure.excel",
+    "sap.infrastructure.os_security",
+    "sap.plugins.face_auth",
+    "sap.core.password.totp",
+)
 
 
-def test_source_tree_uses_no_banned_random_or_weak_hashes() -> None:
-    """Ensure src/sap never imports random or calls hashlib.md5 / hashlib.sha1."""
+def test_source_tree_uses_no_banned_random_weak_hashes_or_removed_modules() -> None:
+    """Ensure src/sap avoids random, md5/sha1, explicit nonce=, and removed modules."""
     src_root = Path(__file__).resolve().parents[2] / "src" / "sap"
     for py_file in src_root.rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
@@ -29,9 +40,15 @@ def test_source_tree_uses_no_banned_random_or_weak_hashes() -> None:
                     assert alias.name.split(".")[0] not in _BANNED_CRYPTO_IMPORTS, (
                         f"Banned import {alias.name} in {py_file}"
                     )
+                    assert not alias.name.startswith(_BANNED_REMOVED_INTERNAL_PREFIXES), (
+                        f"Removed module imported {alias.name} in {py_file}"
+                    )
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert node.module.split(".")[0] not in _BANNED_CRYPTO_IMPORTS, (
                     f"Banned import {node.module} in {py_file}"
+                )
+                assert not node.module.startswith(_BANNED_REMOVED_INTERNAL_PREFIXES), (
+                    f"Removed module imported {node.module} in {py_file}"
                 )
             elif isinstance(node, ast.Attribute) and node.attr in _BANNED_HASHLIB_CALLS:
                 raise AssertionError(f"Banned weak hash attribute {node.attr} in {py_file}")
@@ -46,32 +63,30 @@ def test_source_tree_uses_no_banned_random_or_weak_hashes() -> None:
                     )
 
 
-def test_end_to_end_zero_plaintext_leak_across_vault_logs_temp_and_ram(
+def test_end_to_end_zero_plaintext_leak_across_vault_logs_and_ram(
     tmp_path: Path,
 ) -> None:
-    """Verify full workflow leaves zero plaintext in .vault, logs, %TEMP%, and DEK RAM."""
+    """Verify full workflow leaves zero plaintext in .vault, backup .vault, logs, and DEK RAM."""
     log_dir = tmp_path / "logs"
     logger = configure_logging(log_dir=log_dir, level=logging.DEBUG)
 
     vault_path = tmp_path / "audit_e2e.vault"
     backup_path = tmp_path / "audit_backup.vault"
-    xlsx_path = tmp_path / "audit_export.xlsx"
 
     repo = SqliteVaultRepository()
     wiper = CtypesMemoryWiper()
     auth = AuthService(repo, wiper=wiper)
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
 
     master_pw = "Audit-Granite-Horizon-2026!"
-    export_pw = "Export-Sapphire-Shield-99!"
     created = auth.create_vault(vault_path, master_pw, cipher_id=CipherAlgorithm.AES_256_GCM)
     session = created.session
     dek_ref = session.require_dek()
     recovery_key = created.recovery_key
 
-    markers: list[str] = [master_pw, export_pw, recovery_key]
+    markers: list[str] = [master_pw, recovery_key]
     for idx in range(20):
         title = f"AuditTitle_{idx:02d}"
         user = f"audit_user_{idx:02d}@sap.local"
@@ -98,14 +113,7 @@ def test_end_to_end_zero_plaintext_leak_across_vault_logs_temp_and_ram(
         recovery_key,
     )
 
-    temp_dir = Path(tempfile.gettempdir())
-    before_xlsx = set(temp_dir.glob("*.xlsx"))
-
     backup_svc.export_encrypted_vault(backup_path)
-    backup_svc.export_protected_excel(session, master_pw, export_pw, xlsx_path)
-
-    after_xlsx = set(temp_dir.glob("*.xlsx"))
-    assert after_xlsx == before_xlsx
 
     # Empty trash after deleting all entries
     for entry in session.list_entries():
@@ -123,18 +131,13 @@ def test_end_to_end_zero_plaintext_leak_across_vault_logs_temp_and_ram(
     # Verify DEK zeroed in RAM
     assert dek_ref == bytearray(len(dek_ref))
 
-    # Scan .vault, backup .vault, .xlsx, and logs for any leaked plaintext marker
+    # Scan .vault, backup .vault, and logs for any leaked plaintext marker
     vault_bytes = vault_path.read_bytes()
     backup_bytes = backup_path.read_bytes()
-    xlsx_bytes = xlsx_path.read_bytes()
     log_text = (log_dir / "sap.log").read_text(encoding="utf-8")
 
     for marker in markers:
         marker_b = marker.encode("utf-8")
         assert marker_b not in vault_bytes
-        assert marker_b not in xlsx_bytes
+        assert marker_b not in backup_bytes
         assert marker not in log_text
-
-    # Note: backup_bytes was created before trash emptying; it must also contain zero plaintext!
-    for marker in markers:
-        assert marker.encode("utf-8") not in backup_bytes

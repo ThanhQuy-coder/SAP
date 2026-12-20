@@ -92,17 +92,12 @@ def build_main_window(
     from sap.apps.scratchpad.presentation import ScratchpadModule
     from sap.core.interfaces import ClipboardPort
     from sap.infrastructure.database import SqliteVaultRepository
-    from sap.infrastructure.excel import MsOffCryptoExcelExporter
     from sap.infrastructure.os_clipboard import (
         InMemoryClipboardAdapter,
         PosixClipboardAdapter,
         Win32ClipboardAdapter,
     )
-    from sap.infrastructure.security import (
-        CtypesMemoryWiper,
-        Win32DpapiQuickUnlockStore,
-        Win32SessionMonitor,
-    )
+    from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
     from sap.platform.shell_window import MainShellWindow
     from sap.platform.vault_module import VaultModule
     from sap.presentation.i18n import Translator
@@ -117,13 +112,11 @@ def build_main_window(
     else:
         clipboard = PosixClipboardAdapter()
     session_monitor = Win32SessionMonitor()
-    quick_unlock = Win32DpapiQuickUnlockStore()
-    excel_exporter = MsOffCryptoExcelExporter()
 
     auth_service = AuthService(repository, wiper=wiper)
     entry_service = EntryService(repository)
     clipboard_service = ClipboardService(clipboard)
-    backup_service = BackupService(repository, auth_service, excel_exporter)
+    backup_service = BackupService(repository)
     settings_service = SettingsService()
     loaded_settings = settings if settings is not None else settings_service.load()
     translator = Translator(loaded_settings.language)
@@ -148,7 +141,6 @@ def build_main_window(
         clipboard_service=clipboard_service,
         backup_service=backup_service,
         session_monitor=session_monitor,
-        quick_unlock=quick_unlock,
         parent=shell,
     )
     scratchpad_module = ScratchpadModule(
@@ -199,10 +191,17 @@ def build_main_window(
 
 
 def _run_frozen_smoke_suite() -> int:
-    """Verify bundled resources, crypto, SQLite, Excel, Markdown, and GUI initialization."""
+    """Verify bundled resources, crypto, Keyfile 2FA, SQLite, Markdown, and GUI initialization."""
     from PySide6.QtWidgets import QApplication
 
-    from sap.application import AuthService, BackupService, ClipboardService, EntryService
+    from sap.application import (
+        AuthService,
+        BackupService,
+        ClipboardService,
+        EntryService,
+        read_keyfile_bytes,
+        write_generated_keyfile,
+    )
     from sap.apps.notepad.core import EncodingKind, LineEnding
     from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
     from sap.apps.scheduler.application import SchedulerService
@@ -212,7 +211,6 @@ def _run_frozen_smoke_suite() -> int:
     from sap.core.models import EntryCategory
     from sap.core.password import generate_password, parse_wordlist
     from sap.infrastructure.database import SqliteVaultRepository
-    from sap.infrastructure.excel import MsOffCryptoExcelExporter
     from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
     from sap.infrastructure.security import CtypesMemoryWiper
 
@@ -244,7 +242,7 @@ def _run_frozen_smoke_suite() -> int:
         wiper = CtypesMemoryWiper()
         auth = AuthService(repo, wiper=wiper)
         entries = EntryService(repo)
-        backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+        backup = BackupService(repo)
         clipboard = ClipboardService(InMemoryClipboardAdapter())
 
         pw = generate_password()
@@ -261,13 +259,15 @@ def _run_frozen_smoke_suite() -> int:
         if not clipboard.clear_if_matches():
             raise RuntimeError("Frozen smoke clipboard check failed")
         backup.export_encrypted_vault(root / "smoke_bak.vault")
-        backup.export_protected_excel(
-            res.session,
-            pw,
-            generate_password(),
-            root / "smoke.xlsx",
-        )
+        kf_file = write_generated_keyfile(root / "smoke.key")
+        kf_bytes = read_keyfile_bytes(kf_file)
+        auth.enable_keyfile_2fa(res.session, pw, kf_bytes)
         auth.lock(res.session)
+        if not auth.is_keyfile_required_for_path(vault_file):
+            raise RuntimeError("Frozen smoke Keyfile 2FA detection check failed")
+        kf_session = auth.unlock_with_password(vault_file, pw, keyfile_bytes=kf_bytes)
+        auth.disable_keyfile_2fa(kf_session, pw, kf_bytes)
+        auth.lock(kf_session)
 
         # Verify atomic Notepad local storage round-trip in isolated temp dir
         fs = LocalFileStorageAdapter()

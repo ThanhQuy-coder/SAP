@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import EntryService, UnlockedSession
-from sap.core.exceptions import CryptoError, StorageError
+from sap.core.exceptions import StorageError
 from sap.core.models import (
     CipherAlgorithm,
     EntryCategory,
@@ -38,7 +38,6 @@ from sap.core.models import (
     VaultEntry,
     normalize_category,
 )
-from sap.core.password import generate_totp
 from sap.presentation.components import (
     CopyToast,
     FlowLayout,
@@ -101,7 +100,6 @@ class MainVaultView(QWidget):
         translator: Translator,
         entry_service: EntryService,
         theme_name: str = "dark",
-        authorize_sensitive_cb: Callable[[], bool] | None = None,
         verify_action_cb: Callable[[str], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -109,7 +107,6 @@ class MainVaultView(QWidget):
         self._translator = translator
         self._entries = entry_service
         self._theme_name = theme_name
-        self._authorize_sensitive_cb = authorize_sensitive_cb
         self._verify_action_cb = verify_action_cb
         self._session: UnlockedSession | None = None
         self._summaries: list[EntrySummary] = []
@@ -314,39 +311,6 @@ class MainVaultView(QWidget):
             detail_content, self.detail_pw_lbl, self.detail_pw_field
         )
 
-        self.detail_reauth_hint_lbl = QLabel(detail_content)
-        self.detail_reauth_hint_lbl.setObjectName("MutedLabel")
-        self.detail_reauth_hint_lbl.setWordWrap(True)
-        self.detail_reauth_hint_lbl.setStyleSheet("font-size: 11px;")
-        self.detail_reauth_hint_lbl.hide()
-
-        self.unlock_sensitive_btn = QPushButton(detail_content)
-        self.unlock_sensitive_btn.setIconSize(QSize(15, 15))
-        self.unlock_sensitive_btn.setMinimumHeight(32)
-        self.unlock_sensitive_btn.hide()
-
-        self.detail_totp_widget = QWidget(detail_content)
-        self.detail_totp_widget.setObjectName("TransparentRow")
-        totp_vbox = QVBoxLayout(self.detail_totp_widget)
-        totp_vbox.setContentsMargins(0, 0, 0, 0)
-        totp_vbox.setSpacing(4)
-        self.detail_totp_lbl = QLabel(self.detail_totp_widget)
-        self.detail_totp_lbl.setObjectName("DetailFieldLabel")
-        self.detail_totp_row = QHBoxLayout()
-        self.detail_totp_row.setContentsMargins(0, 0, 0, 0)
-        self.detail_totp_row.setSpacing(8)
-        self.detail_totp_val = QLabel(self.detail_totp_widget)
-        self.detail_totp_val.setStyleSheet("font-weight: 700; font-size: 15px;")
-        block_manual_copy(self.detail_totp_val)
-        self.copy_totp_btn = QPushButton(self.detail_totp_widget)
-        self.copy_totp_btn.setIconSize(QSize(15, 15))
-        self.copy_totp_btn.setMinimumHeight(32)
-        self.detail_totp_row.addWidget(self.detail_totp_val, stretch=1)
-        self.detail_totp_row.addWidget(self.copy_totp_btn)
-        totp_vbox.addWidget(self.detail_totp_lbl)
-        totp_vbox.addLayout(self.detail_totp_row)
-        self.detail_totp_widget.hide()
-
         self.detail_url_lbl = QLabel(detail_content)
         self.detail_url_lbl.setObjectName("DetailFieldLabel")
         self.detail_url_val = QLineEdit(detail_content)
@@ -429,9 +393,6 @@ class MainVaultView(QWidget):
         detail_layout.addWidget(self.detail_sep_top)
         detail_layout.addWidget(self.detail_user_group)
         detail_layout.addWidget(self.detail_pw_group)
-        detail_layout.addWidget(self.detail_reauth_hint_lbl)
-        detail_layout.addWidget(self.unlock_sensitive_btn)
-        detail_layout.addWidget(self.detail_totp_widget)
         detail_layout.addWidget(self.detail_url_group)
         detail_layout.addWidget(self.detail_notes_group)
         detail_layout.addWidget(self.detail_sep_actions)
@@ -476,11 +437,9 @@ class MainVaultView(QWidget):
         self.audit_btn.clicked.connect(self.audit_requested.emit)
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
         self.lock_btn.clicked.connect(self.lock_requested.emit)
-        self.unlock_sensitive_btn.clicked.connect(self._on_unlock_sensitive_clicked)
         self.copy_pw_btn.clicked.connect(self._on_copy_password)
         self.copy_user_btn.clicked.connect(self._on_copy_username)
         self.copy_notes_btn.clicked.connect(self._on_copy_notes)
-        self.copy_totp_btn.clicked.connect(self._on_copy_totp)
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         self.trash_btn.clicked.connect(self._on_soft_delete_clicked)
         self.restore_btn.clicked.connect(self._on_restore_clicked)
@@ -513,8 +472,6 @@ class MainVaultView(QWidget):
         self.copy_pw_btn.setIcon(themed_icon("copy", theme, on_accent=True, size=16))
         self.copy_user_btn.setIcon(themed_icon("copy", theme, size=16))
         self.copy_notes_btn.setIcon(themed_icon("copy", theme, size=16))
-        self.copy_totp_btn.setIcon(themed_icon("copy", theme, size=15))
-        self.unlock_sensitive_btn.setIcon(themed_icon("key", theme, size=15))
         self.edit_btn.setIcon(themed_icon("edit", theme, size=16))
         self.trash_btn.setIcon(themed_icon("trash", theme, size=16))
         self.restore_btn.setIcon(themed_icon("restore", theme, size=16))
@@ -598,32 +555,11 @@ class MainVaultView(QWidget):
         category, _fav, _trash = self._current_filter()
         return category
 
-    def mask_sensitive_fields(self) -> None:
-        """Force password, TOTP, and secure notes back to masked state cleanly."""
-        self.detail_pw_field.set_masked(True)
-        self.refresh_selected_detail()
-
     def refresh_selected_detail(self) -> None:
         """Refresh the detail pane for the currently selected entry if available."""
         entry = self._selected_entry()
         if entry is not None:
             self._populate_detail(entry)
-
-    def _is_sensitive_locked(self) -> bool:
-        return self._session is not None and self._session.requires_sensitive_reauth()
-
-    def _on_unlock_sensitive_clicked(self) -> None:
-        if self._authorize_sensitive_access():
-            self.refresh_selected_detail()
-
-    def _authorize_sensitive_access(self) -> bool:
-        if self._session is None or self._session.is_locked:
-            return False
-        if not self._session.requires_sensitive_reauth():
-            return True
-        if self._authorize_sensitive_cb is None:
-            return False
-        return bool(self._authorize_sensitive_cb())
 
     def _verify_protected_action(self, prompt_key: str) -> bool:
         if self._session is None or self._session.is_locked:
@@ -727,9 +663,6 @@ class MainVaultView(QWidget):
         self.copy_user_btn.setText(t("vault.copy_user_btn"))
         self.copy_user_btn.setToolTip("")
         self.copy_notes_btn.setText(t("vault.copy_notes_btn"))
-        self.unlock_sensitive_btn.setText(t("vault.unlock_sensitive_btn"))
-        self.detail_totp_lbl.setText(t("vault.totp_label"))
-        self.copy_totp_btn.setText(t("vault.copy_totp_btn"))
         self.edit_btn.setText(t("vault.edit_btn"))
         self.trash_btn.setText(t("vault.trash_btn"))
         self.restore_btn.setText(t("vault.restore_btn"))
@@ -737,7 +670,6 @@ class MainVaultView(QWidget):
         self.categories_hdr_lbl.setText(t("vault.categories_header"))
         self.add_category_btn.setToolTip(t("vault.add_category_tooltip"))
         self.add_category_btn.setAccessibleName(t("vault.add_category_title"))
-        self.detail_reauth_hint_lbl.setText(t("vault.quick_reauth_hint"))
         self._apply_sidebar_labels()
 
         if self._session is not None:
@@ -866,19 +798,10 @@ class MainVaultView(QWidget):
 
     def _set_detail_visible(self, visible: bool) -> None:
         self.detail_empty_lbl.setVisible(not visible)
-        show_reauth_hint = (
-            visible
-            and self._session is not None
-            and not self._session.is_locked
-            and self._session.unlocked_via_quick_unlock
-        )
-        self.detail_reauth_hint_lbl.setVisible(show_reauth_hint)
-        self.unlock_sensitive_btn.setVisible(visible and self._is_sensitive_locked())
         if not visible:
             self.detail_favorite_badge.hide()
             self.detail_tags_lbl.hide()
             self.detail_tags_host.hide()
-            self.detail_totp_widget.hide()
         for widget in (
             self.detail_title_val,
             self.detail_badges_host,
@@ -898,7 +821,6 @@ class MainVaultView(QWidget):
 
     def _populate_detail(self, entry: VaultEntry) -> None:
         self._set_detail_visible(True)
-        sensitive_locked = self._is_sensitive_locked()
         self.detail_title_val.setText(entry.title)
         self.detail_cat_val.setText(format_category_label(entry.category, self._translator.t))
         self.detail_favorite_badge.setVisible(entry.favorite)
@@ -907,13 +829,7 @@ class MainVaultView(QWidget):
         # Never load plaintext saved passwords into detail widgets
         self.detail_pw_field.set_text("••••••••••••" if entry.password else "")
         self.detail_url_val.setText(entry.url)
-        if sensitive_locked:
-            self.detail_notes_val.setPlainText(
-                self._translator.t("vault.notes_locked_placeholder") if entry.notes else ""
-            )
-        else:
-            self.detail_notes_val.setPlainText(entry.notes)
-        self._refresh_totp_widget(entry)
+        self.detail_notes_val.setPlainText(entry.notes)
         self.detail_meta_created_val.setText(_format_display_timestamp(entry.created_at))
         self.detail_meta_updated_val.setText(_format_display_timestamp(entry.updated_at))
         self.detail_meta_pw_updated_val.setText(
@@ -924,23 +840,6 @@ class MainVaultView(QWidget):
         self.trash_btn.setVisible(not in_trash)
         self.restore_btn.setVisible(in_trash)
         self.delete_perm_btn.setVisible(in_trash)
-
-    def _refresh_totp_widget(self, entry: VaultEntry) -> None:
-        if not entry.totp_secret:
-            self.detail_totp_widget.hide()
-            self.detail_totp_val.clear()
-            return
-        if self._is_sensitive_locked():
-            self.detail_totp_val.setText("••••••")
-            self.detail_totp_widget.show()
-            return
-        try:
-            totp = generate_totp(entry.totp_secret)
-            self.detail_totp_val.setText(f"{totp.code} ({totp.remaining_seconds}s)")
-            self.detail_totp_widget.show()
-        except CryptoError:
-            self.detail_totp_widget.hide()
-            self.detail_totp_val.clear()
 
     def _selected_entry(self) -> VaultEntry | None:
         if self._session is None or self._selected_entry_id is None:
@@ -956,23 +855,9 @@ class MainVaultView(QWidget):
         if entry is not None:
             self.open_entry_editor_requested.emit(entry)
 
-    def _on_copy_totp(self) -> None:
-        entry = self._selected_entry()
-        if entry is None or not entry.totp_secret:
-            return
-        if not self._authorize_sensitive_access():
-            return
-        try:
-            totp = generate_totp(entry.totp_secret)
-            self.copy_secret_requested.emit(totp.code)
-        except CryptoError:
-            pass
-
     def _on_copy_password(self) -> None:
         entry = self._selected_entry()
         if entry is None or not entry.password:
-            return
-        if not self._authorize_sensitive_access():
             return
         self.copy_secret_requested.emit(entry.password)
 
@@ -984,8 +869,6 @@ class MainVaultView(QWidget):
     def _on_copy_notes(self) -> None:
         entry = self._selected_entry()
         if entry is None or not entry.notes:
-            return
-        if not self._authorize_sensitive_access():
             return
         self.copy_secret_requested.emit(entry.notes)
 
@@ -1067,8 +950,6 @@ class MainVaultView(QWidget):
         self._render_tag_chips([])
         self.detail_user_val.clear()
         self.detail_pw_field.clear_secret()
-        self.detail_totp_val.clear()
-        self.detail_totp_widget.hide()
         self.detail_url_val.clear()
         self.detail_notes_val.clear()
         self.detail_meta_created_val.clear()

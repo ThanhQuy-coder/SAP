@@ -29,8 +29,8 @@ from sap.application import (
     ClipboardService,
     UnlockedSession,
     default_vaults_dir,
+    read_keyfile_bytes,
 )
-from sap.core.interfaces import QuickUnlockPort
 from sap.infrastructure.resources import resource_path
 from sap.presentation.components import PasswordField
 from sap.presentation.i18n import Translator
@@ -55,7 +55,6 @@ class UnlockView(QWidget):
         backup_service: BackupService,
         clipboard_service: ClipboardService,
         settings: AppSettings,
-        quick_unlock: QuickUnlockPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -64,8 +63,8 @@ class UnlockView(QWidget):
         self._backup = backup_service
         self._clipboard = clipboard_service
         self._settings = settings
-        self._quick_unlock = quick_unlock
         self._worker: WorkerRunnable | None = None
+        self._requires_keyfile = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 16)
@@ -145,6 +144,22 @@ class UnlockView(QWidget):
         card_layout.addWidget(self.pw_lbl)
         card_layout.addWidget(self.pw_field)
 
+        self.keyfile_lbl = QLabel(self.card)
+        self.keyfile_row_widget = QWidget(self.card)
+        self.keyfile_row_widget.setObjectName("TransparentRow")
+        kf_row = QHBoxLayout(self.keyfile_row_widget)
+        kf_row.setContentsMargins(0, 0, 0, 0)
+        kf_row.setSpacing(8)
+        self.keyfile_edit = QLineEdit(self.keyfile_row_widget)
+        self.keyfile_browse_btn = QPushButton(self.keyfile_row_widget)
+        self.keyfile_browse_btn.setIconSize(QSize(16, 16))
+        kf_row.addWidget(self.keyfile_edit, stretch=1)
+        kf_row.addWidget(self.keyfile_browse_btn)
+        card_layout.addWidget(self.keyfile_lbl)
+        card_layout.addWidget(self.keyfile_row_widget)
+        self.keyfile_lbl.hide()
+        self.keyfile_row_widget.hide()
+
         self.status_lbl = QLabel(self.card)
         self.status_lbl.setObjectName("MutedLabel")
         self.status_lbl.setWordWrap(True)
@@ -155,12 +170,6 @@ class UnlockView(QWidget):
         self.unlock_btn.setIconSize(QSize(16, 16))
         self.unlock_btn.setMinimumHeight(36)
         card_layout.addWidget(self.unlock_btn)
-
-        self.quick_unlock_btn = QPushButton(self.card)
-        self.quick_unlock_btn.setIconSize(QSize(16, 16))
-        self.quick_unlock_btn.setMinimumHeight(34)
-        self.quick_unlock_btn.hide()
-        card_layout.addWidget(self.quick_unlock_btn)
 
         actions_row = QHBoxLayout()
         actions_row.setSpacing(8)
@@ -187,10 +196,10 @@ class UnlockView(QWidget):
         self.lang_btn.clicked.connect(self._toggle_language)
         self.theme_btn.clicked.connect(self._toggle_theme)
         self.recent_combo.currentIndexChanged.connect(self._on_recent_selected)
-        self.path_edit.textChanged.connect(lambda _: self._refresh_quick_unlock_visibility())
+        self.path_edit.textChanged.connect(lambda _: self._refresh_keyfile_visibility())
         self.browse_btn.clicked.connect(self._browse_vault)
+        self.keyfile_browse_btn.clicked.connect(self._browse_keyfile)
         self.unlock_btn.clicked.connect(self._on_unlock)
-        self.quick_unlock_btn.clicked.connect(self._on_quick_unlock)
         self.pw_field.return_pressed.connect(self._on_unlock)
         self.create_btn.clicked.connect(self._on_create_vault)
         self.import_btn.clicked.connect(self._on_import_vault)
@@ -199,13 +208,14 @@ class UnlockView(QWidget):
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
         self._apply_icons()
+        self._refresh_keyfile_visibility()
 
     def update_settings(self, settings: AppSettings) -> None:
         """Refresh displayed settings, theme icons, and recent vaults list."""
         self._settings = settings
         self.pw_field.set_theme(settings.theme)
         self.refresh_recent_vaults(settings)
-        self._refresh_quick_unlock_visibility()
+        self._refresh_keyfile_visibility()
         self.retranslate_ui()
         self._apply_icons()
 
@@ -213,8 +223,8 @@ class UnlockView(QWidget):
         theme = self._settings.theme
         self.theme_btn.setIcon(themed_icon("sun" if theme == "dark" else "moon", theme, size=16))
         self.browse_btn.setIcon(themed_icon("folder", theme, size=16))
+        self.keyfile_browse_btn.setIcon(themed_icon("folder", theme, size=16))
         self.unlock_btn.setIcon(themed_icon("unlock", theme, on_accent=True, size=16))
-        self.quick_unlock_btn.setIcon(themed_icon("shield_check", theme, size=16))
         self.create_btn.setIcon(themed_icon("plus", theme, size=16))
         self.import_btn.setIcon(themed_icon("download", theme, size=16))
         self.recover_btn.setIcon(themed_icon("key", theme, size=15))
@@ -239,8 +249,9 @@ class UnlockView(QWidget):
         self.path_lbl.setText(t("unlock.vault_path_label"))
         self.browse_btn.setText(t("app.browse"))
         self.pw_lbl.setText(t("unlock.password_label"))
+        self.keyfile_lbl.setText(t("sensitive_auth.keyfile_label"))
+        self.keyfile_browse_btn.setText(t("app.browse"))
         self.unlock_btn.setText(t("unlock.submit_btn"))
-        self.quick_unlock_btn.setText(t("unlock.quick_unlock_btn"))
         self.create_btn.setText(t("unlock.create_btn"))
         self.import_btn.setText(t("unlock.import_btn"))
         self.recover_btn.setText(t("unlock.recover_btn"))
@@ -275,43 +286,36 @@ class UnlockView(QWidget):
         if selected:
             self.path_edit.setText(selected)
 
+    def _browse_keyfile(self) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            self._translator.t("sensitive_auth.keyfile_label"),
+            "",
+            "*.*",
+        )
+        if selected:
+            self.keyfile_edit.setText(selected)
+
     def _set_busy(self, busy: bool) -> None:
         self.unlock_btn.setEnabled(not busy)
-        self.quick_unlock_btn.setEnabled(not busy)
+        self.keyfile_browse_btn.setEnabled(not busy)
         self.create_btn.setEnabled(not busy)
         self.import_btn.setEnabled(not busy)
         self.recover_btn.setEnabled(not busy)
         self.status_lbl.setText(self._translator.t("app.loading") if busy else "")
 
-    def _refresh_quick_unlock_visibility(self) -> None:
-        if self._quick_unlock is None or not self._settings.quick_unlock_enabled:
-            self.quick_unlock_btn.hide()
-            return
+    def _refresh_keyfile_visibility(self) -> None:
         raw_path = self.path_edit.text().strip()
-        if not raw_path:
-            self.quick_unlock_btn.hide()
-            return
-        vault_path = Path(raw_path)
-        available = vault_path.is_file() and self._auth.is_quick_unlock_available(
-            vault_path,
-            self._quick_unlock,
-        )
-        self.quick_unlock_btn.setVisible(available)
-
-    def _on_quick_unlock(self) -> None:
-        if self._quick_unlock is None or not self._settings.quick_unlock_enabled:
-            return
-        vault_path = Path(self.path_edit.text().strip())
-        if not vault_path.is_file():
-            return
-        self._set_busy(True)
-        self._worker = run_in_background(
-            self._auth.unlock_with_quick_unlock,
-            vault_path,
-            self._quick_unlock,
-            on_success=self._on_unlock_success,
-            on_error=self._on_unlock_error,
-        )
+        required = False
+        if raw_path:
+            vault_path = Path(raw_path)
+            if vault_path.is_file():
+                required = self._auth.is_keyfile_required_for_path(vault_path)
+        self._requires_keyfile = required
+        self.keyfile_lbl.setVisible(required)
+        self.keyfile_row_widget.setVisible(required)
+        if not required:
+            self.keyfile_edit.clear()
 
     def _on_unlock(self) -> None:
         vault_path = Path(self.path_edit.text().strip())
@@ -322,12 +326,31 @@ class UnlockView(QWidget):
                 self._translator.t("unlock.missing_vault_path"),
             )
             return
+        self._refresh_keyfile_visibility()
+        kf_path: Path | None = None
+        if self._requires_keyfile:
+            raw_kf = self.keyfile_edit.text().strip()
+            if not raw_kf or not Path(raw_kf).is_file():
+                QMessageBox.warning(
+                    self,
+                    self._translator.t("errors.title"),
+                    self._translator.t("sensitive_auth.keyfile_required"),
+                )
+                return
+            kf_path = Path(raw_kf)
+
         password = self.pw_field.text()
         self._set_busy(True)
+
+        def _unlock_task(v_path: Path, pw: str, keyfile_path: Path | None) -> UnlockedSession:
+            kf_bytes = read_keyfile_bytes(keyfile_path) if keyfile_path is not None else None
+            return self._auth.unlock_with_password(v_path, pw, keyfile_bytes=kf_bytes)
+
         self._worker = run_in_background(
-            self._auth.unlock_with_password,
+            _unlock_task,
             vault_path,
             password,
+            kf_path,
             on_success=self._on_unlock_success,
             on_error=self._on_unlock_error,
         )
@@ -397,7 +420,6 @@ class UnlockView(QWidget):
             self._clipboard,
             initial_vault_path=self.path_edit.text().strip(),
             theme_name=self._settings.theme,
-            quick_unlock=self._quick_unlock,
             on_copy_secret=self.copy_secret_requested.emit,
             parent=self,
         )
@@ -406,6 +428,7 @@ class UnlockView(QWidget):
             self.unlocked.emit(dlg.recovered_session)
 
     def clear_sensitive_ui(self) -> None:
-        """Clear any entered password when returning to UnlockView."""
+        """Clear any entered password and keyfile path when returning to UnlockView."""
         self.pw_field.clear_secret()
-        self._refresh_quick_unlock_visibility()
+        self.keyfile_edit.clear()
+        self._refresh_keyfile_visibility()

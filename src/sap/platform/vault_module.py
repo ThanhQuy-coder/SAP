@@ -19,7 +19,7 @@ from sap.application import (
     SettingsService,
     UnlockedSession,
 )
-from sap.core.interfaces import QuickUnlockPort, SessionMonitorPort
+from sap.core.interfaces import SessionMonitorPort
 from sap.core.models import VaultEntry
 from sap.platform.app_module import CommandAction, ModuleBadge
 from sap.presentation.i18n import Translator
@@ -54,7 +54,6 @@ class VaultModule(QWidget):
         clipboard_service: ClipboardService,
         backup_service: BackupService,
         session_monitor: SessionMonitorPort,
-        quick_unlock: QuickUnlockPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -66,7 +65,6 @@ class VaultModule(QWidget):
         self._clipboard = clipboard_service
         self._backup = backup_service
         self._session_monitor = session_monitor
-        self._quick_unlock = quick_unlock
         self._session: UnlockedSession | None = None
         self._open_dialogs: list[QDialog] = []
         self._clip_remaining_s = 0
@@ -86,14 +84,12 @@ class VaultModule(QWidget):
             backup_service,
             clipboard_service,
             self._settings,
-            quick_unlock=quick_unlock,
             parent=self.stack,
         )
         self.vault_view = MainVaultView(
             translator,
             entry_service,
             theme_name=self._settings.theme,
-            authorize_sensitive_cb=self.authorize_sensitive_access,
             verify_action_cb=self.verify_protected_action,
             parent=self.stack,
         )
@@ -104,10 +100,6 @@ class VaultModule(QWidget):
         self._idle_timer = QTimer(self)
         self._idle_timer.setSingleShot(True)
         self._idle_timer.timeout.connect(self.lock_vault)
-
-        self._sensitive_timer = QTimer(self)
-        self._sensitive_timer.setSingleShot(True)
-        self._sensitive_timer.timeout.connect(self._on_sensitive_window_expired)
 
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setInterval(1000)
@@ -269,37 +261,12 @@ class VaultModule(QWidget):
             self._auth,
             self._backup,
             session=self._session,
-            quick_unlock=self._quick_unlock,
             parent=self,
         )
         dlg.settings_applied.connect(self._on_dialog_settings_applied)
         dlg.vault_mutated.connect(self.vault_view.refresh_entries)
         dlg.unlock_vault_requested.connect(self.unlock_requested.emit)
         self._track_and_exec_dialog(dlg)
-
-    def authorize_sensitive_access(self) -> bool:
-        """Require Master Password re-auth every 2 minutes after Quick Unlock."""
-        if self._session is None or self._session.is_locked:
-            return False
-        if not self._session.requires_sensitive_reauth():
-            return True
-
-        dlg = SensitiveAuthDialog(
-            self._translator,
-            self._auth,
-            self._session,
-            theme_name=self._settings.theme,
-            parent=self,
-        )
-        if (
-            self._track_and_exec_dialog(dlg) == QDialog.DialogCode.Accepted
-            and not self._session.requires_sensitive_reauth()
-        ):
-            remaining_ms = max(1000, self._session.remaining_sensitive_auth_seconds() * 1000)
-            self._sensitive_timer.start(remaining_ms)
-            self.vault_view.refresh_selected_detail()
-            return True
-        return False
 
     def verify_protected_action(self, prompt_key: str) -> bool:
         """Always require fresh Master Password (+ Keyfile if 2FA) for a protected action."""
@@ -311,7 +278,6 @@ class VaultModule(QWidget):
             self._session,
             theme_name=self._settings.theme,
             prompt_key=prompt_key,
-            update_sensitive_window=False,
             parent=self,
         )
         return (
@@ -323,7 +289,6 @@ class VaultModule(QWidget):
     def lock_vault(self) -> None:
         """Close Vault modals, clear UI/clipboard, zero DEK, and show UnlockView."""
         self._idle_timer.stop()
-        self._sensitive_timer.stop()
         self._clipboard_timer.stop()
         self._clipboard.clear_if_matches()
         self._audit_running = False
@@ -393,19 +358,10 @@ class VaultModule(QWidget):
         )
         self._track_and_exec_dialog(dlg)
 
-    def _on_sensitive_window_expired(self) -> None:
-        """Re-mask revealed fields and notes when the 2-minute window expires."""
-        self.vault_view.mask_sensitive_fields()
-        for dlg in list(self._open_dialogs):
-            if hasattr(dlg, "mask_sensitive_ui"):
-                dlg.mask_sensitive_ui()
-
     def _on_open_entry_editor(self, entry: object) -> None:
         if self._session is None:
             return
         existing = entry if isinstance(entry, VaultEntry) else None
-        if existing is not None and not self.authorize_sensitive_access():
-            return
         initial_category = (
             None if existing is not None else self.vault_view.current_category_filter()
         )
@@ -416,7 +372,6 @@ class VaultModule(QWidget):
             existing=existing,
             categories=self._entries.list_categories(self._session),
             initial_category=initial_category,
-            authorize_sensitive_cb=self.authorize_sensitive_access,
             verify_action_cb=self.verify_protected_action,
             on_copy_secret=self._on_copy_secret,
             parent=self,
@@ -439,7 +394,6 @@ class VaultModule(QWidget):
                     url=data.url,
                     notes=data.notes,
                     favorite=data.favorite,
-                    totp_secret=data.totp_secret,
                 )
                 target_entry_id = created.entry_id
             else:
@@ -454,7 +408,6 @@ class VaultModule(QWidget):
                     url=data.url,
                     notes=data.notes,
                     favorite=data.favorite,
-                    totp_secret=data.totp_secret,
                 )
                 target_entry_id = existing.entry_id
             self.vault_view.refresh_entries(select_entry_id=target_entry_id)
@@ -472,7 +425,6 @@ class VaultModule(QWidget):
             for entry in entries_snapshot:
                 entry.password = ""
                 entry.notes = ""
-                entry.totp_secret = ""
             entries_snapshot.clear()
 
     def _on_show_audit_placeholder(self) -> None:

@@ -14,7 +14,7 @@ from sap.application import (
     SettingsService,
     UnlockedSession,
 )
-from sap.core.interfaces import QuickUnlockPort, SessionMonitorPort
+from sap.core.interfaces import SessionMonitorPort
 from sap.platform.shell_window import MainShellWindow
 from sap.presentation.i18n import Translator
 from sap.presentation.views.main_vault_view import MainVaultView
@@ -37,7 +37,6 @@ class MainWindow(MainShellWindow):
         clipboard_service: ClipboardService,
         backup_service: BackupService,
         session_monitor: SessionMonitorPort,
-        quick_unlock: QuickUnlockPort | None = None,
     ) -> None:
         settings = settings_service.load()
         super().__init__(
@@ -56,7 +55,6 @@ class MainWindow(MainShellWindow):
             clipboard_service=clipboard_service,
             backup_service=backup_service,
             session_monitor=session_monitor,
-            quick_unlock=quick_unlock,
             parent=self,
         )
         self.register_module(self.vault_module)
@@ -86,13 +84,6 @@ class MainWindow(MainShellWindow):
 
     def _on_quick_theme(self, theme: str) -> None:
         self.apply_theme(theme)
-
-    def _on_sensitive_window_expired(self) -> None:
-        self.vault_module._on_sensitive_window_expired()
-
-    def authorize_sensitive_access(self) -> bool:
-        """Delegate 2-minute Quick Unlock re-auth to VaultModule."""
-        return self.vault_module.authorize_sensitive_access()
 
     def verify_protected_action(self, prompt_key: str) -> bool:
         """Delegate mandatory per-action Master Key verification to VaultModule."""

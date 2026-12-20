@@ -22,7 +22,6 @@ from sap.application import (
 from sap.apps.notepad.core import ViewMode
 from sap.apps.notepad.presentation import NotepadModule
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.main import apply_external_open_request, parse_cli_args
@@ -185,7 +184,7 @@ def test_single_instance_ipc_and_cli_open_files_without_disturbing_vault(
         auth_service=auth,
         entry_service=EntryService(repo),
         clipboard_service=ClipboardService(InMemoryClipboardAdapter()),
-        backup_service=BackupService(repo, auth, MsOffCryptoExcelExporter()),
+        backup_service=BackupService(repo),
         session_monitor=Win32SessionMonitor(),
         parent=shell,
     )

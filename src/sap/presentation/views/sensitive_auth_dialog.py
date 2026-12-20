@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize
@@ -19,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sap.application import AuthService, UnlockedSession
+from sap.application import AuthService, UnlockedSession, read_keyfile_bytes
 from sap.presentation.components import PasswordField
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
@@ -36,8 +35,7 @@ class SensitiveAuthDialog(QDialog):
         session: UnlockedSession,
         *,
         theme_name: str = "dark",
-        prompt_key: str = "sensitive_auth.prompt_banner",
-        update_sensitive_window: bool = True,
+        prompt_key: str = "sensitive_auth.prompt_edit_secret",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -46,7 +44,6 @@ class SensitiveAuthDialog(QDialog):
         self._session = session
         self._theme_name = theme_name
         self._prompt_key = prompt_key
-        self._update_sensitive_window = update_sensitive_window
         self._worker: WorkerRunnable | None = None
         self._has_keyfile = auth_service.is_keyfile_enabled()
 
@@ -160,7 +157,7 @@ class SensitiveAuthDialog(QDialog):
             )
             return
 
-        keyfile_bytes: bytes | None = None
+        kf_path: Path | None = None
         if self._has_keyfile:
             kf_path = Path(self.keyfile_edit.text().strip())
             if not kf_path.is_file():
@@ -170,19 +167,22 @@ class SensitiveAuthDialog(QDialog):
                     self._translator.t("sensitive_auth.keyfile_required"),
                 )
                 return
-            keyfile_bytes = kf_path.read_bytes()
 
         self._set_busy(True)
-        run_auth: Callable[..., None] = (
-            self._auth.reauthenticate_sensitive_session
-            if self._update_sensitive_window
-            else self._auth.require_master_password
-        )
+
+        def _verify_task(
+            sess: UnlockedSession,
+            pw: str,
+            keyfile_path: Path | None,
+        ) -> None:
+            kf_bytes = read_keyfile_bytes(keyfile_path) if keyfile_path is not None else None
+            self._auth.require_master_password(sess, pw, keyfile_bytes=kf_bytes)
+
         self._worker = run_in_background(
-            run_auth,
+            _verify_task,
             self._session,
             password,
-            keyfile_bytes=keyfile_bytes,
+            kf_path,
             on_success=self._on_verified,
             on_error=self._on_error,
         )
@@ -206,5 +206,11 @@ class SensitiveAuthDialog(QDialog):
         self.pw_field.line_edit.setFocus()
 
     def clear_sensitive_ui(self) -> None:
-        """Scrub typed Master Password before closing on lock."""
+        """Scrub typed Master Password and Keyfile path before closing."""
         self.pw_field.clear_secret()
+        self.keyfile_edit.clear()
+
+    def reject(self) -> None:
+        """Clear sensitive inputs when the dialog is canceled or dismissed."""
+        self.clear_sensitive_ui()
+        super().reject()

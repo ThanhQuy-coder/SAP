@@ -74,9 +74,6 @@ hiddenimports = [
     "_argon2_cffi_bindings",
     "_cffi_backend",
     "zxcvbn",
-    "msoffcrypto",
-    "msoffcrypto.format.ooxml",
-    "openpyxl",
     "markdown_it",
     "mdurl",
 ]

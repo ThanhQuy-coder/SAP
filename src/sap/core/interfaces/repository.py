@@ -104,6 +104,6 @@ class VaultRepository(Protocol):
         """Verify SQLite header, schema tables, and presence of a password slot."""
         ...
 
-    def inspect_quick_unlock_meta(self, path: Path) -> tuple[str, bool] | None:
-        """Read ``(vault_id, has_quick_unlock_slot)`` in one read-only SQLite pass."""
+    def inspect_keyfile_required(self, path: Path) -> bool:
+        """Return True when ``path`` is a valid `.vault` that requires Keyfile 2FA."""
         ...

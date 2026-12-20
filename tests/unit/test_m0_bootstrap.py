@@ -12,7 +12,6 @@ import pytest
 from sap.core.exceptions import (
     ClipboardError,
     CryptoError,
-    ExportError,
     InvalidCredentialsError,
     SapError,
     StorageError,
@@ -54,7 +53,6 @@ def test_exception_hierarchy() -> None:
         WeakPasswordPolicyError,
         StorageError,
         ClipboardError,
-        ExportError,
     )
     for exc_cls in subclasses:
         assert issubclass(exc_cls, SapError)

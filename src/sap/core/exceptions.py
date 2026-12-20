@@ -38,7 +38,3 @@ class StorageError(SapError):
 
 class ClipboardError(SapError):
     """Raised when OS clipboard operations fail."""
-
-
-class ExportError(SapError):
-    """Raised when encrypted vault or protected Excel export fails."""

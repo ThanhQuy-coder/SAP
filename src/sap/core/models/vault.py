@@ -37,7 +37,6 @@ class SlotType(StrEnum):
     PASSWORD = "password"  # noqa: S105
     RECOVERY = "recovery"
     KEYFILE = "keyfile"
-    QUICK_UNLOCK = "quick_unlock"
 
 
 @dataclass(frozen=True, slots=True)

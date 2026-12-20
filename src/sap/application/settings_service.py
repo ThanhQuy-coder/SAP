@@ -217,7 +217,6 @@ class AppSettings:
     auto_lock_minutes: int = 5
     clipboard_clear_seconds: int = 20
     lock_on_minimize: bool = False
-    quick_unlock_enabled: bool = False
     platform: PlatformSettings = field(default_factory=PlatformSettings)
     notepad: NotepadSettings = field(default_factory=NotepadSettings)
 
@@ -247,7 +246,6 @@ class AppSettings:
                 "auto_lock_minutes": self.auto_lock_minutes,
                 "clipboard_clear_seconds": self.clipboard_clear_seconds,
                 "lock_on_minimize": self.lock_on_minimize,
-                "quick_unlock_enabled": self.quick_unlock_enabled,
             },
             "notepad": self.notepad.to_dict(),
         }
@@ -277,7 +275,6 @@ class AppSettings:
             auto_lock_minutes=_coerce_int(vault_dict.get("auto_lock_minutes", 5), 5),
             clipboard_clear_seconds=_coerce_int(vault_dict.get("clipboard_clear_seconds", 20), 20),
             lock_on_minimize=bool(vault_dict.get("lock_on_minimize", False)),
-            quick_unlock_enabled=bool(vault_dict.get("quick_unlock_enabled", False)),
             platform=PlatformSettings.from_dict(platform_dict),
             notepad=NotepadSettings.from_dict(notepad_dict),
         )

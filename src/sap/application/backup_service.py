@@ -1,4 +1,4 @@
-"""Encrypted vault backup/import and protected Excel export use cases."""
+"""Encrypted vault backup and import use cases."""
 
 from __future__ import annotations
 
@@ -7,29 +7,15 @@ import shutil
 import uuid
 from pathlib import Path
 
-from sap.application.auth_service import AuthService
-from sap.application.session_state import UnlockedSession
-from sap.core.exceptions import (
-    ExportError,
-    InvalidCredentialsError,
-    VaultAlreadyExistsError,
-    VaultCorruptedError,
-)
-from sap.core.interfaces import ExcelExporterPort, VaultRepository
+from sap.core.exceptions import VaultAlreadyExistsError, VaultCorruptedError
+from sap.core.interfaces import VaultRepository
 
 
 class BackupService:
-    """Orchestrates `.vault` export/import and re-authenticated protected Excel export."""
+    """Orchestrates self-contained encrypted `.vault` export and import."""
 
-    def __init__(
-        self,
-        repository: VaultRepository,
-        auth_service: AuthService,
-        excel_exporter: ExcelExporterPort,
-    ) -> None:
+    def __init__(self, repository: VaultRepository) -> None:
         self._repo = repository
-        self._auth = auth_service
-        self._excel = excel_exporter
 
     def export_encrypted_vault(self, dest_path: Path) -> Path:
         """Write a self-contained encrypted `.vault` backup to ``dest_path``."""
@@ -64,24 +50,3 @@ class BackupService:
         finally:
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
-
-    def export_protected_excel(
-        self,
-        session: UnlockedSession,
-        master_password: str,
-        export_password: str,
-        output_path: Path,
-        *,
-        keyfile_bytes: bytes | None = None,
-    ) -> Path:
-        """Re-authenticate Master Password (and Keyfile if active) and export `.xlsx`."""
-        session.require_dek()
-        if not self._auth.verify_master_password(master_password, keyfile_bytes=keyfile_bytes):
-            raise InvalidCredentialsError("Master password verification failed")
-        if not export_password:
-            raise ExportError("Export password cannot be empty")
-
-        active_entries = [entry for entry in session.list_entries() if entry.deleted_at is None]
-        resolved = output_path.resolve()
-        self._excel.export_encrypted(active_entries, resolved, export_password)
-        return resolved

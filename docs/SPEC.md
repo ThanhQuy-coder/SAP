@@ -18,7 +18,7 @@
 
 1. **Cryptography over Obscurity:** An toàn dữ liệu dựa vào `Argon2id` + `AEAD` (`AES-256-GCM` / `ChaCha20-Poly1305`) + Envelope Encryption (`DEK`/`KEK`).
 2. **Zero Knowledge at Rest:** File `.vault` trên đĩa không chứa bất kỳ thông tin nhận diện tài khoản nào ở dạng rõ (kể cả tiêu đề, phân loại, tag hay mốc thời gian chỉnh sửa).
-3. **Least Exposure in RAM & OS:** Giảm thiểu thời gian tồn tại của plaintext trong RAM, chủ động xóa khóa bằng `ctypes.memset`, chặn Windows Clipboard History (`Win + V`), không tạo file `.xlsx` thô trong `%TEMP%`.
+3. **Least Exposure in RAM & OS:** Giảm thiểu thời gian tồn tại của plaintext trong RAM, chủ động xóa khóa bằng `ctypes.memset`, chặn Windows Clipboard History (`Win + V`), và chỉ hỗ trợ sao lưu mã hóa `.vault` (đã loại bỏ hoàn toàn tính năng xuất Excel `.xlsx` để triệt tiêu nguy cơ tệp tạm `%TEMP%`).
 4. **Portable & Multi-Vault:** Mỗi Vault là một file `.vault` tự chứa (self-contained SQLite), dễ sao lưu, di chuyển và đồng bộ.
 5. **Fail-Closed UI & Atomic Transitions:** Hủy hộp thoại nhập liệu nhạy cảm xóa sạch `DEK` chưa hoàn tất; mọi thao tác xoay vòng khóa/đổi thuật toán thực hiện copy-before-commit để bảo toàn trạng thái bộ nhớ nếu ghi DB lỗi.
 
@@ -35,8 +35,8 @@
 | **Tráo đổi, chèn hoặc rollback bản ghi trong file `.vault`** | Mỗi key slot và entry blob đều gắn `AAD` chứa `vault_id`, `entry_id`/`slot_id`, `record_version`, `cipher_id`. Mọi sửa đổi trái phép làm hỏng AEAD tag. |
 | **Lộ mật khẩu qua Windows Clipboard History (`Win + V`) / Cloud Clipboard** | Gắn Win32 clipboard exclusion flags (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`) + Smart Auto-Clear 20s kèm kiểm tra SHA-256 (áp dụng đồng nhất cho cả nút Copy trong MainVaultView, RecoveryDialog, GeneratorDialog). |
 | **Quên khóa Vault khi rời máy / ngủ máy** | Auto-Lock theo thời gian rảnh (mặc định 5 phút), tự khóa khi Windows Lock (`Win + L`) / Sleep, phím tắt khẩn cấp `Ctrl + L` / `Ctrl + Alt + L`; xóa sạch DEK `bytearray` trong RAM. |
-| **Lạm dụng phiên Quick Unlock khi máy đang mở khóa tạm** | Quick Unlock mặc định **TẮT**; khi bật, mật khẩu vẫn luôn bị ẩn, TOTP/Ghi chú bị che và hết hạn re-auth sau `120s`, đồng thời các tác vụ thay đổi mật khẩu/TOTP hay xóa vào Thùng rác bắt buộc xác thực lại Master Password mỗi lần. |
-| **Lộ dữ liệu từ tính năng Export Excel** | Cảnh báo đỏ bắt buộc, xác thực lại Master Password (+ Keyfile 2FA nếu bật), sinh workbook trong RAM (`BytesIO`), lọc ký tự điều khiển XML 1.0 bất hợp lệ, ép định dạng text `'@'` chống formula injection, mã hóa OOXML Agile AES-256 (`msoffcrypto-tool`), ghi atomic `.tmp` + `os.replace`, không chạm `%TEMP%`. |
+| **Sao lưu & di chuyển kho mật khẩu** | Chỉ xuất/nhập tệp `.vault` mã hóa tự chứa qua `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)`. Tính năng Xuất Excel (`.xlsx`) đã bị loại bỏ hoàn toàn để loại trừ rủi ro tạo tệp tạm plaintext trong `%TEMP%`. |
+| **Xác thực khi thao tác ghi/xóa nhạy cảm** | Dù đang ở phiên mở khóa hợp lệ, mọi thao tác sửa mật khẩu tài khoản, chuyển vào Thùng rác, xóa vĩnh viễn và dọn sạch Thùng rác đều bắt buộc xác thực lại Master Password (+ Keyfile 2FA nếu bật) qua `SensitiveAuthDialog`. |
 
 ### 2.2. Giới hạn ngoài phạm vi (Out-of-Scope)
 
@@ -47,7 +47,7 @@
 ### 2.3. Ranh giới tách biệt giữa Vault và các ứng dụng cùng hệ sinh thái (`V1.1+` → `V1.2.0`)
 
 * Phân hệ `Vault` hoạt động như một module khép kín (`VaultModule`) bên trong `MainShellWindow`.
-* Mọi module công việc dưới `src/sap/apps/` (**`notepad`**, **`scratchpad`**, **`scheduler`**) **không có quyền truy cập** vào `UnlockedSession`, `DEK`, tệp `.vault`, `Win32DpapiQuickUnlockStore`, hay `Win32ClipboardAdapter` bảo mật (kiểm chứng tự động bằng AST trong `tests/security/test_platform_isolation.py`).
+* Mọi module công việc dưới `src/sap/apps/` (**`notepad`**, **`scratchpad`**, **`scheduler`**) **không có quyền truy cập** vào `UnlockedSession`, `DEK`, tệp `.vault`, hay `Win32ClipboardAdapter` bảo mật (kiểm chứng tự động bằng AST trong `tests/security/test_platform_isolation.py`).
 * Sự kiện khóa Vault (`Ctrl+L`, `Ctrl+Alt+L`, Vault idle timeout, `Win+L`, Sleep) chỉ xóa dữ liệu RAM và giao diện thuộc phạm vi `VaultModule`, đồng thời **không** xóa hay đóng tài liệu `.txt`/`.md` đang mở bên Notepad, Scratchpad hay lịch làm việc trong Work Scheduler.
 
 ---
@@ -106,7 +106,7 @@ Chỉ cho phép 2 thuật toán AEAD chuẩn:
 * **Kiểm tra độ dài DEK:** `wrap_dek()` bắt buộc `len(dek) == 32` bytes trước khi bọc.
 * **Chuyển đổi thuật toán & Xoay vòng khóa an toàn (`V1.2.0`):**
   * **Đổi `default_cipher_id` trong Settings:** Áp dụng **lazy migration** hoặc bấm **"Re-encrypt All"** (chạy trên background thread). Trong `V1.2.0`, các `VaultEntry` được **clone bằng `dataclasses.replace`** để mã hóa trước khi gọi `replace_all_crypto()`, chỉ cập nhật `session` sau khi SQLite transaction commit thành công (bảo toàn 100% dữ liệu RAM nếu rollback).
-  * **Đổi Master Password & Rotate DEK:** Mặc định chỉ re-wrap `DEK` trong slot `password` (hoặc `keyfile`). Khi chọn **"Rotate DEK"**, hệ thống sinh DEK 256-bit mới, clone & mã hóa lại toàn bộ `entries`, re-wrap các slot, **xóa nguyên tử slot `quick_unlock` trong cùng SQLite transaction** (`delete_slot_types`), xóa tệp `.dpapi`, vô hiệu hóa cửa sổ re-auth nhạy cảm (`invalidate_sensitive_reauth()`) và cấp Recovery Key mới.
+  * **Đổi Master Password & Rotate DEK:** Mặc định chỉ re-wrap `DEK` trong slot `password` (hoặc `keyfile`). Khi chọn **"Rotate DEK"**, hệ thống sinh DEK 256-bit mới, clone & mã hóa lại toàn bộ `entries`, re-wrap các slot, tự động dọn sạch mọi slot `quick_unlock` legacy (nếu còn trong tệp `.vault` cũ) trong cùng SQLite transaction, và cấp Recovery Key mới.
 
 ---
 
@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS entries (
 
 * Cho phép **Tạo Vault mới**, **Mở file `.vault` bất kỳ**, **Chuyển đổi nhanh giữa các Vault gần đây**.
 * Đường dẫn mặc định trên Windows: `%LOCALAPPDATA%\SAP\vaults\`.
-* File cấu hình ứng dụng không nhạy cảm (`settings.json` tại `%LOCALAPPDATA%\SAP\config\`, Schema v2) chỉ lưu cấu hình giao diện/ứng dụng và danh sách đường dẫn Vault mở gần đây. **Không lưu bất kỳ mật khẩu, TOTP hay khóa nào trong `settings.json`.**
+* File cấu hình ứng dụng không nhạy cảm (`settings.json` tại `%LOCALAPPDATA%\SAP\config\`, Schema v2) chỉ lưu cấu hình giao diện/ứng dụng và danh sách đường dẫn Vault mở gần đây. **Không lưu bất kỳ mật khẩu hay khóa nào trong `settings.json`.** (Khóa `quick_unlock_enabled` cũ nếu tồn tại sẽ bị bỏ qua an toàn khi đọc.)
 
 ### 5.2. Schema Payload Tài Khoản (`VaultEntry` JSON)
 
@@ -193,26 +193,25 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
   "created_at": "2026-12-14T01:30:00Z",
   "updated_at": "2026-12-14T01:30:00Z",
   "password_updated_at": "2026-12-14T01:30:00Z",
-  "deleted_at": null,
-  "totp_secret": "OPTIONAL_BASE32_SECRET"
+  "deleted_at": null
 }
 ```
 
 * **`category`:** 5 slug dựng sẵn (`web`, `banking`, `game`, `work`, `secure_note`) + phân loại tùy chỉnh (`str`, khử trùng lặp không phân biệt hoa/thường theo phiên, lưu mã hóa hoàn toàn).
 * **Soft-Delete & Permanent Delete:** Xóa thông thường gán `deleted_at` và mã hóa lại blob; Xóa vĩnh viễn / Empty Trash gom `DELETE` vào 1 transaction atomic bằng `executemany` với `PRAGMA secure_delete=ON`.
-* **Batch AEAD & Read-Only Quick Unlock:** `build_aead_cipher` tái sử dụng ngữ cảnh AEAD gắn HMAC key-fingerprint theo lô; `inspect_quick_unlock_meta` đọc SQLite chế độ `?mode=ro` không kích hoạt PRAGMA ghi.
+* **Batch AEAD & Read-Only Keyfile Inspection:** `build_aead_cipher` tái sử dụng ngữ cảnh AEAD gắn HMAC key-fingerprint theo lô; `inspect_keyfile_required` đọc SQLite chế độ `?mode=ro` không kích hoạt PRAGMA ghi để tự hiển thị ô chọn Keyfile trên `UnlockView`.
+* **Tương thích ngược `.vault` cũ:** Payload JSON cũ có trường `"totp_secret"` được bỏ qua an toàn khi giải mã; slot `'quick_unlock'` legacy trong bảng `key_slots` được giữ trong ràng buộc DDL, bỏ qua khi `list_key_slots()`, và tự động xóa khi `replace_all_crypto()`.
 
 ### 5.3. Ma Trận Xác Thực Lại & Kiểm Soát Hiển Thị
 
-| Hành động trong Vault | Khi mở bằng Master Password | Khi mở bằng Quick Unlock (DPAPI) | Ghi chú bảo mật |
-| :--- | :--- | :--- | :--- |
-| Xem danh sách `title`, `category`, `username`, `url` | Cho phép ngay | Cho phép ngay | Chỉ mục `_search_index` lưu RAM và tự hủy khi Lock |
-| Hiển thị lại mật khẩu đã lưu | **CẤM hoàn toàn** | **CẤM hoàn toàn** | Cả ở `MainVaultView` lẫn `EntryDialog` (chỉ có mắt xem mật khẩu *mới* đang gõ) |
-| Bôi đen chữ / Menu chuột phải / `Ctrl+C` thủ công | **Chặn hoàn toàn** | **Chặn hoàn toàn** | Bắt buộc dùng nút **UI Copy** qua `ClipboardService` (`Win+V` exclusion + `20s`) |
-| Xem **TOTP / Ghi chú**, mở **Chỉnh sửa**, hoặc **UI Copy** | Cho phép ngay | **Re-auth mỗi 120s** | Dùng `SensitiveAuthDialog` kiểm tra Master Password (+ Keyfile nếu bật 2FA) |
-| Sửa **Mật khẩu** hoặc **TOTP Secret** khi lưu `EntryDialog` | **Re-auth mỗi lần** | **Re-auth mỗi lần** | Không bỏ qua bởi cửa sổ `120s`; hủy nhập vẫn giữ biểu mẫu |
-| **Chuyển vào Thùng rác**, **Xóa vĩnh viễn**, **Dọn sạch Thùng rác** | **Re-auth mỗi lần** | **Re-auth mỗi lần** | Kiểm tra `require_master_password` (+ Keyfile 2FA) ngay trước khi ghi DB |
-| **Hoàn tác (~10s)** / **Khôi phục từ Thùng rác** | Không cần Re-auth | Không cần Re-auth | Khôi phục tức thì trạng thái hoạt động trước đó |
+| Hành động trong Vault | Quy tắc kiểm soát | Ghi chú bảo mật |
+| :--- | :--- | :--- |
+| Xem danh sách `title`, `category`, `username`, `url`, `notes` | Cho phép ngay sau khi mở khóa | Chỉ mục `_search_index` lưu RAM và tự hủy khi Lock |
+| Hiển thị lại mật khẩu đã lưu | **CẤM hoàn toàn** | Cả ở `MainVaultView` lẫn `EntryDialog` (chỉ có mắt xem mật khẩu *mới* đang gõ) |
+| Bôi đen chữ / Menu chuột phải / `Ctrl+C` thủ công | **Chặn hoàn toàn** | Bắt buộc dùng nút **UI Copy** qua `ClipboardService` (`Win+V` exclusion + `20s`) |
+| Sửa **Mật khẩu đã lưu** khi lưu `EntryDialog` | **Re-auth mỗi lần** | Dùng `SensitiveAuthDialog` xác thực Master Password (+ Keyfile nếu bật 2FA) |
+| **Chuyển vào Thùng rác**, **Xóa vĩnh viễn**, **Dọn sạch Thùng rác** | **Re-auth mỗi lần** | Kiểm tra `require_master_password` (+ Keyfile 2FA) ngay trước khi ghi DB |
+| **Hoàn tác (~10s)** / **Khôi phục từ Thùng rác** | Không cần Re-auth | Khôi phục tức thì trạng thái hoạt động trước đó |
 
 ### 5.4. Bộ Sinh Mật Khẩu & Chính Sách Độ Mạnh
 
@@ -226,18 +225,21 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 * **Auto-Lock:** Rảnh `5` phút (cấu hình `1–30` phút), khóa ngay trên Windows Lock (`WM_WTSSESSION_CHANGE`) / Sleep (`WM_POWERBROADCAST`), hoặc `Ctrl+L` / `Ctrl+Alt+L` / Minimize (tùy chọn).
 * **Hủy phiên hộp thoại (`V1.2.0`):** `SettingsDialog` xóa sạch các ô mật khẩu khi `reject()`/`accept()`; `CreateVaultDialog` và `RecoveryDialog` khóa và xóa trắng `DEK` (`ctypes.memset`) ngay nếu bị đóng trước khi hoàn tất.
 
-### 5.6. Backup, Excel Không Tệp Tạm & Google Drive Sync
+### 5.6. Sao Lưu `.vault` & Google Drive Sync (Adapter Lõi)
 
-* **Export / Import `.vault`:** `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)`.
-* **Export Excel (`.xlsx`) trong RAM:** Cảnh báo đỏ → Re-auth Master Password **(+ Keyfile 2FA nếu bật)** → kiểm tra mật khẩu file `.xlsx` tối thiểu 8 ký tự ở UI (không rỗng ở service) → lọc ký tự điều khiển XML 1.0 bất hợp lệ (`[\x00-\x08\x0b\x0c\x0e-\x1f]`) và ép cell dạng chuỗi `'@'` (bảo toàn chính xác giá trị gốc như `=FormulaLookalike#99!`) → `Workbook(write_only=True)` ghi vào `io.BytesIO()` → `msoffcrypto-tool` (`OOXMLFile.encrypt`) ghi atomic `.tmp` + `fsync` + `os.replace` trong chính thư mục đích → zero `BytesIO`. Thông báo `ExportError` tuyệt đối không chứa mật khẩu/đường dẫn nhạy cảm chi tiết.
-* **Google Drive Sync (`gdrive_sync.py`):** OAuth 2.0 PKCE + scope tối thiểu `drive.file`, xoay vòng 5 bản backup. Từ **`V1.2.0`**: escape dấu `\` và `'` đúng thứ tự trong query `q`, URL-encode `file_id`, ép whitelist URL (`https://` hoặc loopback `http://127.0.0.1|localhost|::1`), và `flush()` + `os.fsync()` khi tải `.vault`.
-* **Logging & IPC:** `SecretRedactionFilter` chặn cả `totp_secret`, `keyfile`, `token`, `access_token`, `authorization`, `passphrase`, `quick_secret`; `SingleInstanceBridge` kiểm tra giới hạn cổng TCP `1..65535` và trần `50` tệp mỗi lần gửi IPC.
+* **Export / Import `.vault`:** `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)`. **Tính năng Export Excel (`.xlsx`) đã bị loại bỏ hoàn toàn** sau đánh giá bảo mật ngày `20/12/2026` (`FINDING-01`).
+* **Google Drive Sync (`gdrive_sync.py`):** *Trạng thái: Core/Adapter sẵn sàng, chưa nối giao diện người dùng (UI Pending).* OAuth 2.0 PKCE + scope tối thiểu `drive.file`, xoay vòng 5 bản backup, escape dấu `\` và `'`, URL-encode `file_id`, ép whitelist URL (`https://` hoặc loopback `http://127.0.0.1|localhost|::1`), và `flush()` + `os.fsync()` khi tải `.vault`.
+* **Logging & IPC:** `SecretRedactionFilter` chặn cả các khóa nhạy cảm (giữ cả khóa cũ phòng thủ chiều sâu); `SingleInstanceBridge` kiểm tra giới hạn cổng TCP `1..65535` và trần `50` tệp mỗi lần gửi IPC.
 
 ---
 
-## 6. Tính Năng Mở Rộng Đã Tích Hợp (`V1.1` → `V1.2.0`) & Tương Lai
+## 6. Trạng Thái Tính Năng Hiện Hành
 
-* **Đã hoàn thiện (`V1.1`–`V1.2.0`):**
-  * **Keyfile 2FA + TOTP (RFC 6238)**, **Security Audit Dashboard** chạy nền `QThreadPool`, **Google Drive Sync** (5 bản xoay vòng), **Windows DPAPI Quick Unlock** (mặc định tắt, cửa sổ `120s`), **Face Liveness Plugin** tách rời tại `plugins/face_auth/`, và kiểm toán gia cố bảo mật **`V1.2.0`** ([SECURITY_AUDIT.md](SECURITY_AUDIT.md)).
+* **Hoàn thiện end-to-end (Core → UI):**
+  * **Keyfile 2FA** (sinh Keyfile 64-byte CSPRNG, bật/tắt trong `SettingsDialog`, tự phát hiện read-only và chọn Keyfile trên `UnlockView`, giới hạn kích thước `[32 B, 16 MiB]` và đọc trên worker thread), **Security Audit Dashboard** chạy nền `QThreadPool`, **Xác thực lại Master Password (+ Keyfile)** qua `SensitiveAuthDialog`, và toàn bộ gia cố bảo mật `V1.2.0` ([SECURITY_AUDIT.md](SECURITY_AUDIT.md)).
+* **Core/Adapter sẵn sàng (UI Pending):**
+  * **Google Drive Sync** (`SyncService`, `GoogleDriveSyncAdapter` — chưa gắn UI).
+* **Đã loại bỏ (tinh gọn bề mặt tấn công ngày `20/12/2026`):**
+  * **Export Excel (`.xlsx`)** (`openpyxl` + `msoffcrypto-tool`), **TOTP (RFC 6238)**, **Face Auth Plugin**, và **Windows DPAPI Quick Unlock**.
 * **Lộ trình phát triển thêm:**
   * Mở rộng đa nền tảng `.app`/`.dmg` (macOS) và `AppImage` (Linux) trên cơ sở adapter clipboard/session tương ứng.

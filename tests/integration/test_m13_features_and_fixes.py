@@ -23,7 +23,6 @@ from sap.apps.notepad.infrastructure import MarkdownItRenderer
 from sap.apps.notepad.infrastructure.exporters import _normalize_pdf_typography
 from sap.apps.notepad.presentation import NotepadModule
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.resources import resource_path
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
@@ -106,7 +105,7 @@ def test_settings_locked_vault_notice_and_autosave_bounds(
     translator = Translator("vi")
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
 
     dlg = SettingsDialog(
         translator,
@@ -165,7 +164,7 @@ def test_settings_vault_export_shows_floating_toast(qtbot: QtBot, tmp_path: Path
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     created = auth.create_vault(vault_path, "Strong-Export-Toast-2026!")
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("en")
 
@@ -384,7 +383,7 @@ def test_shell_unlock_vault_signal_from_locked_settings(qtbot: QtBot, tmp_path: 
     translator = Translator("en")
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
 
     shell = MainShellWindow(
         translator=translator,

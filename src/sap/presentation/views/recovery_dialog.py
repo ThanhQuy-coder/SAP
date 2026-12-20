@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import AuthService, ClipboardService, UnlockedSession
-from sap.core.interfaces import QuickUnlockPort
 from sap.core.password import analyze_password_strength
 from sap.presentation.components import PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
@@ -42,7 +41,6 @@ class RecoveryDialog(QDialog):
         clipboard_service: ClipboardService,
         initial_vault_path: str = "",
         theme_name: str = "dark",
-        quick_unlock: QuickUnlockPort | None = None,
         on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -51,7 +49,6 @@ class RecoveryDialog(QDialog):
         self._auth = auth_service
         self._clipboard = clipboard_service
         self._theme_name = theme_name
-        self._quick_unlock = quick_unlock
         self._on_copy_secret = on_copy_secret
         self._worker: WorkerRunnable | None = None
         self.recovered_session: UnlockedSession | None = None
@@ -362,7 +359,6 @@ class RecoveryDialog(QDialog):
             pw,
             allow_score_2=self.ack_score2_chk.isChecked(),
             rotate_dek=self.rotate_dek_chk.isChecked(),
-            quick_port=self._quick_unlock,
             on_success=self._on_reset_done,
             on_error=self._on_reset_error,
         )

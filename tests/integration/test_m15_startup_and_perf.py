@@ -54,9 +54,7 @@ from sap.core.models import (
     utc_now_iso,
 )
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
-from sap.infrastructure.os_security import InMemoryQuickUnlockStore
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.main import build_main_window
 from sap.platform.vault_module import VaultModule
@@ -119,7 +117,7 @@ def test_vault_module_async_audit_and_lock_in_flight_safety(
     auth = AuthService(repo, wiper=wiper)
     entries = EntryService(repo)
     clipboard = ClipboardService(InMemoryClipboardAdapter())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "config" / "settings.json")
     settings = AppSettings(language="en", theme="dark")
     settings_svc.save(settings)
@@ -175,15 +173,15 @@ def test_vault_module_async_audit_and_lock_in_flight_safety(
     mod.close()
 
 
-def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> None:
-    """SqliteVaultRepository supports atomic batch delete and single-pass Quick Unlock probe."""
+def test_sqlite_batch_delete_and_inspect_keyfile_required(tmp_path: Path) -> None:
+    """SqliteVaultRepository supports atomic batch delete and single-pass Keyfile probe."""
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries = EntryService(repo)
-    quick = InMemoryQuickUnlockStore()
 
-    vault_path = tmp_path / "qu_probe.vault"
+    vault_path = tmp_path / "kf_probe.vault"
     pw = "StrongM@sterKey#2026"
+    kf_bytes = b"sap-keyfile-probe-secret-bytes-0123456789"
     res = auth.create_vault(vault_path, pw)
     ids = [
         entries.create_entry(
@@ -196,14 +194,12 @@ def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> No
         for i in range(5)
     ]
 
-    meta_no_qu = repo.inspect_quick_unlock_meta(vault_path)
-    assert meta_no_qu == (res.session.vault_id, False)
-    assert not auth.is_quick_unlock_available(vault_path, quick)
+    assert repo.inspect_keyfile_required(vault_path) is False
+    assert auth.is_keyfile_required_for_path(vault_path) is False
 
-    auth.enable_quick_unlock(res.session, quick, pw)
-    meta_with_qu = repo.inspect_quick_unlock_meta(vault_path)
-    assert meta_with_qu == (res.session.vault_id, True)
-    assert auth.is_quick_unlock_available(vault_path, quick)
+    auth.enable_keyfile_2fa(res.session, pw, kf_bytes)
+    assert repo.inspect_keyfile_required(vault_path) is True
+    assert auth.is_keyfile_required_for_path(vault_path) is True
 
     # Batched delete clears selected IDs atomically in one transaction
     repo.delete_entries_permanent(ids[:3])
@@ -213,23 +209,23 @@ def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> No
     assert {rec.entry_id for rec in repo.list_entries()} == set(ids[3:])
     auth.lock(res.session)
 
-    # Edge cases for inspect_quick_unlock_meta
-    assert repo.inspect_quick_unlock_meta(tmp_path / "missing.vault") is None
+    # Edge cases for inspect_keyfile_required
+    assert repo.inspect_keyfile_required(tmp_path / "missing.vault") is False
     bad_hdr = tmp_path / "bad.vault"
     bad_hdr.write_bytes(b"NOT_SQLITE_BYTES")
-    assert repo.inspect_quick_unlock_meta(bad_hdr) is None
+    assert repo.inspect_keyfile_required(bad_hdr) is False
 
     empty_db = tmp_path / "empty.vault"
     with sqlite3.connect(empty_db) as conn:
         conn.execute("CREATE TABLE other (x INT)")
-    assert repo.inspect_quick_unlock_meta(empty_db) is None
+    assert repo.inspect_keyfile_required(empty_db) is False
 
     no_meta_db = tmp_path / "nometa.vault"
     with sqlite3.connect(no_meta_db) as conn:
         conn.execute("CREATE TABLE vault_meta (id INT, vault_id TEXT, default_cipher_id TEXT)")
         conn.execute("CREATE TABLE key_slots (slot_type TEXT)")
         conn.execute("CREATE TABLE entries (entry_id TEXT)")
-    assert repo.inspect_quick_unlock_meta(no_meta_db) is None
+    assert repo.inspect_keyfile_required(no_meta_db) is False
 
     no_pw_db = tmp_path / "nopw.vault"
     with sqlite3.connect(no_pw_db) as conn:
@@ -237,7 +233,7 @@ def test_sqlite_batch_delete_and_inspect_quick_unlock_meta(tmp_path: Path) -> No
         conn.execute("CREATE TABLE key_slots (slot_type TEXT)")
         conn.execute("CREATE TABLE entries (entry_id TEXT)")
         conn.execute("INSERT INTO vault_meta VALUES (1, 'v-id', 'aes-256-gcm')")
-    assert repo.inspect_quick_unlock_meta(no_pw_db) is None
+    assert repo.inspect_keyfile_required(no_pw_db) is False
 
 
 def test_reused_aead_cipher_and_session_search_cache_isolation(tmp_path: Path) -> None:

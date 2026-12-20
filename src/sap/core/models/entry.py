@@ -64,7 +64,6 @@ class VaultEntry:
     record_version: int = 1
     cipher_id: CipherAlgorithm = CipherAlgorithm.AES_256_GCM
     schema_version: int = 1
-    totp_secret: str = ""
 
     def to_payload_bytes(self) -> bytes:
         """Serialize sensitive entry fields to UTF-8 JSON bytes."""
@@ -83,8 +82,6 @@ class VaultEntry:
             "password_updated_at": self.password_updated_at,
             "deleted_at": self.deleted_at,
         }
-        if self.totp_secret:
-            payload["totp_secret"] = self.totp_secret
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     @classmethod
@@ -130,7 +127,6 @@ class VaultEntry:
                 record_version=record_version,
                 cipher_id=cipher_id,
                 schema_version=schema_ver,
-                totp_secret=str(data.get("totp_secret", "")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise VaultCorruptedError("Invalid entry payload structure") from exc
@@ -150,7 +146,6 @@ class VaultEntry:
             password_updated_at=self.password_updated_at,
             deleted_at=self.deleted_at,
             cipher_id=self.cipher_id,
-            has_totp=bool(self.totp_secret),
         )
 
 
@@ -170,4 +165,3 @@ class EntrySummary:
     password_updated_at: str
     deleted_at: str | None
     cipher_id: CipherAlgorithm
-    has_totp: bool = False

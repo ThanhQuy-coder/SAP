@@ -22,6 +22,7 @@ from sap.core.crypto.envelope import (
 from sap.core.crypto.kdf import DEFAULT_KDF_PARAMS, SALT_LEN, derive_kek, generate_salt
 from sap.core.crypto.keyfile import (
     KEYFILE_SIZE,
+    MAX_KEYFILE_BYTES,
     combine_password_and_keyfile,
     generate_keyfile_bytes,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "DEFAULT_KDF_PARAMS",
     "KEYFILE_SIZE",
     "KEY_SIZE",
+    "MAX_KEYFILE_BYTES",
     "NONCE_SIZE",
     "RECOVERY_CHAR_LENGTH",
     "RECOVERY_ENTROPY_BYTES",

@@ -20,7 +20,6 @@ from sap.application import (
 )
 from sap.core.models import EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import (
@@ -128,7 +127,7 @@ def test_shell_isolates_vault_lock_from_active_work_module(
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "config" / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()

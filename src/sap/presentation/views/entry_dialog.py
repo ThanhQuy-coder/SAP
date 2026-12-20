@@ -48,7 +48,6 @@ class EntryFormData:
     url: str
     notes: str
     favorite: bool
-    totp_secret: str
 
 
 class EntryDialog(QDialog):
@@ -62,7 +61,6 @@ class EntryDialog(QDialog):
         existing: VaultEntry | None = None,
         categories: Sequence[EntryCategory | str] | None = None,
         initial_category: EntryCategory | str | None = None,
-        authorize_sensitive_cb: Callable[[], bool] | None = None,
         verify_action_cb: Callable[[str], bool] | None = None,
         on_copy_secret: Callable[[str], None] | None = None,
         parent: QWidget | None = None,
@@ -71,12 +69,10 @@ class EntryDialog(QDialog):
         self._translator = translator
         self._clipboard = clipboard_service
         self._theme_name = theme_name
-        self._authorize_sensitive_cb = authorize_sensitive_cb
         self._verify_action_cb = verify_action_cb
         self._on_copy_secret = on_copy_secret
         self._is_edit = existing is not None
         self._existing_password = existing.password if existing is not None else ""
-        self._existing_totp_secret = existing.totp_secret if existing is not None else ""
         self.form_data: EntryFormData | None = None
 
         self.setMinimumSize(500, 480)
@@ -150,7 +146,6 @@ class EntryDialog(QDialog):
 
         self.strength_meter = StrengthMeter(translator, theme_name=theme_name, parent=form_host)
         self.url_edit = QLineEdit(form_host)
-        self.totp_edit = QLineEdit(form_host)
         self.notes_edit = QPlainTextEdit(form_host)
         self.notes_edit.setMinimumHeight(80)
         self.notes_edit.setMaximumHeight(110)
@@ -162,7 +157,6 @@ class EntryDialog(QDialog):
         self.username_lbl = QLabel(form_host)
         self.password_lbl = QLabel(form_host)
         self.url_lbl = QLabel(form_host)
-        self.totp_lbl = QLabel(form_host)
         self.notes_lbl = QLabel(form_host)
 
         form.addRow(self.title_lbl, self.title_edit)
@@ -172,7 +166,6 @@ class EntryDialog(QDialog):
         form.addRow(self.password_lbl, pw_container)
         form.addRow("", self.strength_meter)
         form.addRow(self.url_lbl, self.url_edit)
-        form.addRow(self.totp_lbl, self.totp_edit)
         form.addRow(self.notes_lbl, self.notes_edit)
         form.addRow("", self.favorite_chk)
         scroll.setWidget(form_host)
@@ -248,16 +241,10 @@ class EntryDialog(QDialog):
         else:
             self.strength_meter.update_for_password(text)
 
-    def mask_sensitive_ui(self) -> None:
-        """Re-mask the entry password field cleanly when the re-auth window expires."""
-        self.password_field.set_masked(True)
-
     def clear_sensitive_ui(self) -> None:
         """Clear sensitive widgets when closing on vault lock."""
         self._existing_password = ""
-        self._existing_totp_secret = ""
         self.password_field.clear_secret()
-        self.totp_edit.clear()
         self.notes_edit.clear()
 
     def retranslate_ui(self) -> None:
@@ -279,12 +266,6 @@ class EntryDialog(QDialog):
         )
         self.generate_btn.setText(t("entry.generate_btn"))
         self.url_lbl.setText(t("entry.url_label"))
-        self.totp_lbl.setText(t("entry.totp_label"))
-        self.totp_edit.setPlaceholderText(
-            t("entry.saved_totp_placeholder")
-            if self._is_edit and self._existing_totp_secret
-            else t("entry.totp_placeholder")
-        )
         self.notes_lbl.setText(t("entry.notes_label"))
         self.favorite_chk.setText(t("entry.favorite_label"))
         self.cancel_btn.setText(t("app.cancel"))
@@ -321,13 +302,7 @@ class EntryDialog(QDialog):
         tags = [t.strip() for t in self.tags_edit.text().split(",") if t.strip()]
         typed_pw = self.password_field.text()
         final_pw = typed_pw if typed_pw else (self._existing_password if self._is_edit else "")
-        typed_totp = self.totp_edit.text().strip()
-        final_totp = (
-            typed_totp if typed_totp else (self._existing_totp_secret if self._is_edit else "")
-        )
-        secret_changed = self._is_edit and (
-            final_pw != self._existing_password or final_totp != self._existing_totp_secret
-        )
+        secret_changed = self._is_edit and final_pw != self._existing_password
         if (
             secret_changed
             and self._verify_action_cb is not None
@@ -343,6 +318,5 @@ class EntryDialog(QDialog):
             url=self.url_edit.text().strip(),
             notes=self.notes_edit.toPlainText(),
             favorite=self.favorite_chk.isChecked(),
-            totp_secret=final_totp,
         )
         self.accept()

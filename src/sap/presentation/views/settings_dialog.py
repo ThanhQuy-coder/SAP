@@ -35,8 +35,9 @@ from sap.application import (
     PlatformSettings,
     SettingsService,
     UnlockedSession,
+    read_keyfile_bytes,
+    write_generated_keyfile,
 )
-from sap.core.interfaces import QuickUnlockPort
 from sap.core.models import CipherAlgorithm
 from sap.core.password import analyze_password_strength
 from sap.platform.win32_assoc import (
@@ -75,7 +76,6 @@ class SettingsDialog(QDialog):
         auth_service: AuthService,
         backup_service: BackupService,
         session: UnlockedSession | None = None,
-        quick_unlock: QuickUnlockPort | None = None,
         registry_backend: RegistryBackendPort | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -86,7 +86,6 @@ class SettingsDialog(QDialog):
         self._auth = auth_service
         self._backup = backup_service
         self._session = session
-        self._quick_unlock = quick_unlock
         self._registry_backend: RegistryBackendPort = registry_backend or Win32HkcuRegistryBackend()
         self._worker: WorkerRunnable | None = None
         theme_name = current_settings.theme
@@ -264,48 +263,46 @@ class SettingsDialog(QDialog):
         pw_form.addRow("", self.change_pw_btn)
         sec_layout.addWidget(self.pw_group)
 
-        # Backup & Export Group
+        # Backup Group
         self.backup_group = QGroupBox(sec_host)
         b_flow = FlowLayout(self.backup_group, margin=12, h_spacing=10, v_spacing=8)
         self.export_vault_btn = QPushButton(self.backup_group)
         self.export_vault_btn.setIcon(themed_icon("upload", theme_name, size=16))
         self.export_vault_btn.setIconSize(QSize(16, 16))
         self.export_vault_btn.setMinimumHeight(34)
-        self.export_excel_btn = QPushButton(self.backup_group)
-        self.export_excel_btn.setObjectName("DangerButton")
-        self.export_excel_btn.setIcon(themed_icon("download", theme_name, on_accent=True, size=16))
-        self.export_excel_btn.setIconSize(QSize(16, 16))
-        self.export_excel_btn.setMinimumHeight(34)
         b_flow.addWidget(self.export_vault_btn)
-        b_flow.addWidget(self.export_excel_btn)
         sec_layout.addWidget(self.backup_group)
 
-        # Quick Unlock (Windows DPAPI) Group
-        self.quick_group = QGroupBox(sec_host)
-        q_outer = QVBoxLayout(self.quick_group)
-        q_outer.setContentsMargins(12, 12, 12, 12)
-        q_outer.setSpacing(8)
-        self.quick_status_lbl = QLabel(self.quick_group)
-        self.quick_status_lbl.setObjectName("MutedLabel")
-        self.quick_status_lbl.setWordWrap(True)
-        q_outer.addWidget(self.quick_status_lbl)
+        # Keyfile 2FA Group
+        self.keyfile_group = QGroupBox(sec_host)
+        kf_outer = QVBoxLayout(self.keyfile_group)
+        kf_outer.setContentsMargins(12, 12, 12, 12)
+        kf_outer.setSpacing(8)
+        self.keyfile_status_lbl = QLabel(self.keyfile_group)
+        self.keyfile_status_lbl.setObjectName("MutedLabel")
+        self.keyfile_status_lbl.setWordWrap(True)
+        kf_outer.addWidget(self.keyfile_status_lbl)
 
-        quick_btn_host = QWidget(self.quick_group)
-        quick_btn_host.setObjectName("TransparentRow")
-        q_flow = FlowLayout(quick_btn_host, margin=0, h_spacing=10, v_spacing=8)
-        self.enable_quick_btn = QPushButton(quick_btn_host)
-        self.enable_quick_btn.setIcon(themed_icon("shield_check", theme_name, size=16))
-        self.enable_quick_btn.setIconSize(QSize(16, 16))
-        self.enable_quick_btn.setMinimumHeight(34)
-        self.disable_quick_btn = QPushButton(quick_btn_host)
-        self.disable_quick_btn.setIcon(themed_icon("lock", theme_name, size=16))
-        self.disable_quick_btn.setIconSize(QSize(16, 16))
-        self.disable_quick_btn.setMinimumHeight(34)
-        q_flow.addWidget(self.enable_quick_btn)
-        q_flow.addWidget(self.disable_quick_btn)
-        q_outer.addWidget(quick_btn_host)
-        sec_layout.addWidget(self.quick_group)
-        self.quick_group.setVisible(quick_unlock is not None and quick_unlock.is_available())
+        kf_btn_host = QWidget(self.keyfile_group)
+        kf_btn_host.setObjectName("TransparentRow")
+        kf_flow = FlowLayout(kf_btn_host, margin=0, h_spacing=10, v_spacing=8)
+        self.generate_keyfile_btn = QPushButton(kf_btn_host)
+        self.generate_keyfile_btn.setIcon(themed_icon("key", theme_name, size=16))
+        self.generate_keyfile_btn.setIconSize(QSize(16, 16))
+        self.generate_keyfile_btn.setMinimumHeight(34)
+        self.enable_keyfile_btn = QPushButton(kf_btn_host)
+        self.enable_keyfile_btn.setIcon(themed_icon("shield_check", theme_name, size=16))
+        self.enable_keyfile_btn.setIconSize(QSize(16, 16))
+        self.enable_keyfile_btn.setMinimumHeight(34)
+        self.disable_keyfile_btn = QPushButton(kf_btn_host)
+        self.disable_keyfile_btn.setIcon(themed_icon("lock", theme_name, size=16))
+        self.disable_keyfile_btn.setIconSize(QSize(16, 16))
+        self.disable_keyfile_btn.setMinimumHeight(34)
+        kf_flow.addWidget(self.generate_keyfile_btn)
+        kf_flow.addWidget(self.enable_keyfile_btn)
+        kf_flow.addWidget(self.disable_keyfile_btn)
+        kf_outer.addWidget(kf_btn_host)
+        sec_layout.addWidget(self.keyfile_group)
 
         self.status_lbl = QLabel(sec_host)
         self.status_lbl.setObjectName("MutedLabel")
@@ -448,9 +445,9 @@ class SettingsDialog(QDialog):
         self.reencrypt_btn.clicked.connect(self._on_reencrypt_all)
         self.change_pw_btn.clicked.connect(self._on_change_password)
         self.export_vault_btn.clicked.connect(self._on_export_vault)
-        self.export_excel_btn.clicked.connect(self._on_export_excel)
-        self.enable_quick_btn.clicked.connect(self._on_enable_quick_unlock)
-        self.disable_quick_btn.clicked.connect(self._on_disable_quick_unlock)
+        self.generate_keyfile_btn.clicked.connect(self._on_generate_keyfile)
+        self.enable_keyfile_btn.clicked.connect(self._on_enable_keyfile)
+        self.disable_keyfile_btn.clicked.connect(self._on_disable_keyfile)
         self.open_with_register_btn.clicked.connect(self._on_register_open_with)
         self.open_with_unregister_btn.clicked.connect(self._on_unregister_open_with)
         self.save_btn.clicked.connect(self._on_save_general)
@@ -511,41 +508,28 @@ class SettingsDialog(QDialog):
         self.change_pw_btn.setText(t("settings.change_pw_btn"))
         self.backup_group.setTitle(t("settings.backup_group"))
         self.export_vault_btn.setText(t("settings.export_vault_btn"))
-        self.export_excel_btn.setText(t("settings.export_excel_btn"))
-        self.quick_group.setTitle(t("settings.quick_unlock_group"))
-        self.enable_quick_btn.setText(t("settings.enable_quick_unlock_btn"))
-        self.disable_quick_btn.setText(t("settings.disable_quick_unlock_btn"))
-        self._refresh_quick_unlock_ui()
+        self.keyfile_group.setTitle(t("settings.keyfile_group"))
+        self.generate_keyfile_btn.setText(t("settings.generate_keyfile_btn"))
+        self.enable_keyfile_btn.setText(t("settings.enable_keyfile_btn"))
+        self.disable_keyfile_btn.setText(t("settings.disable_keyfile_btn"))
+        self._refresh_keyfile_ui()
         self.close_btn.setText(t("app.close"))
         self.save_btn.setText(t("app.save"))
 
-    def _is_quick_unlock_active(self) -> tuple[bool, bool, bool]:
-        if self._session is None or self._quick_unlock is None:
-            return False, False, False
-        has_slot = self._auth.has_quick_unlock_slot()
-        has_blob = self._quick_unlock.has_secret(self._session.vault_id)
-        is_active = bool(self._settings.quick_unlock_enabled and has_slot and has_blob)
-        return is_active, has_slot, has_blob
-
-    def _refresh_quick_unlock_ui(self, *, busy: bool = False) -> None:
+    def _refresh_keyfile_ui(self, *, busy: bool = False) -> None:
         t = self._translator.t
-        unlocked = self._session is not None
-        is_active, has_slot, has_blob = self._is_quick_unlock_active()
-        self.quick_status_lbl.setText(
-            t(
-                "settings.quick_unlock_status_on"
-                if is_active
-                else "settings.quick_unlock_status_off"
-            )
+        unlocked = self._session is not None and not self._session.is_locked
+        enabled = unlocked and self._auth.is_keyfile_enabled()
+        self.keyfile_status_lbl.setText(
+            t("settings.keyfile_status_on" if enabled else "settings.keyfile_status_off")
         )
+        self.generate_keyfile_btn.setEnabled(not busy)
         if not unlocked or busy:
-            self.enable_quick_btn.setEnabled(False)
-            self.disable_quick_btn.setEnabled(False)
+            self.enable_keyfile_btn.setEnabled(False)
+            self.disable_keyfile_btn.setEnabled(False)
             return
-        self.enable_quick_btn.setEnabled(not is_active)
-        self.disable_quick_btn.setEnabled(
-            is_active or self._settings.quick_unlock_enabled or has_slot or has_blob
-        )
+        self.enable_keyfile_btn.setEnabled(not enabled)
+        self.disable_keyfile_btn.setEnabled(enabled)
 
     def _apply_session_controls_state(self, *, busy: bool) -> None:
         unlocked = self._session is not None
@@ -556,8 +540,8 @@ class SettingsDialog(QDialog):
         self.reencrypt_btn.setEnabled(enabled)
         self.pw_group.setEnabled(enabled)
         self.backup_group.setEnabled(enabled)
-        self.quick_group.setEnabled(enabled)
-        self._refresh_quick_unlock_ui(busy=busy)
+        self.keyfile_group.setEnabled(not busy)
+        self._refresh_keyfile_ui(busy=busy)
 
     def _set_busy(self, busy: bool) -> None:
         self._apply_session_controls_state(busy=busy)
@@ -623,7 +607,6 @@ class SettingsDialog(QDialog):
             auto_lock_minutes=self.auto_lock_spin.value(),
             clipboard_clear_seconds=self.clip_clear_spin.value(),
             lock_on_minimize=self.lock_min_chk.isChecked(),
-            quick_unlock_enabled=self._settings.quick_unlock_enabled,
             platform=updated_platform,
             notepad=updated_notepad,
         )
@@ -667,10 +650,8 @@ class SettingsDialog(QDialog):
             self._translator.t("settings.reencrypt_done"),
         )
 
-    def _prompt_keyfile_if_enabled(self) -> tuple[bool, bytes | None]:
-        """Prompt for Keyfile 2FA bytes when active on the vault. Returns (ok, bytes)."""
-        if not self._auth.is_keyfile_enabled():
-            return True, None
+    def _prompt_keyfile_path(self) -> Path | None:
+        """Open file chooser for a Keyfile 2FA file and verify it exists."""
         kf_selected, _ = QFileDialog.getOpenFileName(
             self,
             self._translator.t("sensitive_auth.keyfile_label"),
@@ -678,7 +659,7 @@ class SettingsDialog(QDialog):
             "*.*",
         )
         if not kf_selected:
-            return False, None
+            return None
         kf_path = Path(kf_selected)
         if not kf_path.is_file():
             QMessageBox.warning(
@@ -686,8 +667,15 @@ class SettingsDialog(QDialog):
                 self._translator.t("errors.title"),
                 self._translator.t("sensitive_auth.keyfile_required"),
             )
-            return False, None
-        return True, kf_path.read_bytes()
+            return None
+        return kf_path
+
+    def _prompt_keyfile_if_enabled(self) -> tuple[bool, Path | None]:
+        """Prompt for Keyfile 2FA path when active on the vault. Returns (ok, path)."""
+        if not self._auth.is_keyfile_enabled():
+            return True, None
+        kf_path = self._prompt_keyfile_path()
+        return (kf_path is not None), kf_path
 
     def _on_change_password(self) -> None:
         if self._session is None:
@@ -715,36 +703,46 @@ class SettingsDialog(QDialog):
                 return
             allow_score_2 = True
 
-        kf_ok, keyfile_bytes = self._prompt_keyfile_if_enabled()
+        kf_ok, kf_path = self._prompt_keyfile_if_enabled()
         if not kf_ok:
             return
 
         self._set_busy(True)
         rotate_dek = self.rotate_dek_chk.isChecked()
+
+        def _change_pw_task(
+            sess: UnlockedSession,
+            old_pw: str,
+            updated_pw: str,
+            keyfile_path: Path | None,
+        ) -> str | None:
+            kf_bytes = read_keyfile_bytes(keyfile_path) if keyfile_path is not None else None
+            return self._auth.change_master_password(
+                sess,
+                old_pw,
+                updated_pw,
+                allow_score_2=allow_score_2,
+                rotate_dek=rotate_dek,
+                keyfile_bytes=kf_bytes,
+            )
+
         self._worker = run_in_background(
-            self._auth.change_master_password,
+            _change_pw_task,
             self._session,
             cur_pw,
             new_pw,
-            allow_score_2=allow_score_2,
-            rotate_dek=rotate_dek,
-            keyfile_bytes=keyfile_bytes,
-            quick_port=self._quick_unlock,
-            on_success=lambda rec: self._on_pw_changed(rec, rotated_dek=rotate_dek),
+            kf_path,
+            on_success=self._on_pw_changed,
             on_error=self._on_worker_error,
         )
 
-    def _on_pw_changed(self, new_recovery: object, *, rotated_dek: bool = False) -> None:
+    def _on_pw_changed(self, new_recovery: object) -> None:
         self._set_busy(False)
         self.cur_pw_field.clear_secret()
         self.new_pw_field.clear_secret()
         if self._session is None or self._session.is_locked:
             return
-        if rotated_dek and self._settings.quick_unlock_enabled:
-            self._settings.quick_unlock_enabled = False
-            self._settings_svc.save(self._settings)
-            self.settings_applied.emit(self._settings)
-        self._refresh_quick_unlock_ui()
+        self._refresh_keyfile_ui()
         self.vault_mutated.emit()
         msg = self._translator.t("settings.change_pw_done")
         if isinstance(new_recovery, str) and new_recovery:
@@ -773,72 +771,6 @@ class SettingsDialog(QDialog):
             on_error=self._on_worker_error,
         )
 
-    def _on_export_excel(self) -> None:
-        if self._session is None:
-            return
-        t = self._translator.t
-        warn_box = QMessageBox(self)
-        warn_box.setIcon(QMessageBox.Icon.Warning)
-        warn_box.setWindowTitle(t("export.excel_warning_title"))
-        warn_box.setText(t("export.excel_warning_body"))
-        warn_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        warn_box.setDefaultButton(QMessageBox.StandardButton.No)
-        if warn_box.exec() != QMessageBox.StandardButton.Yes:
-            return
-
-        master_pw, ok_master = QInputDialog.getText(
-            self,
-            t("export.excel_warning_title"),
-            t("export.reauth_prompt"),
-            QLineEdit.EchoMode.Password,
-        )
-        if not ok_master or not master_pw:
-            return
-
-        kf_ok, keyfile_bytes = self._prompt_keyfile_if_enabled()
-        if not kf_ok:
-            return
-
-        export_pw, ok_export = QInputDialog.getText(
-            self,
-            t("export.excel_warning_title"),
-            t("export.export_pw_prompt"),
-            QLineEdit.EchoMode.Password,
-        )
-        if not ok_export or not export_pw:
-            return
-        if len(export_pw) < 8:
-            QMessageBox.warning(
-                self,
-                t("errors.title"),
-                t("export.export_pw_too_short"),
-            )
-            return
-
-        dest, _ = QFileDialog.getSaveFileName(
-            self,
-            t("settings.export_excel_btn"),
-            "sap_export.xlsx",
-            "Excel (*.xlsx)",
-        )
-        if not dest:
-            return
-
-        self._set_busy(True)
-        self._worker = run_in_background(
-            self._backup.export_protected_excel,
-            self._session,
-            master_pw,
-            export_pw,
-            Path(dest),
-            keyfile_bytes=keyfile_bytes,
-            on_success=lambda out: self._notify_export_done(
-                "settings.export_excel_done",
-                out if isinstance(out, Path) else Path(dest),
-            ),
-            on_error=self._on_worker_error,
-        )
-
     def _notify_export_done(self, msg_key: str, target_path: Path | None = None) -> None:
         self._set_busy(False)
         if self._session is None or self._session.is_locked:
@@ -852,14 +784,31 @@ class SettingsDialog(QDialog):
             self._translator.t(msg_key),
         )
 
-    def _on_enable_quick_unlock(self) -> None:
-        if self._session is None or self._quick_unlock is None:
+    def _on_generate_keyfile(self) -> None:
+        t = self._translator.t
+        dest, _ = QFileDialog.getSaveFileName(
+            self,
+            t("settings.generate_keyfile_btn"),
+            "sap.key",
+            "Keyfile (*.key);;All Files (*.*)",
+        )
+        if not dest:
+            return
+        try:
+            saved = write_generated_keyfile(Path(dest))
+        except Exception as exc:
+            self._on_worker_error(exc)
+            return
+        self.export_toast.show_export_success("settings.generate_keyfile_done", saved)
+
+    def _on_enable_keyfile(self) -> None:
+        if self._session is None or self._session.is_locked:
             return
         t = self._translator.t
         warn_box = QMessageBox(self)
         warn_box.setIcon(QMessageBox.Icon.Warning)
-        warn_box.setWindowTitle(t("settings.quick_unlock_warning_title"))
-        warn_box.setText(t("settings.quick_unlock_warning_body"))
+        warn_box.setWindowTitle(t("settings.keyfile_enable_warning_title"))
+        warn_box.setText(t("settings.keyfile_enable_warning_body"))
         warn_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         warn_box.setDefaultButton(QMessageBox.StandardButton.No)
         if warn_box.exec() != QMessageBox.StandardButton.Yes:
@@ -867,60 +816,76 @@ class SettingsDialog(QDialog):
 
         master_pw, ok_master = QInputDialog.getText(
             self,
-            t("settings.quick_unlock_group"),
-            t("settings.quick_unlock_reauth_prompt"),
+            t("settings.keyfile_group"),
+            t("settings.keyfile_reauth_prompt"),
             QLineEdit.EchoMode.Password,
         )
         if not ok_master or not master_pw:
             return
 
-        keyfile_bytes: bytes | None = None
-        if self._auth.is_keyfile_enabled():
-            kf_selected, _ = QFileDialog.getOpenFileName(
-                self,
-                t("sensitive_auth.keyfile_label"),
-                "",
-                "*.*",
-            )
-            if not kf_selected:
-                return
-            kf_path = Path(kf_selected)
-            if not kf_path.is_file():
-                return
-            keyfile_bytes = kf_path.read_bytes()
+        kf_path = self._prompt_keyfile_path()
+        if kf_path is None:
+            return
 
         self._set_busy(True)
+
+        def _enable_task(sess: UnlockedSession, pw: str, path: Path) -> None:
+            kf_bytes = read_keyfile_bytes(path)
+            self._auth.enable_keyfile_2fa(sess, pw, kf_bytes)
+
         self._worker = run_in_background(
-            self._auth.enable_quick_unlock,
+            _enable_task,
             self._session,
-            self._quick_unlock,
             master_pw,
-            keyfile_bytes=keyfile_bytes,
-            on_success=lambda _: self._on_quick_unlock_updated(enabled=True),
+            kf_path,
+            on_success=lambda _: self._on_keyfile_updated(enabled=True),
             on_error=self._on_worker_error,
         )
 
-    def _on_disable_quick_unlock(self) -> None:
-        if self._session is None or self._quick_unlock is None:
-            return
-        self._set_busy(True)
-        self._worker = run_in_background(
-            self._auth.disable_quick_unlock,
-            self._session,
-            self._quick_unlock,
-            on_success=lambda _: self._on_quick_unlock_updated(enabled=False),
-            on_error=self._on_worker_error,
-        )
-
-    def _on_quick_unlock_updated(self, *, enabled: bool) -> None:
+    def _on_disable_keyfile(self) -> None:
         if self._session is None or self._session.is_locked:
-            self._set_busy(False)
             return
-        self._settings.quick_unlock_enabled = enabled
-        self._settings_svc.save(self._settings)
-        self.settings_applied.emit(self._settings)
-        self._notify_export_done("settings.quick_unlock_done")
-        self._refresh_quick_unlock_ui()
+        t = self._translator.t
+        master_pw, ok_master = QInputDialog.getText(
+            self,
+            t("settings.keyfile_group"),
+            t("settings.keyfile_reauth_prompt"),
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok_master or not master_pw:
+            return
+
+        kf_path = self._prompt_keyfile_path()
+        if kf_path is None:
+            return
+
+        self._set_busy(True)
+
+        def _disable_task(sess: UnlockedSession, pw: str, path: Path) -> None:
+            kf_bytes = read_keyfile_bytes(path)
+            self._auth.disable_keyfile_2fa(sess, pw, kf_bytes)
+
+        self._worker = run_in_background(
+            _disable_task,
+            self._session,
+            master_pw,
+            kf_path,
+            on_success=lambda _: self._on_keyfile_updated(enabled=False),
+            on_error=self._on_worker_error,
+        )
+
+    def _on_keyfile_updated(self, *, enabled: bool) -> None:
+        self._set_busy(False)
+        if self._session is None or self._session.is_locked:
+            return
+        self._refresh_keyfile_ui()
+        QMessageBox.information(
+            self,
+            self._translator.t("settings.keyfile_group"),
+            self._translator.t(
+                "settings.keyfile_enabled_done" if enabled else "settings.keyfile_disabled_done"
+            ),
+        )
 
     def _on_worker_error(self, exc: Exception) -> None:
         self._set_busy(False)

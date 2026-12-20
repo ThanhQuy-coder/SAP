@@ -46,7 +46,6 @@ class EntryService:
         url: str = "",
         notes: str = "",
         favorite: bool = False,
-        totp_secret: str = "",
     ) -> VaultEntry:
         """Create and persist a new encrypted entry using the vault's default cipher."""
         dek = session.require_dek()
@@ -71,7 +70,6 @@ class EntryService:
             deleted_at=None,
             record_version=1,
             cipher_id=session.meta.default_cipher_id,
-            totp_secret=totp_secret.strip(),
         )
         record = encrypt_entry(dek, session.vault_id, entry)
         self._repo.upsert_entry(record)
@@ -91,7 +89,6 @@ class EntryService:
         url: str,
         notes: str,
         favorite: bool,
-        totp_secret: str | None = None,
     ) -> VaultEntry:
         """Update an entry, bumping record_version and applying default cipher lazily."""
         dek = session.require_dek()
@@ -122,7 +119,6 @@ class EntryService:
             record_version=existing.record_version + 1,
             cipher_id=session.meta.default_cipher_id,
             schema_version=existing.schema_version,
-            totp_secret=(existing.totp_secret if totp_secret is None else totp_secret.strip()),
         )
         record = encrypt_entry(dek, session.vault_id, updated)
         self._repo.upsert_entry(record)
@@ -153,7 +149,6 @@ class EntryService:
             record_version=existing.record_version + 1,
             cipher_id=session.meta.default_cipher_id,
             schema_version=existing.schema_version,
-            totp_secret=existing.totp_secret,
         )
         self._repo.upsert_entry(encrypt_entry(dek, session.vault_id, trashed))
         session.put_entry(trashed)
@@ -183,7 +178,6 @@ class EntryService:
             record_version=existing.record_version + 1,
             cipher_id=session.meta.default_cipher_id,
             schema_version=existing.schema_version,
-            totp_secret=existing.totp_secret,
         )
         self._repo.upsert_entry(encrypt_entry(dek, session.vault_id, restored))
         session.put_entry(restored)

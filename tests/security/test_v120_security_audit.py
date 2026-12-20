@@ -1,16 +1,13 @@
-"""Regression security tests for SAP Vault v1.2.0 security audit fixes."""
+"""Regression security tests for SAP Vault security audit fixes."""
 
 from __future__ import annotations
 
-import io
 import json
 import logging
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from msoffcrypto.format.ooxml import OOXMLFile
-from openpyxl import load_workbook
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 from pytestqt.qtbot import QtBot
 
@@ -21,13 +18,12 @@ from sap.application import (
     ClipboardService,
     EntryService,
     SettingsService,
+    write_generated_keyfile,
 )
-from sap.core.exceptions import ExportError, InvalidCredentialsError, StorageError
-from sap.core.interfaces import QuickUnlockPort
+from sap.core.exceptions import StorageError
 from sap.core.models import CipherAlgorithm, EntryCategory, SlotType
 from sap.infrastructure.cloud import GoogleDriveSyncAdapter
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, SecretRedactionFilter
 from sap.platform.ipc import SingleInstanceBridge
@@ -36,49 +32,6 @@ from sap.presentation.views.create_vault_dialog import CreateVaultDialog
 from sap.presentation.views.generator_dialog import GeneratorDialog
 from sap.presentation.views.recovery_dialog import RecoveryDialog
 from sap.presentation.views.settings_dialog import SettingsDialog
-
-
-class _InMemoryQuickUnlockPort(QuickUnlockPort):
-    """Stateful in-memory QuickUnlockPort for testing full DPAPI enrollment & revocation."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, bytes] = {}
-
-    def is_available(self) -> bool:
-        return True
-
-    def has_secret(self, vault_id: str) -> bool:
-        return vault_id in self._store
-
-    def protect_secret(self, vault_id: str, secret: bytes | bytearray) -> None:
-        self._store[vault_id] = bytes(secret)
-
-    def unprotect_secret(self, vault_id: str) -> bytearray:
-        if vault_id not in self._store:
-            raise StorageError("Not enrolled")
-        return bytearray(self._store[vault_id])
-
-    def delete_secret(self, vault_id: str) -> None:
-        self._store.pop(vault_id, None)
-
-
-class _FailingQuickUnlockPort(QuickUnlockPort):
-    """Fake QuickUnlockPort whose protect_secret raises to verify atomic rollback."""
-
-    def is_available(self) -> bool:
-        return True
-
-    def has_secret(self, vault_id: str) -> bool:
-        return False
-
-    def protect_secret(self, vault_id: str, secret: bytes | bytearray) -> None:
-        raise StorageError("Simulated DPAPI failure")
-
-    def unprotect_secret(self, vault_id: str) -> bytearray:
-        raise StorageError("Not enrolled")
-
-    def delete_secret(self, vault_id: str) -> None:
-        return None
 
 
 def test_generator_dialog_copy_routes_through_smart_auto_clear_and_reject_clears(
@@ -155,10 +108,10 @@ def test_create_vault_and_recovery_dialog_reject_scrubs_unclaimed_session(
     repo.close()
 
 
-def test_auth_rollback_safety_and_atomic_dek_rotation_slot_revocation(
+def test_auth_rollback_safety_and_atomic_dek_rotation(
     tmp_path: Path,
 ) -> None:
-    """Failed replace_all_crypto preserves memory; DEK rotation revokes sensitive re-auth."""
+    """Failed replace_all_crypto preserves memory; DEK rotation updates cleanly."""
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     vault_path = tmp_path / "rollback.vault"
@@ -178,11 +131,6 @@ def test_auth_rollback_safety_and_atomic_dek_rotation_slot_revocation(
     try:
         orig_ver = entry.record_version
         orig_cipher = entry.cipher_id
-
-        # enable_quick_unlock must delete QUICK_UNLOCK DB slot if OS DPAPI write fails
-        with pytest.raises(StorageError):
-            auth.enable_quick_unlock(session, _FailingQuickUnlockPort(), master_pw)
-        assert repo.get_key_slot(SlotType.QUICK_UNLOCK) is None
 
         # Failed switch_default_cipher(reencrypt_all=True) must NOT mutate in-memory entries
         def _boom(*_args: object, **_kwargs: object) -> None:
@@ -228,108 +176,17 @@ def test_auth_rollback_safety_and_atomic_dek_rotation_slot_revocation(
                 delete_slot_types=(SlotType.PASSWORD,),
             )
 
-        # Enroll DPAPI Quick Unlock, re-unlock via DPAPI, re-auth, then rotate DEK atomically
-        quick_port = _InMemoryQuickUnlockPort()
-        auth.enable_quick_unlock(session, quick_port, master_pw)
-        assert auth.has_quick_unlock_slot() is True
-        auth.lock(session)
-
-        session = auth.unlock_with_quick_unlock(vault_path, quick_port)
-        assert session.requires_sensitive_reauth() is True
-        auth.reauthenticate_sensitive_session(session, master_pw)
-        assert session.requires_sensitive_reauth() is False
-
         new_pw = "AfterRotate#Strong2026!"
         new_recovery = auth.change_master_password(
             session,
             master_pw,
             new_pw,
             rotate_dek=True,
-            quick_port=quick_port,
         )
         assert new_recovery is not None
-        assert auth.has_quick_unlock_slot() is False
-        assert quick_port.has_secret(session.vault_id) is False
-        assert session.requires_sensitive_reauth() is True
         rotated_entry = entry_svc.get_entry(session, entry.entry_id)
         assert rotated_entry is not None
         assert rotated_entry.record_version == orig_ver + 1
-    finally:
-        auth.lock(session)
-
-
-def test_backup_excel_keyfile_2fa_and_xml_control_char_sanitization(tmp_path: Path) -> None:
-    """Excel export supports Keyfile 2FA, requires >=8 chars, strips XML ctrl chars cleanly."""
-    repo = SqliteVaultRepository()
-    auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    exporter = MsOffCryptoExcelExporter()
-    backup = BackupService(repo, auth, exporter)
-
-    master_pw = "ExcelAudit#Master2026!"
-    keyfile_bytes = b"sap-excel-keyfile-secret-bytes-0123"
-    created = auth.create_vault(tmp_path / "excel_kf.vault", master_pw)
-    session = created.session
-
-    try:
-        auth.enable_keyfile_2fa(session, master_pw, keyfile_bytes)
-        entry_svc = EntryService(repo)
-        entry_svc.create_entry(
-            session,
-            title="Ctrl\x00\x07\x1f Title",
-            category=EntryCategory.WORK,
-            username="alice",
-            password="=FormulaLookalike#99!",
-            notes="Note\x0b\x0cOk\nLine2",
-        )
-
-        out_xlsx = tmp_path / "out.xlsx"
-        with pytest.raises(ExportError):
-            backup.export_protected_excel(
-                session,
-                master_pw,
-                "",
-                out_xlsx,
-                keyfile_bytes=keyfile_bytes,
-            )
-
-        with pytest.raises(InvalidCredentialsError):
-            backup.export_protected_excel(session, master_pw, "ExportStrong#2026", out_xlsx)
-
-        written = backup.export_protected_excel(
-            session,
-            master_pw,
-            "ExportStrong#2026",
-            out_xlsx,
-            keyfile_bytes=keyfile_bytes,
-        )
-        assert written.is_file()
-
-        decrypted_stream = io.BytesIO()
-        with written.open("rb") as fh:
-            ooxml = OOXMLFile(fh)
-            ooxml.load_key(password="ExportStrong#2026", verify_password=True)
-            ooxml.decrypt(decrypted_stream, verify_integrity=True)
-        decrypted_stream.seek(0)
-        wb = load_workbook(decrypted_stream, read_only=True)
-        ws = wb["SAP Vault"]
-        rows = list(ws.iter_rows(values_only=True))
-        wb.close()
-
-        assert rows[1][1] == "Ctrl Title"
-        assert rows[1][5] == "=FormulaLookalike#99!"
-        assert rows[1][7] == "NoteOk\nLine2"
-
-        # ExportError from exporter failure must never leak the password
-        with (
-            patch("msoffcrypto.format.ooxml.OOXMLFile", side_effect=OSError("fail")),
-            pytest.raises(ExportError) as exc_info,
-        ):
-            exporter.export_encrypted(
-                session.list_entries(),
-                out_xlsx,
-                "SuperSecretExportPw!",
-            )
-        assert "SuperSecretExportPw!" not in str(exc_info.value)
     finally:
         auth.lock(session)
 
@@ -378,7 +235,7 @@ def test_gdrive_escaping_url_validation_and_redaction_filter(tmp_path: Path) -> 
     assert "id%3Falt%3Dother%26x%3D1" in captured_download_urls[0]
     assert target.read_bytes() == b"vault-payload"
 
-    # SecretRedactionFilter redacts newly added keys
+    # SecretRedactionFilter redacts sensitive keys (including legacy keys for defense in depth)
     filt = SecretRedactionFilter()
     rec = logging.LogRecord(
         "sap.test",
@@ -398,18 +255,18 @@ def test_gdrive_escaping_url_validation_and_redaction_filter(tmp_path: Path) -> 
     assert rec.__dict__["quick_secret"] == "[REDACTED]"
 
 
-def test_settings_dialog_scrubber_and_ipc_hardening(
+def test_settings_dialog_scrubber_keyfile_ui_and_ipc_hardening(
     qtbot: QtBot,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SettingsDialog clears password inputs on reject and passes keyfile prompt for Excel."""
+    """SettingsDialog scrubs passwords, manages Keyfile 2FA cleanly, and IPC validates port."""
     translator = Translator("en")
     settings_svc = SettingsService(tmp_path / "settings.json")
     settings = AppSettings()
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
 
     dlg = SettingsDialog(translator, settings_svc, settings, auth, backup, session=None)
     qtbot.addWidget(dlg)
@@ -419,12 +276,15 @@ def test_settings_dialog_scrubber_and_ipc_hardening(
     assert dlg.cur_pw_field.text() == ""
     assert dlg.new_pw_field.text() == ""
 
-    # Test Excel keyfile 2FA prompt abort cleanly when keyfile chooser is cancelled
+    # Generate, enable, cancel-password-change, and disable Keyfile 2FA via SettingsDialog
+    kf_path = tmp_path / "settings_test.key"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(kf_path), ""))
+    dlg._on_generate_keyfile()
+    assert kf_path.is_file()
+    assert len(kf_path.read_bytes()) == 64
+
     created = auth.create_vault(tmp_path / "dlg_kf.vault", "DialogMaster#2026!")
-    kf = tmp_path / "test.key"
-    kf.write_bytes(b"my-keyfile-secret-bytes-0123456789ab")
     try:
-        auth.enable_keyfile_2fa(created.session, "DialogMaster#2026!", kf.read_bytes())
         dlg2 = SettingsDialog(
             translator,
             settings_svc,
@@ -434,21 +294,39 @@ def test_settings_dialog_scrubber_and_ipc_hardening(
             session=created.session,
         )
         qtbot.addWidget(dlg2)
+        assert dlg2.enable_keyfile_btn.isEnabled() is True
+        assert dlg2.disable_keyfile_btn.isEnabled() is False
+
+        monkeypatch.setattr(QMessageBox, "exec", lambda _self: QMessageBox.StandardButton.Yes)
         monkeypatch.setattr(
-            QMessageBox,
-            "exec",
-            lambda _self: QMessageBox.StandardButton.Yes,
+            QMessageBox, "information", lambda *_a, **_kw: QMessageBox.StandardButton.Ok
         )
         monkeypatch.setattr(
             QInputDialog,
             "getText",
             lambda *_a, **_kw: ("DialogMaster#2026!", True),
         )
-        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: ("", ""))
-        dlg2._on_export_excel()
-        assert not (tmp_path / "export.xlsx").exists()
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(kf_path), ""))
+        dlg2._on_enable_keyfile()
+        qtbot.waitUntil(
+            lambda: auth.is_keyfile_enabled() and dlg2.disable_keyfile_btn.isEnabled(),
+            timeout=5000,
+        )
+        assert dlg2.enable_keyfile_btn.isEnabled() is False
+
+        # Disable Keyfile 2FA via UI
+        dlg2._on_disable_keyfile()
+        qtbot.waitUntil(
+            lambda: (not auth.is_keyfile_enabled()) and dlg2.enable_keyfile_btn.isEnabled(),
+            timeout=5000,
+        )
+        assert dlg2.disable_keyfile_btn.isEnabled() is False
     finally:
         auth.lock(created.session)
+
+    # Confirm write_generated_keyfile works standalone too
+    extra_kf = write_generated_keyfile(tmp_path / "extra.key")
+    assert extra_kf.is_file()
 
     # IPC rejects out-of-range port & cleans stale file
     ipc_file = tmp_path / "run" / "ipc.json"

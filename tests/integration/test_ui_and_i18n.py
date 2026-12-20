@@ -22,18 +22,15 @@ from sap.application import (
     EntryService,
     SecurityAuditReport,
     SettingsService,
+    read_keyfile_bytes,
+    write_generated_keyfile,
 )
 from sap.core.exceptions import InvalidCredentialsError
 from sap.core.models import CipherAlgorithm, EntryCategory, EntrySummary, VaultEntry
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.resources import resource_path
-from sap.infrastructure.security import (
-    CtypesMemoryWiper,
-    InMemoryQuickUnlockStore,
-    Win32SessionMonitor,
-)
+from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.presentation.components import CopyToast, FlowLayout, PasswordField, StrengthMeter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet, themed_icon
@@ -160,7 +157,7 @@ def test_main_window_unlock_search_copy_and_lock_flow(
     entries_svc = EntryService(repo)
     clipboard_port = InMemoryClipboardAdapter()
     clipboard_svc = ClipboardService(clipboard_port)
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()
@@ -364,7 +361,7 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
     auth = AuthService(repo, wiper=wiper)
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()
@@ -378,7 +375,6 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
         username="dev@company.example",
         password="VeryStrongEntryPassword#42",
         url="https://github.com/org/sap",
-        totp_secret="JBSWY3DPEHPK3PXP",
     )
     auth.lock(created.session)
 
@@ -403,7 +399,7 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
             uv.theme_btn,
             uv.browse_btn,
             uv.unlock_btn,
-            uv.quick_unlock_btn,
+            uv.keyfile_browse_btn,
             uv.create_btn,
             uv.import_btn,
             uv.recover_btn,
@@ -431,7 +427,6 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
             vv.copy_pw_btn,
             vv.copy_user_btn,
             vv.copy_notes_btn,
-            vv.copy_totp_btn,
             vv.edit_btn,
             vv.trash_btn,
             vv.restore_btn,
@@ -494,7 +489,7 @@ def test_all_dialogs_combobox_text_icons_and_retranslation(
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("vi")
 
@@ -625,14 +620,14 @@ def test_all_dialogs_combobox_text_icons_and_retranslation(
             settings_dlg.reencrypt_btn,
             settings_dlg.change_pw_btn,
             settings_dlg.export_vault_btn,
-            settings_dlg.export_excel_btn,
-            settings_dlg.enable_quick_btn,
-            settings_dlg.disable_quick_btn,
+            settings_dlg.generate_keyfile_btn,
+            settings_dlg.enable_keyfile_btn,
+            settings_dlg.disable_keyfile_btn,
             settings_dlg.close_btn,
             settings_dlg.save_btn,
         ):
             assert not btn.icon().isNull()
-        assert settings_dlg.quick_status_lbl.text().strip() != ""
+        assert settings_dlg.keyfile_status_lbl.text().strip() != ""
 
         # 6. AuditDialog column translations, findings & close icon
         sample_summary = EntrySummary(
@@ -689,7 +684,7 @@ def test_ui_custom_categories_entry_dialog_sidebar_and_retranslation(
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()
@@ -789,38 +784,38 @@ def test_ui_custom_categories_entry_dialog_sidebar_and_retranslation(
         window.close()
 
 
-def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
+def test_ui_keyfile_2fa_unlock_and_zero_reveal_flow(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Quick Unlock defaults OFF, gates TOTP/Notes/Edit on 2-min re-auth, zero-reveals secrets."""
-    vault_path = tmp_path / "ui_quick_reauth.vault"
+    """UnlockView auto-detects Keyfile 2FA, unlocks cleanly, and keeps saved secrets masked."""
+    vault_path = tmp_path / "ui_keyfile_2fa.vault"
+    kf_path = write_generated_keyfile(tmp_path / "vault.key")
+    kf_bytes = read_keyfile_bytes(kf_path)
+
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries_svc = EntryService(repo)
     clipboard_port = InMemoryClipboardAdapter()
     clipboard_svc = ClipboardService(clipboard_port)
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
-    quick_store = InMemoryQuickUnlockStore()
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()
 
-    master_pw = "Emerald-Shield-Quick-2026!"
+    master_pw = "Emerald-Shield-Keyfile-2026!"
     created = auth.create_vault(vault_path, master_pw)
     entries_svc.create_entry(
         created.session,
         title="Production Root",
         category=EntryCategory.WORK,
         username="root@prod.local",
-        password="TopSecretQuickPw#99",
+        password="TopSecretKeyfilePw#99",
         notes="Confidential recovery PIN: 9988",
-        totp_secret="JBSWY3DPEHPK3PXP",
     )
-    auth.enable_quick_unlock(created.session, quick_store, master_pw)
+    auth.enable_keyfile_2fa(created.session, master_pw, kf_bytes)
     auth.lock(created.session)
 
-    # Default settings have quick_unlock_enabled=False -> UnlockView MUST hide quick_unlock_btn
     window = MainWindow(
         translator=translator,
         settings_service=settings_svc,
@@ -829,53 +824,34 @@ def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
         clipboard_service=clipboard_svc,
         backup_service=backup_svc,
         session_monitor=session_mon,
-        quick_unlock=quick_store,
     )
     qtbot.addWidget(window)
     window.show()
 
-    def _handle_open_sensitive_dialog(*, accept_with: str | None) -> None:
-        for top in QApplication.topLevelWidgets():
-            if isinstance(top, SensitiveAuthDialog) and top.isVisible():
-                if accept_with is None:
-                    top.reject()
-                else:
-                    top.pw_field.set_text(accept_with)
-                    top.verify_btn.click()
-                return
-
     try:
-        window.unlock_view.path_edit.setText(str(vault_path))
-        QApplication.processEvents()
-        assert window.unlock_view.quick_unlock_btn.isVisible() is False
+        uv = window.unlock_view
+        assert uv.keyfile_row_widget.isVisible() is False
 
-        # Explicitly enable machine-level Quick Unlock setting and verify button appears
-        enabled_settings = AppSettings(quick_unlock_enabled=True)
-        window.apply_settings(enabled_settings)
+        # Selecting a Keyfile-protected vault automatically reveals the Keyfile picker
+        uv.path_edit.setText(str(vault_path))
         QApplication.processEvents()
-        assert window.unlock_view.quick_unlock_btn.isVisible() is True
+        assert uv.keyfile_row_widget.isVisible() is True
 
-        window.unlock_view.quick_unlock_btn.click()
+        # Unlock with Master Password + Keyfile
+        uv.pw_field.set_text(master_pw)
+        uv.keyfile_edit.setText(str(kf_path))
+        uv.unlock_btn.click()
         qtbot.waitUntil(lambda: window.stack.currentWidget() is window.vault_view, timeout=5000)
         QApplication.processEvents()
 
         session = window._session
         assert session is not None
-        assert session.unlocked_via_quick_unlock is True
-        assert session.sensitive_reauth_ttl_seconds == 120
-        assert session.requires_sensitive_reauth() is True
-
-        fake_now = [5000.0]
-        session._time_fn = lambda: fake_now[0]
 
         vv = window.vault_view
-        assert vv.detail_reauth_hint_lbl.isVisible() is True
-        assert vv.unlock_sensitive_btn.isVisible() is True
         assert vv.detail_pw_field.line_edit.echoMode() == QLineEdit.EchoMode.Password
         assert vv.detail_pw_field.toggle_btn.isVisible() is False
-        assert vv.detail_pw_field.text() != "TopSecretQuickPw#99"
-        assert vv.detail_totp_val.text() == "••••••"
-        assert "9988" not in vv.detail_notes_val.toPlainText()
+        assert vv.detail_pw_field.text() != "TopSecretKeyfilePw#99"
+        assert vv.detail_notes_val.toPlainText() == "Confidential recovery PIN: 9988"
 
         # Manual Ctrl+C in table and notes must be blocked
         ev_notes = QKeyEvent(
@@ -892,56 +868,13 @@ def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
         assert QApplication.sendEvent(vv.table, ev_table) is True
         assert clipboard_port.read_text() == ""
 
-        # 1. Canceling SensitiveAuthDialog blocks copy & editing
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
+        # UI Copy buttons succeed cleanly
         vv.copy_pw_btn.click()
-        QApplication.processEvents()
-        assert clipboard_port.read_text() == ""
-
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
-        vv.copy_notes_btn.click()
-        QApplication.processEvents()
-        assert clipboard_port.read_text() == ""
-
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
-        vv._on_edit_clicked()
-        QApplication.processEvents()
-
-        # 2. Providing Master Password authorizes TOTP/Notes reveal & opens 2-minute window
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
-        vv.unlock_sensitive_btn.click()
-        qtbot.waitUntil(lambda: not session.requires_sensitive_reauth(), timeout=5000)
-        assert vv.unlock_sensitive_btn.isVisible() is False
-        assert vv.detail_totp_val.text() != "••••••"
-        assert vv.detail_notes_val.toPlainText() == "Confidential recovery PIN: 9988"
-        # Saved password stays masked & non-revealable even after re-auth!
-        assert vv.detail_pw_field.toggle_btn.isVisible() is False
-        assert vv.detail_pw_field.text() != "TopSecretQuickPw#99"
-
-        # 3. Within 2 minutes (e.g. +90s), UI Copy buttons succeed without prompting
-        fake_now[0] += 90.0
-        vv.copy_pw_btn.click()
-        assert clipboard_port.read_text() == "TopSecretQuickPw#99"
+        assert clipboard_port.read_text() == "TopSecretKeyfilePw#99"
         vv.copy_notes_btn.click()
         assert clipboard_port.read_text() == "Confidential recovery PIN: 9988"
-        vv.copy_totp_btn.click()
-        assert len(clipboard_port.read_text()) == 6
 
-        # 4. At 2 minutes (total +120s elapsed), window expires -> auto re-masks TOTP/Notes
-        fake_now[0] += 30.0
-        assert session.requires_sensitive_reauth() is True
-        window._on_sensitive_window_expired()
-        assert vv.detail_totp_val.text() == "••••••"
-        assert "9988" not in vv.detail_notes_val.toPlainText()
-        assert vv.unlock_sensitive_btn.isVisible() is True
-
-        clipboard_port.clear()
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=None))
-        vv.copy_pw_btn.click()
-        QApplication.processEvents()
-        assert clipboard_port.read_text() == ""
-
-        # EntryDialog never populates/reveals previously saved password or TOTP secret
+        # EntryDialog never populates/reveals previously saved password
         entry = entries_svc.get_entry(session, vv._summaries[0].entry_id)
         edit_dlg = EntryDialog(
             translator,
@@ -956,34 +889,23 @@ def test_ui_quick_unlock_2_minute_sensitive_reauth_and_zero_reveal_flow(
         assert edit_dlg.password_field.text() == ""
         assert edit_dlg.password_field.toggle_btn.isVisible() is False
         assert edit_dlg.password_field.toggle_btn.isEnabled() is False
-        assert edit_dlg.totp_edit.text() == ""
 
         # Typing a brand-new password allows previewing the newly typed password
         edit_dlg.password_field.set_text("BrandNewPassword!123")
         assert edit_dlg.password_field.toggle_btn.isVisible() is True
         assert edit_dlg.password_field.toggle_btn.isEnabled() is True
 
-        # Clearing back to empty hides reveal toggle and preserves saved password/TOTP on save
+        # Clearing back to empty hides reveal toggle and preserves saved password on save
         edit_dlg.password_field.clear_secret()
         assert edit_dlg.password_field.toggle_btn.isVisible() is False
         edit_dlg._on_save()
         assert edit_dlg.form_data is not None
-        assert edit_dlg.form_data.password == "TopSecretQuickPw#99"
-        assert edit_dlg.form_data.totp_secret == "JBSWY3DPEHPK3PXP"
+        assert edit_dlg.form_data.password == "TopSecretKeyfilePw#99"
 
         edit_dlg.password_field.set_text("BrandNewPassword!123")
         edit_dlg._on_save()
         assert edit_dlg.form_data is not None
         assert edit_dlg.form_data.password == "BrandNewPassword!123"
-
-        # 5. Re-entering Master Password unlocks another 2-minute window cleanly
-        QTimer.singleShot(50, lambda: _handle_open_sensitive_dialog(accept_with=master_pw))
-        vv.copy_pw_btn.click()
-        qtbot.waitUntil(
-            lambda: clipboard_port.read_text() == "TopSecretQuickPw#99",
-            timeout=5000,
-        )
-        assert session.requires_sensitive_reauth() is False
     finally:
         window.close()
 
@@ -999,7 +921,7 @@ def test_ui_account_details_protected_edit_trash_and_instant_undo(
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries_svc = EntryService(repo)
     clipboard_svc = ClipboardService(InMemoryClipboardAdapter())
-    backup_svc = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup_svc = BackupService(repo)
     settings_svc = SettingsService(tmp_path / "settings.json")
     translator = Translator("vi")
     session_mon = Win32SessionMonitor()
@@ -1016,7 +938,6 @@ def test_ui_account_details_protected_edit_trash_and_instant_undo(
         url="https://bank.vn",
         notes="Primary vault account",
         favorite=True,
-        totp_secret="JBSWY3DPEHPK3PXP",
     )
     empty_entry = entries_svc.create_entry(
         created.session,
@@ -1083,7 +1004,6 @@ def test_ui_account_details_protected_edit_trash_and_instant_undo(
 
         session = window._session
         assert session is not None
-        assert session.unlocked_via_quick_unlock is False
         vv = window.vault_view
 
         # 1. Verify Account Details UI labels, badges, tags, metadata, and empty placeholders
@@ -1138,7 +1058,7 @@ def test_ui_account_details_protected_edit_trash_and_instant_undo(
         assert edit_dlg.form_data.title == "Alpha Bank NonSecret"
         assert edit_dlg.form_data.password == "BankPass#2026"
 
-        # 3. Changing Password or TOTP in EntryDialog requires fresh Master Key verification
+        # 3. Changing Password in EntryDialog requires fresh Master Key verification
         pw_edit_dlg = EntryDialog(
             translator,
             clipboard_svc,
@@ -1166,26 +1086,6 @@ def test_ui_account_details_protected_edit_trash_and_instant_undo(
         qtbot.waitUntil(lambda: pw_edit_dlg.form_data is not None, timeout=5000)
         assert pw_edit_dlg.form_data is not None
         assert pw_edit_dlg.form_data.password == "UpdatedSecret#2026!"
-
-        totp_edit_dlg = EntryDialog(
-            translator,
-            clipboard_svc,
-            theme_name="dark",
-            existing=loaded_alpha,
-            verify_action_cb=window.verify_protected_action,
-            parent=window,
-        )
-        qtbot.addWidget(totp_edit_dlg)
-        totp_edit_dlg.show()
-        QApplication.processEvents()
-        totp_edit_dlg.totp_edit.setText("KRSXG5CTMVRXEZLU")
-        seen_prompts.clear()
-        QTimer.singleShot(50, lambda: _handle_sensitive_dialog(accept_with=master_pw))
-        totp_edit_dlg._on_save()
-        qtbot.waitUntil(lambda: totp_edit_dlg.form_data is not None, timeout=5000)
-        assert seen_prompts == [translator.t("sensitive_auth.prompt_edit_secret")]
-        assert totp_edit_dlg.form_data is not None
-        assert totp_edit_dlg.form_data.totp_secret == "KRSXG5CTMVRXEZLU"
 
         # 4. Move to Trash requires key re-auth; Instant Undo restores with ZERO re-auth
         _select_entry_row(alpha_entry.entry_id)

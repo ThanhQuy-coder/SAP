@@ -17,7 +17,6 @@ from sap.application import (
 )
 from sap.apps.notepad.presentation import NotepadModule
 from sap.infrastructure.database import SqliteVaultRepository
-from sap.infrastructure.excel import MsOffCryptoExcelExporter
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
 from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
 from sap.platform import MainShellWindow
@@ -151,7 +150,7 @@ def test_shell_hides_red_locked_badge_under_vault_nav_button(
     repo = SqliteVaultRepository()
     auth = AuthService(repo, wiper=CtypesMemoryWiper())
     entries = EntryService(repo)
-    backup = BackupService(repo, auth, MsOffCryptoExcelExporter())
+    backup = BackupService(repo)
     clipboard = ClipboardService(InMemoryClipboardAdapter())
 
     shell = MainShellWindow(

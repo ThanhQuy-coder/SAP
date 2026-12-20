@@ -9,6 +9,7 @@ import struct
 from sap.core.exceptions import CryptoError
 
 KEYFILE_SIZE = 64
+MAX_KEYFILE_BYTES = 16 * 1024 * 1024
 
 
 def generate_keyfile_bytes(length: int = KEYFILE_SIZE) -> bytes:
