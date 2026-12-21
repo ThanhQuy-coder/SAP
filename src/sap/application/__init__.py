@@ -12,6 +12,7 @@ from sap.application.clipboard_service import ClipboardService
 from sap.application.entry_service import EntryService, normalize_search_text
 from sap.application.session_state import UnlockedSession
 from sap.application.settings_service import (
+    VALID_NOTEPAD_LINE_SPACINGS,
     AppSettings,
     NotepadSettings,
     PlatformSettings,
@@ -32,6 +33,7 @@ from sap.application.sync_service import (
 
 __all__ = [
     "MAX_ROTATED_VERSIONS",
+    "VALID_NOTEPAD_LINE_SPACINGS",
     "AppSettings",
     "AuditFinding",
     "AuditService",

@@ -54,6 +54,7 @@ class MarkdownRendererPort(Protocol):
         *,
         theme_name: str,
         zoom_percent: int = 100,
+        line_spacing: float = 1.6,
     ) -> str:
         """Render GFM Markdown to sanitized HTML styled for ``dark`` or ``light``."""
         ...

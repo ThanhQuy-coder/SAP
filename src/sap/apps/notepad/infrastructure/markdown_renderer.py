@@ -429,6 +429,7 @@ def build_preview_css(
     *,
     for_pdf: bool = False,
     zoom_percent: int = 100,
+    line_spacing: float = 1.6,
 ) -> str:
     """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette and zoom."""
     p = get_palette("light" if for_pdf else theme_name)
@@ -469,7 +470,7 @@ def build_preview_css(
         indent_2 = f"{max(40, round(96 * scale))}px"
         indent_3 = f"{max(60, round(144 * scale))}px"
         indent_4 = f"{max(80, round(192 * scale))}px"
-        line_h = "1.68"
+        line_h = f"{max(1.0, min(2.0, float(line_spacing))):.2f}"
 
     return f"""
         body {{
@@ -655,10 +656,16 @@ class MarkdownItRenderer:
         theme_name: str,
         for_pdf: bool = False,
         zoom_percent: int = 100,
+        line_spacing: float = 1.6,
     ) -> str:
         """Render full themed HTML5 document ready for QTextBrowser, HTML export, or PDF."""
         body = self.render_body_html(markdown_text)
-        css = build_preview_css(theme_name, for_pdf=for_pdf, zoom_percent=zoom_percent)
+        css = build_preview_css(
+            theme_name,
+            for_pdf=for_pdf,
+            zoom_percent=zoom_percent,
+            line_spacing=line_spacing,
+        )
         return (
             "<!DOCTYPE html>"
             '<html><head><meta charset="utf-8">'

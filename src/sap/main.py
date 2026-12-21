@@ -306,8 +306,13 @@ def _run_frozen_smoke_suite() -> int:
 
 
 def _set_windows_app_user_model_id() -> None:
-    """Bind a dedicated Windows Taskbar AppUserModelID so the SAP icon displays reliably."""
-    if sys.platform != "win32":
+    """Bind a Windows AppUserModelID only in unfrozen dev runs.
+
+    When running a frozen PyInstaller ``SAP.exe`` pinned directly to the taskbar,
+    Windows groups the shortcut by the executable path identity; overriding the
+    process AUMID causes a second taskbar icon to appear.
+    """
+    if sys.platform != "win32" or getattr(sys, "frozen", False):
         return
     try:
         shell32 = getattr(ctypes, "windll", None)
@@ -394,7 +399,10 @@ def _create_startup_splash(
     painter.drawText(QRect(0, 144, width, 20), Qt.AlignmentFlag.AlignCenter, status_text)
     painter.end()
 
-    splash = QSplashScreen(pixmap, Qt.WindowType.WindowStaysOnTopHint)
+    splash = QSplashScreen(
+        pixmap,
+        Qt.WindowType.SplashScreen | Qt.WindowType.WindowStaysOnTopHint,
+    )
     splash.show()
     return splash
 

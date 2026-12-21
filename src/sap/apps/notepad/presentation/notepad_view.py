@@ -24,12 +24,15 @@ from PySide6.QtGui import (
     QImage,
     QImageWriter,
     QKeySequence,
+    QResizeEvent,
     QShortcut,
+    QShowEvent,
     QTextCursor,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -45,7 +48,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sap.application import AppSettings, NotepadSettings, SettingsService, default_notepad_dir
+from sap.application import (
+    VALID_NOTEPAD_LINE_SPACINGS,
+    AppSettings,
+    NotepadSettings,
+    SettingsService,
+    default_notepad_dir,
+)
 from sap.apps.notepad.application import (
     DocumentService,
     SearchService,
@@ -140,7 +149,11 @@ class NotepadWorkspaceView(QWidget):
         self._cached_stats: dict[str, DocumentStats] = {}
         self._export_worker: WorkerRunnable | None = None
         self._zoom_percent = max(50, min(250, int(settings.notepad.zoom_percent)))
+        self._line_spacing = round(max(1.0, min(2.0, float(settings.notepad.line_spacing))), 2)
+        self._responsive_tier = "normal"
+        self._auto_collapsed_split_ids: set[str] = set()
 
+        self.setMinimumSize(0, 0)
         self.setAcceptDrops(True)
 
         root = QVBoxLayout(self)
@@ -150,7 +163,9 @@ class NotepadWorkspaceView(QWidget):
         # Row 1: Unified Minimalist Workspace Header Bar
         self.header_bar = QFrame(self)
         self.header_bar.setObjectName("NotepadHeaderBar")
-        header_row = QHBoxLayout(self.header_bar)
+        self.header_bar.setMinimumWidth(0)
+        self._header_row = QHBoxLayout(self.header_bar)
+        header_row = self._header_row
         header_row.setContentsMargins(12, 6, 12, 6)
         header_row.setSpacing(6)
 
@@ -167,8 +182,9 @@ class NotepadWorkspaceView(QWidget):
         self.save_btn = QPushButton(self.header_bar)
         self.save_btn.setObjectName("NpGhostBtn")
 
+        self._header_vsep = self._make_vsep(self.header_bar)
         header_row.addWidget(self.sidebar_toggle_btn)
-        header_row.addWidget(self._make_vsep(self.header_bar))
+        header_row.addWidget(self._header_vsep)
         header_row.addWidget(self.new_btn)
         header_row.addWidget(self.open_btn)
         header_row.addWidget(self.save_btn)
@@ -177,6 +193,7 @@ class NotepadWorkspaceView(QWidget):
         header_row.addStretch(1)
         self.doc_title_lbl = QLabel(self.header_bar)
         self.doc_title_lbl.setObjectName("NpDocTitle")
+        self.doc_title_lbl.setMinimumWidth(0)
         self.save_badge = QLabel(self.header_bar)
         self.save_badge.setObjectName("NpSaveBadge")
         header_row.addWidget(self.doc_title_lbl)
@@ -206,11 +223,27 @@ class NotepadWorkspaceView(QWidget):
         self.format_toggle_btn = QPushButton("Aa", self.header_bar)
         self.format_toggle_btn.setObjectName("NpGhostBtn")
         self.format_toggle_btn.setCheckable(True)
-        self.format_toggle_btn.setChecked(True)
+        self.format_toggle_btn.setChecked(settings.notepad.show_format_toolbar)
+        self.format_toggle_btn.setIconSize(QSize(13, 13))
 
         self.more_btn = QPushButton(self.header_bar)
         self.more_btn.setObjectName("NpGhostBtn")
         self.more_menu = QMenu(self.more_btn)
+        self.compact_open_act = self.more_menu.addAction("")
+        self.compact_find_act = self.more_menu.addAction("")
+        self.compact_view_menu = QMenu(self.more_menu)
+        self.compact_view_edit_act = self.compact_view_menu.addAction("")
+        self.compact_view_split_act = self.compact_view_menu.addAction("")
+        self.compact_view_preview_act = self.compact_view_menu.addAction("")
+        self.compact_view_sub_act = self.more_menu.addMenu(self.compact_view_menu)
+        self._compact_menu_sep = self.more_menu.addSeparator()
+        for act in (
+            self.compact_open_act,
+            self.compact_find_act,
+            self.compact_view_sub_act,
+            self._compact_menu_sep,
+        ):
+            act.setVisible(False)
         self.save_as_act = self.more_menu.addAction("")
         self.auto_save_act = self.more_menu.addAction("")
         self.auto_save_act.setCheckable(True)
@@ -297,6 +330,19 @@ class NotepadWorkspaceView(QWidget):
             if group[-1] is not self.md_table_btn:
                 md_flow.addWidget(self._make_vsep(md_flow_host))
 
+        md_flow.addWidget(self._make_vsep(md_flow_host))
+        self.md_line_spacing_combo = QComboBox(md_flow_host)
+        self.md_line_spacing_combo.setObjectName("MdLineSpacingCombo")
+        for val in VALID_NOTEPAD_LINE_SPACINGS:
+            self.md_line_spacing_combo.addItem(f"{val:.1f}\u00d7", val)
+        self._sync_line_spacing_combo(self._line_spacing)
+        md_flow.addWidget(self.md_line_spacing_combo)
+
+        self.md_collapse_btn = QPushButton(md_flow_host)
+        self.md_collapse_btn.setObjectName("MdChipBtn")
+        self.md_collapse_btn.setIconSize(QSize(14, 14))
+        md_flow.addWidget(self.md_collapse_btn)
+
         md_outer.addWidget(md_flow_host)
         root.addWidget(self.md_toolbar_host)
 
@@ -329,6 +375,7 @@ class NotepadWorkspaceView(QWidget):
         self.location_icon_lbl = QLabel(self.location_bar)
         self.location_path_lbl = QLabel(self.location_bar)
         self.location_path_lbl.setObjectName("NpPathLabel")
+        self.location_path_lbl.setMinimumWidth(0)
         self.location_path_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.copy_path_btn = QPushButton(self.location_bar)
         self.copy_path_btn.setObjectName("StatusChipButton")
@@ -372,11 +419,15 @@ class NotepadWorkspaceView(QWidget):
         editor_col.addWidget(self.find_bar)
 
         self.workspace_stack = QStackedWidget(editor_container)
+        self.workspace_stack.setMinimumSize(0, 0)
         self.tabs = QTabWidget(self.workspace_stack)
         self.tabs.setObjectName("NotepadTabs")
+        self.tabs.setMinimumSize(0, 0)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
+        self.tabs.tabBar().setUsesScrollButtons(True)
 
         self.empty_state = self._build_empty_state(self.workspace_stack)
         self.workspace_stack.addWidget(self.tabs)
@@ -450,7 +501,20 @@ class NotepadWorkspaceView(QWidget):
         self.locate_btn.clicked.connect(self.locate_current_note_folder)
         self.open_explorer_btn.clicked.connect(self.reveal_current_in_explorer)
         self.find_btn.clicked.connect(lambda: self.open_find(show_replace=False))
-        self.format_toggle_btn.toggled.connect(lambda _c: self._sync_markdown_toolbar())
+        self.compact_open_act.triggered.connect(self.open_file_dialog)
+        self.compact_find_act.triggered.connect(lambda: self.open_find(show_replace=False))
+        self.compact_view_edit_act.triggered.connect(
+            lambda: self.set_active_view_mode(ViewMode.EDIT)
+        )
+        self.compact_view_split_act.triggered.connect(
+            lambda: self.set_active_view_mode(ViewMode.SPLIT)
+        )
+        self.compact_view_preview_act.triggered.connect(
+            lambda: self.set_active_view_mode(ViewMode.PREVIEW)
+        )
+        self.format_toggle_btn.toggled.connect(self.set_format_toolbar_visible)
+        self.md_collapse_btn.clicked.connect(lambda: self.format_toggle_btn.setChecked(False))
+        self.md_line_spacing_combo.currentIndexChanged.connect(self._on_line_spacing_combo_changed)
         self.tabs.currentChanged.connect(self._on_active_tab_changed)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.tabBar().tabMoved.connect(self._on_tab_moved)
@@ -1380,6 +1444,11 @@ class NotepadWorkspaceView(QWidget):
         )
         self._zoom_percent = max(50, min(250, int(np_cfg.zoom_percent)))
         self.status_bar.set_zoom_percent(self._zoom_percent)
+        self._line_spacing = round(max(1.0, min(2.0, float(np_cfg.line_spacing))), 2)
+        self._sync_line_spacing_combo(self._line_spacing)
+        self.format_toggle_btn.blockSignals(True)
+        self.format_toggle_btn.setChecked(np_cfg.show_format_toolbar)
+        self.format_toggle_btn.blockSignals(False)
         for pane in self._panes.values():
             pane.editor.apply_editor_preferences(
                 font_family=np_cfg.font_family,
@@ -1388,9 +1457,12 @@ class NotepadWorkspaceView(QWidget):
                 word_wrap=np_cfg.word_wrap,
                 show_line_numbers=np_cfg.show_line_numbers,
                 auto_pair=np_cfg.auto_pair,
+                line_spacing=self._line_spacing,
             )
             pane.set_large_file_limit(np_cfg.large_file_preview_limit_bytes)
             pane.set_zoom_percent(self._zoom_percent)
+            pane.set_line_spacing(self._line_spacing)
+        self._sync_markdown_toolbar()
         self.set_theme(settings.theme)
 
     def retranslate_ui(self) -> None:
@@ -1404,7 +1476,21 @@ class NotepadWorkspaceView(QWidget):
         self.save_btn.setText(t("notepad.save_btn"))
         self.save_btn.setToolTip(t("notepad.save_tooltip"))
         self.find_btn.setToolTip(t("notepad.find_tooltip"))
-        self.format_toggle_btn.setToolTip(t("notepad.format_toggle_tooltip"))
+        self.compact_open_act.setText(t("notepad.open_btn"))
+        self.compact_find_act.setText(t("notepad.find_btn"))
+        self.compact_view_menu.setTitle(t("notepad.view_mode_menu"))
+        self.compact_view_edit_act.setText(t("notepad.view_edit"))
+        self.compact_view_split_act.setText(t("notepad.view_split"))
+        self.compact_view_preview_act.setText(t("notepad.view_preview"))
+        self.md_line_spacing_combo.setToolTip(t("notepad.line_spacing_tooltip"))
+        self.md_collapse_btn.setToolTip(t("notepad.format_collapse_tooltip"))
+        self.format_toggle_btn.setToolTip(
+            t(
+                "notepad.format_collapse_tooltip"
+                if self.format_toggle_btn.isChecked()
+                else "notepad.format_expand_tooltip"
+            )
+        )
         self.more_btn.setText(t("notepad.more_btn"))
         self.more_btn.setToolTip(t("notepad.more_btn"))
 
@@ -1455,6 +1541,7 @@ class NotepadWorkspaceView(QWidget):
         self._refresh_header_meta()
         self._refresh_status_bar()
         self._sync_sidebar_notes()
+        self._apply_responsive_layout(force=True)
 
     def flush_session(self) -> None:
         """Immediately persist open tabs and drafts to local Notepad session store."""
@@ -1515,6 +1602,14 @@ class NotepadWorkspaceView(QWidget):
         self.md_table_btn.setIcon(themed_icon("table", theme, size=14))
         self.md_indent_btn.setIcon(themed_icon("indent", theme, size=14))
         self.md_outdent_btn.setIcon(themed_icon("outdent", theme, size=14))
+        self.md_collapse_btn.setIcon(themed_icon("chevron_up", theme, size=14))
+        self.format_toggle_btn.setIcon(
+            themed_icon(
+                "chevron_up" if self.format_toggle_btn.isChecked() else "chevron_down",
+                theme,
+                size=13,
+            )
+        )
         self.location_icon_lbl.setPixmap(themed_icon("folder", theme, size=14).pixmap(14, 14))
         self.copy_path_btn.setIcon(themed_icon("copy", theme, size=13))
         self.locate_btn.setIcon(themed_icon("locate", theme, size=13))
@@ -1573,7 +1668,7 @@ class NotepadWorkspaceView(QWidget):
         self.locate_folder_act.setEnabled(has_doc or self.sidebar.root_folder is not None)
         self.export_html_act.setEnabled(has_doc)
         self.export_pdf_act.setEnabled(has_doc)
-        self.location_bar.setVisible(has_doc)
+        self.location_bar.setVisible(has_doc and self._responsive_tier != "compact")
 
         if doc is None:
             self.doc_title_lbl.setText(t("notepad.status_empty"))
@@ -1743,6 +1838,7 @@ class NotepadWorkspaceView(QWidget):
             show_line_numbers=cfg.show_line_numbers,
             markdown_mode=doc.is_markdown,
             auto_pair=cfg.auto_pair,
+            line_spacing=self._line_spacing,
         )
         editor.blockSignals(True)
         editor.setPlainText(doc.content)
@@ -1768,6 +1864,7 @@ class NotepadWorkspaceView(QWidget):
             view_mode=initial_mode,
             large_file_limit_bytes=cfg.large_file_preview_limit_bytes,
             zoom_percent=self._zoom_percent,
+            line_spacing=self._line_spacing,
             base_dir=base_dir,
             parent=self.tabs,
         )
@@ -1916,13 +2013,172 @@ class NotepadWorkspaceView(QWidget):
         doc = self.current_document()
         pane = self.current_pane()
         is_md = doc.is_markdown if doc is not None else False
-        show_ribbon = is_md and self.format_toggle_btn.isChecked()
+        expanded = self.format_toggle_btn.isChecked()
+        show_ribbon = is_md and expanded
         self.md_toolbar_host.setVisible(show_ribbon)
+        theme = self._settings.theme
+        self.format_toggle_btn.setIcon(
+            themed_icon("chevron_up" if expanded else "chevron_down", theme, size=13)
+        )
+        self.format_toggle_btn.setToolTip(
+            self._translator.t(
+                "notepad.format_collapse_tooltip" if expanded else "notepad.format_expand_tooltip"
+            )
+        )
         if pane is not None:
             mode = pane.view_mode
             self.view_edit_btn.setChecked(mode is ViewMode.EDIT)
             self.view_split_btn.setChecked(mode is ViewMode.SPLIT)
             self.view_preview_btn.setChecked(mode is ViewMode.PREVIEW)
+
+    def set_format_toolbar_visible(self, visible: bool, *, persist: bool = True) -> None:
+        """Expand or collapse the Quick Access Markdown ribbon and optionally persist choice."""
+        shown = bool(visible)
+        if self.format_toggle_btn.isChecked() != shown:
+            self.format_toggle_btn.blockSignals(True)
+            self.format_toggle_btn.setChecked(shown)
+            self.format_toggle_btn.blockSignals(False)
+        self._settings.notepad.show_format_toolbar = shown
+        if persist:
+            self._settings_svc.save(self._settings)
+        self._sync_markdown_toolbar()
+
+    @property
+    def line_spacing(self) -> float:
+        """Return active synchronized line spacing multiplier (1.0..2.0)."""
+        return self._line_spacing
+
+    def set_line_spacing(self, spacing: float, *, persist: bool = True) -> None:
+        """Apply synchronized line spacing across all open Notepad editors and previews."""
+        clamped = round(max(1.0, min(2.0, float(spacing))), 2)
+        self._line_spacing = clamped
+        self._sync_line_spacing_combo(clamped)
+        for pane in self._panes.values():
+            pane.set_line_spacing(clamped)
+        self._settings.notepad.line_spacing = clamped
+        if persist:
+            self._settings_svc.save(self._settings)
+
+    def _sync_line_spacing_combo(self, spacing: float) -> None:
+        best_idx = 0
+        best_diff = float("inf")
+        for idx in range(self.md_line_spacing_combo.count()):
+            data = self.md_line_spacing_combo.itemData(idx)
+            val = float(data) if isinstance(data, (int, float)) else 1.6
+            diff = abs(val - spacing)
+            if diff < best_diff:
+                best_diff = diff
+                best_idx = idx
+        self.md_line_spacing_combo.blockSignals(True)
+        self.md_line_spacing_combo.setCurrentIndex(best_idx)
+        self.md_line_spacing_combo.blockSignals(False)
+
+    def _on_line_spacing_combo_changed(self, index: int) -> None:
+        data = self.md_line_spacing_combo.itemData(index)
+        if isinstance(data, (int, float)):
+            self.set_line_spacing(float(data), persist=True)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Apply responsive density immediately on first display."""
+        super().showEvent(event)
+        self._apply_responsive_layout(force=True)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Adapt header, status bar, gutter, and Split view smoothly down below 350x300."""
+        super().resizeEvent(event)
+        if self.isVisible():
+            self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self, *, force: bool = False) -> None:
+        w = self.width()
+        h = self.height()
+        if w <= 0 or h <= 0:
+            return
+        if w >= 620 and h >= 340:
+            tier = "normal"
+        elif w >= 440 and h >= 320:
+            tier = "medium"
+        else:
+            tier = "compact"
+
+        is_compact = tier == "compact"
+        is_medium = tier == "medium"
+        t = self._translator.t
+
+        if force or tier != self._responsive_tier:
+            self._responsive_tier = tier
+            if is_compact:
+                self._header_row.setContentsMargins(6, 3, 6, 3)
+                self._header_row.setSpacing(3)
+                self.new_btn.setText("")
+                self.open_btn.setText("")
+                self.save_btn.setText("")
+                self.more_btn.setText("")
+                self.copy_path_btn.setText("")
+                self.locate_btn.setText("")
+                self.open_explorer_btn.setText("")
+            elif is_medium:
+                self._header_row.setContentsMargins(8, 5, 8, 5)
+                self._header_row.setSpacing(4)
+                self.new_btn.setText("")
+                self.open_btn.setText("")
+                self.save_btn.setText("")
+                self.more_btn.setText("")
+                self.copy_path_btn.setText("")
+                self.locate_btn.setText("")
+                self.open_explorer_btn.setText("")
+            else:
+                self._header_row.setContentsMargins(12, 6, 12, 6)
+                self._header_row.setSpacing(6)
+                self.new_btn.setText(t("notepad.new_btn"))
+                self.open_btn.setText(t("notepad.open_btn"))
+                self.save_btn.setText(t("notepad.save_btn"))
+                self.more_btn.setText(t("notepad.more_btn"))
+                self.copy_path_btn.setText(t("app.copy"))
+                self.locate_btn.setText(t("notepad.locate_short_btn"))
+                self.open_explorer_btn.setText(t("notepad.open_explorer_short_btn"))
+
+            self._header_vsep.setVisible(not is_compact)
+            self.open_btn.setVisible(not is_compact)
+            self.find_btn.setVisible(not is_compact)
+            self.doc_title_lbl.setVisible(not is_compact)
+            self.save_badge.setVisible(tier == "normal")
+            self.view_segment.setVisible(not is_compact)
+            for act in (
+                self.compact_open_act,
+                self.compact_find_act,
+                self.compact_view_sub_act,
+                self._compact_menu_sep,
+            ):
+                act.setVisible(is_compact)
+
+            has_doc = self.current_document() is not None
+            self.location_bar.setVisible(has_doc and not is_compact)
+            self.status_bar.set_responsive_tier(tier)
+
+        # Fine-grained micro-thresholds for sub-350x300 windows
+        self.status_bar.setVisible(w >= 360 and h >= 300)
+        if w < 420 and self.sidebar.isVisible():
+            self.set_sidebar_visible(False)
+
+        if is_compact:
+            for doc_id, pane in self._panes.items():
+                if pane.view_mode is ViewMode.SPLIT:
+                    self._auto_collapsed_split_ids.add(doc_id)
+                    pane.set_view_mode(ViewMode.EDIT)
+        elif self._auto_collapsed_split_ids:
+            restore_ids = list(self._auto_collapsed_split_ids)
+            self._auto_collapsed_split_ids.clear()
+            for doc_id in restore_ids:
+                restored_pane = self._panes.get(doc_id)
+                if restored_pane is not None and restored_pane.view_mode is ViewMode.EDIT:
+                    restored_pane.set_view_mode(ViewMode.SPLIT)
+            self._sync_markdown_toolbar()
+
+        hide_gutter = w < 340
+        for editor in self._editors.values():
+            editor.set_compact_padding(is_compact)
+            editor.set_compact_gutter_hidden(hide_gutter)
 
     def _refresh_outline(self) -> None:
         doc = self.current_document()

@@ -25,8 +25,8 @@
 ### 2.1. Unified App Shell & Activity Rail
 
 * **Một cửa sổ chính (`MainShellWindow`)** dùng chung:
-  * Thanh điều hướng dọc bên trái (**Activity Rail**, rộng ~48–56 px) để chuyển tức thì giữa các module đã đăng ký (**Notepad** `Ctrl+1`, **Vault** `Ctrl+2`, **Dev Scratchpad** `Ctrl+3`, **Work Scheduler** `Ctrl+4`).
-  * Hệ thống **Theme (`dark.qss` / `light.qss`, `ThemePalette`)**, **Đa ngôn ngữ (`vi` / `en`)**, **System Tray** (thu nhỏ khi đóng & thông báo nhắc việc Windows) và **Settings UI** phân chia theo tab/nhóm (`Platform & Lock`, `Crypto & Backup`, `Notepad`).
+  * Thanh điều hướng dọc bên trái (**Activity Rail**, rộng ~48–56 px) để chuyển tức thì giữa các module đã đăng ký (**Notepad** `Ctrl+1`, **Vault** `Ctrl+2`, **Dev Scratchpad** `Ctrl+3`, **Work Scheduler** `Ctrl+4`). Hỗ trợ **thu nhỏ cửa sổ siêu gọn (`280×220 px`, nhỏ hơn `350×300 px`)**: khi cửa sổ `< 460×340 px`, Activity Rail tự động ẩn vào nút toggle mảnh bên trái (có thanh cuộn dọc khi chiều cao thấp) để nhường tối đa diện tích cho nội dung.
+  * Hệ thống **Theme (`dark.qss` / `light.qss`, `ThemePalette`)**, **Đa ngôn ngữ (`vi` / `en`)**, **System Tray** (thu nhỏ khi đóng & thông báo nhắc việc Windows), hiệu ứng hover đồng bộ cho toàn bộ menu thả xuống (`QMenu::item:selected`), và **Settings UI** phân chia theo tab/nhóm (`Platform & Lock`, `Crypto & Backup`, `Notepad`). Trong tab **`Crypto & Backup`**, khi Vault đang khóa hoặc chưa đăng nhập thì toàn bộ phần cài đặt bên trong (thuật toán, đổi Master Password, sao lưu, Keyfile 2FA) được ẩn hoàn toàn và chỉ hiển thị banner thông báo kèm nút mở khóa.
   * **Biểu tượng trạng thái module trên Activity Rail:** Icon `Vault` hiển thị huy hiệu khóa/mở (🔒 / 🔓); icon `Scheduler` hiển thị số công việc quá hạn để người dùng nhận biết ngay khi làm việc ở tab khác.
 * **Module khởi động:** Cấu hình trong `settings.json` mục `platform.startup_module`: `"last_used"` (mặc định), `"notepad"`, `"vault"`, hoặc `"scheduler"`. Khi mở bằng tham số file (`SAP.exe note.md`), Shell luôn ưu tiên mở thẳng vào `Notepad`. Hỗ trợ cờ `--minimized` (dành cho tùy chọn **Khởi động cùng Windows** HKCU `Run` không cần Admin) để chạy nền ở System Tray.
 
@@ -44,6 +44,7 @@
   * `SAP.exe --minimized` — khởi động ẩn xuống System Tray (vẫn chạy polling nhắc việc Work Scheduler).
   * `SAP.exe <file1> [file2 ...]` — mở một hoặc nhiều tệp `.txt`/`.md` trong module Notepad.
   * Giữ nguyên `--check` và `--smoke` cho kiểm thử tự động và CI.
+  * Tiến trình đóng gói PyInstaller (`SAP.exe`, `sys.frozen`) **không** gọi `SetCurrentProcessExplicitAppUserModelID`, để Windows tự nhóm shortcut `SAP.exe` ghim trên Taskbar với cửa sổ đang chạy (chỉ gán AUMID khi chạy dev bằng `python.exe`), kết hợp cờ `Qt.WindowType.SplashScreen` cho màn hình khởi động để triệt tiêu lỗi hiện 2 icon trên Taskbar.
 * **Single-Instance IPC (Zero `QtNetwork` bloat):**
   * Sử dụng cơ chế IPC nhẹ thuần Python/Win32 (Named Pipe `\\.\pipe\SAP-IPC-<user>` hoặc loopback TCP socket trên `127.0.0.1` với token xác thực ngẫu nhiên lưu trong `%LOCALAPPDATA%\SAP\run\ipc.json`) để giữ `PySide6.QtNetwork` tiếp tục nằm trong danh sách loại trừ của PyInstaller.
   * Khi người dùng mở thêm tệp `.txt`/`.md` từ Windows Explorer hoặc terminal lúc SAP đang chạy, tiến trình mới chuyển danh sách đường dẫn sang tiến trình hiện hữu rồi thoát; tiến trình đang chạy đưa cửa sổ lên trước, chuyển sang module Notepad và mở các tệp vào tab mới **mà không làm gián đoạn hoặc khóa nhầm Vault đang hoạt động**.
@@ -79,6 +80,8 @@
     "word_wrap": true,
     "show_line_numbers": true,
     "auto_pair": true,
+    "show_format_toolbar": true,
+    "line_spacing": 1.6,
     "default_view_mode": "split",
     "restore_session": true,
     "auto_save": true,
@@ -160,8 +163,10 @@
   * Khi Clipboard chứa `QImage` và tab hiện tại là tệp Markdown (`.md`/`.markdown`/`.mdown`), Notepad lưu ảnh PNG atomic (`tmp` + `fsync` + `os.replace`) vào thư mục tương đối **`./assets/img_YYYYMMDD_HHMMSS.png`** cạnh tệp `.md` (tự đánh hậu tố `_1`, `_2` nếu trùng tên) và chèn cú pháp `![](assets/...)`.
   * Nếu tab `.md` đang ở trạng thái *Untitled* (chưa lưu ra đĩa), SAP nhắc hộp thoại **Save As** trước để xác định thư mục gốc; nếu người dùng bấm Hủy thì hủy thao tác dán gọn gàng, không sinh tệp rác.
   * Ảnh trong `./assets/` hiển thị trực tiếp và tự co giãn theo khung `QTextBrowser` (lẫn Export PDF nội bộ), đồng thời **giữ nguyên 100% lớp khiên chặn tải tài nguyên mạng `http`/`https`/`ftp`/`data` và path traversal `../`** trên `MarkdownPreviewPane.loadResource()`. Tab `.txt` thuần túy bỏ qua dữ liệu ảnh.
-* **Format Toolbar gọn nhẹ:**
-  * Sử dụng `FlowLayout` giống thanh công cụ hiện tại của SAP để tự xuống dòng gọn trên màn hình nhỏ: `H1/H2/H3`, `Bold`, `Italic`, `Strike`, `Code`, `Code Block`, `Quote`, `Bullet`, `Numbered`, `Task`, `Link`, `Table`, kèm bộ chuyển chế độ `Edit | Split | Preview`.
+* **Format Toolbar thu gọn & Tùy chỉnh khoảng cách dòng (`notepad.show_format_toolbar`, `notepad.line_spacing`):**
+  * Sử dụng `FlowLayout` tự xuống dòng gọn trên màn hình nhỏ: `H1/H2/H3`, `Bold`, `Italic`, `Strike`, `Code`, `Code Block`, `Quote`, `Bullet`, `Numbered`, `Task`, `Link`, `Table`, bộ chọn **Khoảng cách dòng (`1.0×` – `2.0×`, bước `0.2`, mặc định `1.6×`)** áp dụng đồng bộ cho cả Raw Editor (`QTextBlockFormat` không làm bẩn trạng thái `dirty` hay xóa Undo stack) lẫn Markdown Live Preview (giữ nguyên `1.55` khi xuất PDF), kèm nút thu gọn (`chevron_up`) đồng bộ với nút **`Aa`** trên Header và tự lưu vào `settings.json`.
+  * Toàn bộ menu thả xuống (**Khác**, **Gần đây**, **Encoding**) có hiệu ứng hover nổi bật (`QMenu::item:selected`) trên cả giao diện Dark và Light.
+  * Khi thu nhỏ cửa sổ xuống dưới `350×300 px` (tối thiểu `280×220 px`), Notepad tự động ẩn thanh đường dẫn/Status Bar phụ, thu gọn nút Header thành icon-only (đưa `Mở tệp`, `Tìm`, `Chế độ xem` vào menu **Khác**), ẩn cột số dòng (`< 340 px`) và tạm gộp `Split` → `Edit` để hiển thị trọn vẹn đoạn văn bản ngắn; khi phóng rộng lại, toàn bộ bố cục tự khôi phục.
 
 ### 4.3. Split Live Preview thuần Qt6 (Không dùng `QtWebEngine`)
 

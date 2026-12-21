@@ -148,7 +148,7 @@ class MainVaultView(QWidget):
             actions_flow.addWidget(btn)
 
         self.search_edit = QLineEdit(self)
-        self.search_edit.setMinimumWidth(240)
+        self.search_edit.setMinimumWidth(0)
         self.search_edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._search_action: QAction = self.search_edit.addAction(
             themed_icon("search", theme_name, size=16),
@@ -184,11 +184,11 @@ class MainVaultView(QWidget):
 
         # Main 3-pane splitter: Sidebar | Table | Details
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        splitter.setChildrenCollapsible(False)
+        splitter.setChildrenCollapsible(True)
 
         # Left sidebar
         left_panel = QWidget(splitter)
-        left_panel.setMinimumWidth(155)
+        left_panel.setMinimumWidth(0)
         left_panel.setMaximumWidth(250)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
@@ -211,6 +211,10 @@ class MainVaultView(QWidget):
         left_layout.addWidget(sidebar_header)
 
         self.sidebar_list = QListWidget(left_panel)
+        self.sidebar_list.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Expanding,
+        )
         self.sidebar_list.setIconSize(QSize(16, 16))
         self._populate_sidebar_items()
         self.empty_trash_btn = QPushButton(left_panel)
@@ -222,7 +226,7 @@ class MainVaultView(QWidget):
 
         # Center table (renders EntrySummary only — never plaintext passwords!)
         self.table = QTableWidget(0, 5, splitter)
-        self.table.setMinimumWidth(320)
+        self.table.setMinimumWidth(0)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -243,7 +247,7 @@ class MainVaultView(QWidget):
         # Right detail pane wrapped in QScrollArea for responsive small-height screens
         self.detail_card = QFrame(splitter)
         self.detail_card.setObjectName("Card")
-        self.detail_card.setMinimumWidth(285)
+        self.detail_card.setMinimumWidth(0)
         detail_outer = QVBoxLayout(self.detail_card)
         detail_outer.setContentsMargins(0, 0, 0, 0)
 
@@ -410,9 +414,9 @@ class MainVaultView(QWidget):
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail_card)
         splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 3)
-        splitter.setStretchFactor(2, 2)
-        splitter.setSizes([175, 550, 360])
+        splitter.setStretchFactor(1, 5)
+        splitter.setStretchFactor(2, 4)
+        splitter.setSizes([165, 360, 320])
         root.addWidget(splitter, stretch=1)
 
         # Scoped module shortcuts: Ctrl+F, Ctrl+N, Ctrl+L (manual Ctrl+C disabled)

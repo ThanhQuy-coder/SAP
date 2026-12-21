@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from sap.application import (
+    VALID_NOTEPAD_LINE_SPACINGS,
     AppSettings,
     AuthService,
     BackupService,
@@ -90,7 +91,7 @@ class SettingsDialog(QDialog):
         self._worker: WorkerRunnable | None = None
         theme_name = current_settings.theme
 
-        self.setMinimumSize(540, 480)
+        self.setMinimumSize(340, 300)
         self.resize(640, 620)
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
@@ -214,15 +215,22 @@ class SettingsDialog(QDialog):
         locked_row.addWidget(self.sec_unlock_btn)
         sec_layout.addWidget(self.sec_locked_banner)
 
+        # Inner Security & Backup controls hidden completely until Vault is unlocked
+        self.sec_content_host = QWidget(sec_host)
+        self.sec_content_host.setObjectName("TransparentRow")
+        sec_content_layout = QVBoxLayout(self.sec_content_host)
+        sec_content_layout.setContentsMargins(0, 0, 0, 0)
+        sec_content_layout.setSpacing(14)
+
         cipher_block = QVBoxLayout()
         cipher_block.setSpacing(8)
         cipher_row = QHBoxLayout()
         cipher_row.setSpacing(10)
-        self.cipher_lbl = QLabel(sec_host)
-        self.cipher_combo = QComboBox(sec_host)
+        self.cipher_lbl = QLabel(self.sec_content_host)
+        self.cipher_combo = QComboBox(self.sec_content_host)
         self.cipher_combo.addItem("AES-256-GCM", CipherAlgorithm.AES_256_GCM.value)
         self.cipher_combo.addItem("ChaCha20-Poly1305", CipherAlgorithm.CHACHA20_POLY1305.value)
-        self.reencrypt_btn = QPushButton(sec_host)
+        self.reencrypt_btn = QPushButton(self.sec_content_host)
         self.reencrypt_btn.setIcon(themed_icon("refresh", theme_name, size=16))
         self.reencrypt_btn.setIconSize(QSize(16, 16))
         self.reencrypt_btn.setMinimumHeight(34)
@@ -230,10 +238,10 @@ class SettingsDialog(QDialog):
         cipher_row.addWidget(self.cipher_combo, stretch=1)
         cipher_block.addLayout(cipher_row)
         cipher_block.addWidget(self.reencrypt_btn)
-        sec_layout.addLayout(cipher_block)
+        sec_content_layout.addLayout(cipher_block)
 
         # Change Master Password Group
-        self.pw_group = QGroupBox(sec_host)
+        self.pw_group = QGroupBox(self.sec_content_host)
         pw_form = QFormLayout(self.pw_group)
         pw_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         pw_form.setHorizontalSpacing(14)
@@ -261,20 +269,20 @@ class SettingsDialog(QDialog):
         pw_form.addRow("", self.pw_meter)
         pw_form.addRow("", self.rotate_dek_chk)
         pw_form.addRow("", self.change_pw_btn)
-        sec_layout.addWidget(self.pw_group)
+        sec_content_layout.addWidget(self.pw_group)
 
         # Backup Group
-        self.backup_group = QGroupBox(sec_host)
+        self.backup_group = QGroupBox(self.sec_content_host)
         b_flow = FlowLayout(self.backup_group, margin=12, h_spacing=10, v_spacing=8)
         self.export_vault_btn = QPushButton(self.backup_group)
         self.export_vault_btn.setIcon(themed_icon("upload", theme_name, size=16))
         self.export_vault_btn.setIconSize(QSize(16, 16))
         self.export_vault_btn.setMinimumHeight(34)
         b_flow.addWidget(self.export_vault_btn)
-        sec_layout.addWidget(self.backup_group)
+        sec_content_layout.addWidget(self.backup_group)
 
         # Keyfile 2FA Group
-        self.keyfile_group = QGroupBox(sec_host)
+        self.keyfile_group = QGroupBox(self.sec_content_host)
         kf_outer = QVBoxLayout(self.keyfile_group)
         kf_outer.setContentsMargins(12, 12, 12, 12)
         kf_outer.setSpacing(8)
@@ -302,12 +310,14 @@ class SettingsDialog(QDialog):
         kf_flow.addWidget(self.enable_keyfile_btn)
         kf_flow.addWidget(self.disable_keyfile_btn)
         kf_outer.addWidget(kf_btn_host)
-        sec_layout.addWidget(self.keyfile_group)
+        sec_content_layout.addWidget(self.keyfile_group)
 
-        self.status_lbl = QLabel(sec_host)
+        self.status_lbl = QLabel(self.sec_content_host)
         self.status_lbl.setObjectName("MutedLabel")
         self.status_lbl.setWordWrap(True)
-        sec_layout.addWidget(self.status_lbl)
+        sec_content_layout.addWidget(self.status_lbl)
+
+        sec_layout.addWidget(self.sec_content_host)
         sec_layout.addStretch()
 
         sec_scroll.setWidget(sec_host)
@@ -338,6 +348,15 @@ class SettingsDialog(QDialog):
         self.np_tab_size_spin.setRange(2, 8)
         self.np_tab_size_spin.setValue(np_cfg.tab_size)
 
+        self.np_line_spacing_combo = QComboBox(np_host)
+        for spacing_val in VALID_NOTEPAD_LINE_SPACINGS:
+            self.np_line_spacing_combo.addItem(f"{spacing_val:.1f}\u00d7", spacing_val)
+        best_ls_idx = min(
+            range(len(VALID_NOTEPAD_LINE_SPACINGS)),
+            key=lambda i: abs(VALID_NOTEPAD_LINE_SPACINGS[i] - np_cfg.line_spacing),
+        )
+        self.np_line_spacing_combo.setCurrentIndex(best_ls_idx)
+
         self.np_view_combo = QComboBox(np_host)
         self.np_view_combo.addItem("", "edit")
         self.np_view_combo.addItem("", "split")
@@ -364,12 +383,14 @@ class SettingsDialog(QDialog):
         self.np_font_lbl = QLabel(np_host)
         self.np_font_size_lbl = QLabel(np_host)
         self.np_tab_size_lbl = QLabel(np_host)
+        self.np_line_spacing_lbl = QLabel(np_host)
         self.np_view_lbl = QLabel(np_host)
         self.np_auto_save_interval_lbl = QLabel(np_host)
 
         np_form.addRow(self.np_font_lbl, self.np_font_edit)
         np_form.addRow(self.np_font_size_lbl, self.np_font_size_spin)
         np_form.addRow(self.np_tab_size_lbl, self.np_tab_size_spin)
+        np_form.addRow(self.np_line_spacing_lbl, self.np_line_spacing_combo)
         np_form.addRow(self.np_view_lbl, self.np_view_combo)
         np_form.addRow("", self.np_wrap_chk)
         np_form.addRow("", self.np_line_num_chk)
@@ -475,6 +496,7 @@ class SettingsDialog(QDialog):
         self.np_font_lbl.setText(t("settings.notepad_font_label"))
         self.np_font_size_lbl.setText(t("settings.notepad_font_size_label"))
         self.np_tab_size_lbl.setText(t("settings.notepad_tab_size_label"))
+        self.np_line_spacing_lbl.setText(t("settings.notepad_line_spacing_label"))
         self.np_view_lbl.setText(t("settings.notepad_view_mode_label"))
         self.np_view_combo.setItemText(0, t("settings.notepad_view_edit"))
         self.np_view_combo.setItemText(1, t("settings.notepad_view_split"))
@@ -532,15 +554,16 @@ class SettingsDialog(QDialog):
         self.disable_keyfile_btn.setEnabled(enabled)
 
     def _apply_session_controls_state(self, *, busy: bool) -> None:
-        unlocked = self._session is not None
+        unlocked = self._session is not None and not self._session.is_locked
         enabled = (not busy) and unlocked
         self.sec_locked_banner.setVisible(not unlocked)
+        self.sec_content_host.setVisible(unlocked)
         self.sec_unlock_btn.setEnabled(not busy)
         self.cipher_combo.setEnabled(enabled)
         self.reencrypt_btn.setEnabled(enabled)
         self.pw_group.setEnabled(enabled)
         self.backup_group.setEnabled(enabled)
-        self.keyfile_group.setEnabled(not busy)
+        self.keyfile_group.setEnabled(enabled)
         self._refresh_keyfile_ui(busy=busy)
 
     def _set_busy(self, busy: bool) -> None:
@@ -584,6 +607,12 @@ class SettingsDialog(QDialog):
             enabled_modules=enabled_modules,
             disabled_modules=disabled_modules,
         )
+        spacing_data = self.np_line_spacing_combo.currentData()
+        line_spacing = (
+            float(spacing_data)
+            if isinstance(spacing_data, (int, float))
+            else self._settings.notepad.line_spacing
+        )
         updated_notepad = NotepadSettings(
             font_family=self.np_font_edit.text().strip() or "Consolas",
             font_size=self.np_font_size_spin.value(),
@@ -592,6 +621,8 @@ class SettingsDialog(QDialog):
             word_wrap=self.np_wrap_chk.isChecked(),
             show_line_numbers=self.np_line_num_chk.isChecked(),
             auto_pair=self.np_auto_pair_chk.isChecked(),
+            show_format_toolbar=self._settings.notepad.show_format_toolbar,
+            line_spacing=line_spacing,
             default_view_mode=str(self.np_view_combo.currentData()),
             restore_session=self.np_restore_chk.isChecked(),
             auto_save=self.np_auto_save_chk.isChecked(),

@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QPainter,
     QPaintEvent,
     QResizeEvent,
+    QTextBlockFormat,
     QTextCursor,
     QTextFormat,
     QWheelEvent,
@@ -82,6 +83,7 @@ class PlainCodeEditor(QPlainTextEdit):
         show_line_numbers: bool = True,
         markdown_mode: bool = True,
         auto_pair: bool = True,
+        line_spacing: float = 1.6,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -94,6 +96,9 @@ class PlainCodeEditor(QPlainTextEdit):
         self._delegate_zoom = False
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
+        self._compact_gutter_hidden = False
+        self._compact_padding = False
+        self._line_spacing = round(max(1.0, min(2.0, float(line_spacing))), 2)
         self._markdown_mode = markdown_mode
         self._auto_pair = auto_pair
         self._search_matches: list[FindMatch] = []
@@ -112,6 +117,7 @@ class PlainCodeEditor(QPlainTextEdit):
             word_wrap=word_wrap,
             show_line_numbers=show_line_numbers,
             auto_pair=auto_pair,
+            line_spacing=self._line_spacing,
         )
 
         self.blockCountChanged.connect(lambda _cnt: self._update_line_number_area_width())
@@ -157,8 +163,9 @@ class PlainCodeEditor(QPlainTextEdit):
         word_wrap: bool,
         show_line_numbers: bool,
         auto_pair: bool = True,
+        line_spacing: float | None = None,
     ) -> None:
-        """Apply font, tab width, wrap mode, auto-pairing, and gutter visibility."""
+        """Apply font, tab width, wrap mode, auto-pairing, line spacing, and gutter visibility."""
         self._base_font_family = font_family
         self._base_font_size = max(8, min(32, font_size))
         scaled_pt = max(6.0, min(48.0, self._base_font_size * self._zoom_percent / 100.0))
@@ -166,18 +173,74 @@ class PlainCodeEditor(QPlainTextEdit):
         self._tab_size = max(2, min(8, tab_size))
         self._show_line_numbers = show_line_numbers
         self._auto_pair = auto_pair
+        if line_spacing is not None:
+            self._line_spacing = round(max(1.0, min(2.0, float(line_spacing))), 2)
 
         self._apply_editor_font(scaled_pt)
-        self.document().setDocumentMargin(14)
+        self.document().setDocumentMargin(6 if self._compact_padding else 14)
         self._apply_tab_stop_distance()
         self.setLineWrapMode(
             QPlainTextEdit.LineWrapMode.WidgetWidth
             if word_wrap
             else QPlainTextEdit.LineWrapMode.NoWrap
         )
-        self._line_number_area.setVisible(show_line_numbers)
+        self._apply_line_spacing_to_document()
+        self._line_number_area.setVisible(show_line_numbers and not self._compact_gutter_hidden)
         self._update_line_number_area_width()
         self._line_number_area.update()
+
+    @property
+    def line_spacing(self) -> float:
+        """Return active proportional line spacing multiplier (1.0..2.0)."""
+        return self._line_spacing
+
+    def set_line_spacing(self, spacing: float) -> None:
+        """Apply proportional line spacing without modifying document dirty state or undo stack."""
+        self._line_spacing = round(max(1.0, min(2.0, float(spacing))), 2)
+        self._apply_line_spacing_to_document()
+
+    def setPlainText(self, text: str) -> None:
+        """Set editor text and immediately apply the configured line spacing."""
+        super().setPlainText(text)
+        self._apply_line_spacing_to_document()
+
+    def set_compact_gutter_hidden(self, hidden: bool) -> None:
+        """Temporarily hide line number gutter when window is extremely narrow."""
+        if self._compact_gutter_hidden == hidden:
+            return
+        self._compact_gutter_hidden = hidden
+        self._line_number_area.setVisible(
+            self._show_line_numbers and not self._compact_gutter_hidden
+        )
+        self._update_line_number_area_width()
+        self._line_number_area.update()
+
+    def set_compact_padding(self, compact: bool) -> None:
+        """Tighten internal document margin when window is in compact mini mode."""
+        if self._compact_padding == compact:
+            return
+        self._compact_padding = compact
+        self.document().setDocumentMargin(6 if compact else 14)
+
+    def _apply_line_spacing_to_document(self) -> None:
+        doc = self.document()
+        was_modified = doc.isModified()
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(
+            float(round(self._line_spacing * 100.0)),
+            int(QTextBlockFormat.LineHeightTypes.ProportionalHeight.value),
+        )
+        self.blockSignals(True)
+        try:
+            cursor = QTextCursor(doc)
+            cursor.select(QTextCursor.SelectionType.Document)
+            cursor.mergeBlockFormat(fmt)
+        finally:
+            doc.setModified(was_modified)
+            self.blockSignals(False)
+        self._update_line_number_area_width()
+        self._line_number_area.update()
+        self.viewport().update()
 
     def set_delegate_zoom(self, delegate: bool) -> None:
         """Control whether Ctrl+Wheel emits zoom_delta_requested without local step."""
@@ -529,14 +592,14 @@ class PlainCodeEditor(QPlainTextEdit):
 
     def line_number_area_width(self) -> int:
         """Compute left gutter width in pixels based on document line count."""
-        if not self._show_line_numbers:
+        if not self._show_line_numbers or self._compact_gutter_hidden:
             return 0
         digits = max(2, len(str(max(1, self.blockCount()))))
         return 22 + self.fontMetrics().horizontalAdvance("9") * digits
 
     def paint_line_numbers(self, event: QPaintEvent) -> None:
         """Paint 1-based line numbers into the left gutter widget."""
-        if not self._show_line_numbers:
+        if not self._show_line_numbers or self._compact_gutter_hidden:
             return
         palette = get_palette(self._theme_name)
         is_dark = palette.name == "dark"

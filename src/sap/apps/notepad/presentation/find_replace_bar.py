@@ -51,6 +51,7 @@ class FindReplaceBar(QFrame):
         find_row.setSpacing(6)
         self.find_edit = QLineEdit(self)
         self.find_edit.setObjectName("NpSearchInput")
+        self.find_edit.setMinimumWidth(0)
         self.match_case_btn = QPushButton("Aa", self)
         self.whole_word_btn = QPushButton("W", self)
         self.regex_btn = QPushButton(".*", self)
@@ -61,7 +62,7 @@ class FindReplaceBar(QFrame):
 
         self.count_lbl = QLabel(self)
         self.count_lbl.setObjectName("MutedLabel")
-        self.count_lbl.setMinimumWidth(72)
+        self.count_lbl.setMinimumWidth(40)
         self.count_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.prev_btn = QPushButton(self)
@@ -92,6 +93,7 @@ class FindReplaceBar(QFrame):
         rep_row.setSpacing(6)
         self.replace_edit = QLineEdit(self.replace_row_host)
         self.replace_edit.setObjectName("NpSearchInput")
+        self.replace_edit.setMinimumWidth(0)
         self.replace_one_btn = QPushButton(self.replace_row_host)
         self.replace_one_btn.setObjectName("NpGhostBtn")
         self.replace_all_btn = QPushButton(self.replace_row_host)

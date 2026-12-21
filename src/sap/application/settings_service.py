@@ -10,6 +10,7 @@ from pathlib import Path
 
 VALID_STARTUP_MODULES = frozenset({"last_used", "notepad", "vault", "scheduler"})
 VALID_NOTEPAD_VIEW_MODES = frozenset({"edit", "split", "preview"})
+VALID_NOTEPAD_LINE_SPACINGS: tuple[float, ...] = (1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 
 
 def default_app_data_dir() -> Path:
@@ -51,6 +52,17 @@ def _coerce_int(raw: object, default: int) -> int:
     if isinstance(raw, (int, float, str)):
         try:
             return int(raw)
+        except ValueError:
+            return default
+    return default
+
+
+def _coerce_float(raw: object, default: float) -> float:
+    if isinstance(raw, bool):
+        return default
+    if isinstance(raw, (int, float, str)):
+        try:
+            return float(raw)
         except ValueError:
             return default
     return default
@@ -126,6 +138,8 @@ class NotepadSettings:
     word_wrap: bool = True
     show_line_numbers: bool = True
     auto_pair: bool = True
+    show_format_toolbar: bool = True
+    line_spacing: float = 1.6
     default_view_mode: str = "split"
     restore_session: bool = True
     auto_save: bool = True
@@ -140,6 +154,8 @@ class NotepadSettings:
         self.font_size = clamp_int(int(self.font_size), 8, 32)
         self.zoom_percent = clamp_int(int(self.zoom_percent), 50, 250)
         self.tab_size = clamp_int(int(self.tab_size), 2, 8)
+        self.show_format_toolbar = bool(self.show_format_toolbar)
+        self.line_spacing = round(max(1.0, min(2.0, float(self.line_spacing))), 2)
         if self.default_view_mode not in VALID_NOTEPAD_VIEW_MODES:
             self.default_view_mode = "split"
         self.auto_save_interval_seconds = clamp_int(int(self.auto_save_interval_seconds), 3, 5)
@@ -171,6 +187,8 @@ class NotepadSettings:
             "word_wrap": self.word_wrap,
             "show_line_numbers": self.show_line_numbers,
             "auto_pair": self.auto_pair,
+            "show_format_toolbar": self.show_format_toolbar,
+            "line_spacing": self.line_spacing,
             "default_view_mode": self.default_view_mode,
             "restore_session": self.restore_session,
             "auto_save": self.auto_save,
@@ -191,6 +209,8 @@ class NotepadSettings:
             word_wrap=bool(data.get("word_wrap", True)),
             show_line_numbers=bool(data.get("show_line_numbers", True)),
             auto_pair=bool(data.get("auto_pair", True)),
+            show_format_toolbar=bool(data.get("show_format_toolbar", True)),
+            line_spacing=_coerce_float(data.get("line_spacing", 1.6), 1.6),
             default_view_mode=str(data.get("default_view_mode", "split")),
             restore_session=bool(data.get("restore_session", True)),
             auto_save=bool(data.get("auto_save", True)),

@@ -333,6 +333,76 @@ QToolTip {
     border-radius: 4px;
 }
 
+QMenu {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    background-color: transparent;
+    padding: 6px 24px 6px 12px;
+    border-radius: 5px;
+    margin: 1px 2px;
+    color: #0f172a;
+}
+
+QMenu::item:selected {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+
+QMenu::item:pressed {
+    background-color: #1d4ed8;
+    color: #ffffff;
+}
+
+QMenu::item:disabled {
+    color: #94a3b8;
+    background-color: transparent;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: #e2e8f0;
+    margin: 4px 8px;
+}
+
+QMenu::indicator {
+    width: 14px;
+    height: 14px;
+    margin-left: 4px;
+}
+
+QMenu::indicator:unchecked {
+    border: 1px solid #94a3b8;
+    border-radius: 3px;
+    background-color: #ffffff;
+}
+
+QMenu::indicator:checked {
+    background-color: #2563eb;
+    border: 1px solid #1d4ed8;
+    border-radius: 3px;
+    image: url("{{ICON_CHECK}}");
+}
+
+QPushButton#CompactRailToggle {
+    background-color: #e8edf5;
+    border: none;
+    border-right: 1px solid #cbd5e1;
+    border-radius: 0px;
+    padding: 0px;
+    min-width: 18px;
+    max-width: 18px;
+}
+
+QPushButton#CompactRailToggle:hover {
+    background-color: #dbeafe;
+}
+
 QFrame#ActivityRail {
     background-color: #e8edf5;
     border-right: 1px solid #cbd5e1;

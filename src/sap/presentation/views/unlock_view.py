@@ -91,7 +91,7 @@ class UnlockView(QWidget):
 
         self.card = QFrame(stage)
         self.card.setObjectName("Card")
-        self.card.setMinimumWidth(440)
+        self.card.setMinimumWidth(0)
         self.card.setMaximumWidth(560)
         self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         card_layout = QVBoxLayout(self.card)

@@ -7,7 +7,15 @@ from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt
-from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QIcon,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -17,6 +25,8 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -64,8 +74,10 @@ class MainShellWindow(QMainWindow):
         self._tray_lock_act: QAction | None = None
         self._tray_quit_act: QAction | None = None
         self._tray_notify_cb: Callable[[], None] | None = None
+        self._compact_shell = False
+        self._compact_rail_pinned = False
 
-        self.setMinimumSize(880, 580)
+        self.setMinimumSize(280, 220)
         self.resize(1220, 740)
         app_icon = QIcon()
         for rel_icon in ("assets/icons/app_sap.ico", "assets/icons/sap_shield.svg"):
@@ -86,11 +98,34 @@ class MainShellWindow(QMainWindow):
         shell_row.setContentsMargins(0, 0, 0, 0)
         shell_row.setSpacing(0)
 
-        # Left Activity Rail (56px fixed width)
+        # Compact Rail Toggle Strip (visible only when window is < 460x340)
+        self.compact_rail_btn = QPushButton(central)
+        self.compact_rail_btn.setObjectName("CompactRailToggle")
+        self.compact_rail_btn.setFixedWidth(18)
+        self.compact_rail_btn.setSizePolicy(
+            QSizePolicy.Policy.Fixed,
+            QSizePolicy.Policy.Expanding,
+        )
+        self.compact_rail_btn.setIconSize(QSize(12, 12))
+        self.compact_rail_btn.hide()
+
+        # Left Activity Rail (56px fixed width, scrollable vertically on tiny windows)
         self.activity_rail = QFrame(central)
         self.activity_rail.setObjectName("ActivityRail")
         self.activity_rail.setFixedWidth(56)
-        rail_layout = QVBoxLayout(self.activity_rail)
+        self.activity_rail.setMinimumHeight(0)
+        rail_outer = QVBoxLayout(self.activity_rail)
+        rail_outer.setContentsMargins(0, 0, 0, 0)
+        rail_outer.setSpacing(0)
+        self._rail_scroll = QScrollArea(self.activity_rail)
+        self._rail_scroll.setWidgetResizable(True)
+        self._rail_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._rail_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._rail_scroll.setMinimumHeight(0)
+        self._rail_content = QWidget(self._rail_scroll)
+        self._rail_content.setObjectName("TransparentRow")
+        rail_layout = QVBoxLayout(self._rail_content)
         rail_layout.setContentsMargins(6, 10, 6, 10)
         rail_layout.setSpacing(8)
         rail_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
@@ -104,27 +139,27 @@ class MainShellWindow(QMainWindow):
         rail_layout.addLayout(self._modules_rail_layout)
         rail_layout.addStretch()
 
-        sep = QFrame(self.activity_rail)
+        sep = QFrame(self._rail_content)
         sep.setObjectName("RailSeparator")
         sep.setFrameShape(QFrame.Shape.HLine)
         rail_layout.addWidget(sep)
 
-        self.palette_btn = QPushButton(self.activity_rail)
+        self.palette_btn = QPushButton(self._rail_content)
         self.palette_btn.setObjectName("RailButton")
         self.palette_btn.setIconSize(QSize(20, 20))
 
-        self.lang_rail_btn = QPushButton(self.activity_rail)
+        self.lang_rail_btn = QPushButton(self._rail_content)
         self.lang_rail_btn.setObjectName("RailButton")
 
-        self.theme_rail_btn = QPushButton(self.activity_rail)
+        self.theme_rail_btn = QPushButton(self._rail_content)
         self.theme_rail_btn.setObjectName("RailButton")
         self.theme_rail_btn.setIconSize(QSize(20, 20))
 
-        self.help_rail_btn = QPushButton(self.activity_rail)
+        self.help_rail_btn = QPushButton(self._rail_content)
         self.help_rail_btn.setObjectName("RailButton")
         self.help_rail_btn.setIconSize(QSize(20, 20))
 
-        self.settings_rail_btn = QPushButton(self.activity_rail)
+        self.settings_rail_btn = QPushButton(self._rail_content)
         self.settings_rail_btn.setObjectName("RailButton")
         self.settings_rail_btn.setIconSize(QSize(20, 20))
 
@@ -137,7 +172,16 @@ class MainShellWindow(QMainWindow):
         ):
             rail_layout.addWidget(btn)
 
+        self._rail_scroll.setWidget(self._rail_content)
+        rail_outer.addWidget(self._rail_scroll)
+
         self.module_stack = QStackedWidget(central)
+        self.module_stack.setMinimumSize(0, 0)
+        self.module_stack.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Ignored,
+        )
+        shell_row.addWidget(self.compact_rail_btn)
         shell_row.addWidget(self.activity_rail)
         shell_row.addWidget(self.module_stack, stretch=1)
 
@@ -153,6 +197,7 @@ class MainShellWindow(QMainWindow):
         self._sc_help = QShortcut(QKeySequence("F1"), self, self.open_help)
         self._sc_settings = QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
 
+        self.compact_rail_btn.clicked.connect(self._toggle_compact_rail)
         self.palette_btn.clicked.connect(self.open_command_palette)
         self.lang_rail_btn.clicked.connect(self._toggle_language)
         self.theme_rail_btn.clicked.connect(self._toggle_theme)
@@ -282,7 +327,7 @@ class MainShellWindow(QMainWindow):
         mod_widget = module.widget()
         self.module_stack.addWidget(mod_widget)
 
-        slot = QWidget(self.activity_rail)
+        slot = QWidget(self._rail_content)
         slot.setObjectName("TransparentRow")
         slot_layout = QVBoxLayout(slot)
         slot_layout.setContentsMargins(0, 0, 0, 0)
@@ -516,6 +561,8 @@ class MainShellWindow(QMainWindow):
         self.help_rail_btn.setToolTip(t("platform.help_tooltip"))
         self.help_rail_btn.setAccessibleName(t("platform.cmd_open_help"))
         self.settings_rail_btn.setToolTip(t("platform.cmd_open_settings"))
+        self.compact_rail_btn.setToolTip(t("platform.toggle_rail_tooltip"))
+        self.compact_rail_btn.setAccessibleName(t("platform.toggle_rail_tooltip"))
         if self._tray_icon is not None:
             self._tray_icon.setToolTip(t("app.name"))
         if self._tray_open_act is not None:
@@ -539,6 +586,13 @@ class MainShellWindow(QMainWindow):
         self.theme_rail_btn.setIcon(themed_icon(theme_icon, theme, size=20))
         self.help_rail_btn.setIcon(themed_icon("help_circle", theme, size=20))
         self.settings_rail_btn.setIcon(themed_icon("settings", theme, size=20))
+        self.compact_rail_btn.setIcon(
+            themed_icon(
+                "chevron_up" if self._compact_rail_pinned else "chevron_down",
+                theme,
+                size=12,
+            )
+        )
 
         for mod in self._registry.list_modules():
             self._refresh_module_icon(mod)
@@ -625,6 +679,39 @@ class MainShellWindow(QMainWindow):
             if callable(activity_fn):
                 activity_fn()
         return super().eventFilter(watched, event)
+
+    def _toggle_compact_rail(self) -> None:
+        self._compact_rail_pinned = not self._compact_rail_pinned
+        self.activity_rail.setVisible(self._compact_rail_pinned)
+        self.compact_rail_btn.setIcon(
+            themed_icon(
+                "chevron_up" if self._compact_rail_pinned else "chevron_down",
+                self._settings.theme,
+                size=12,
+            )
+        )
+
+    def _sync_responsive_rail(self) -> None:
+        is_compact = self.width() < 460 or self.height() < 340
+        if is_compact:
+            self._compact_shell = True
+            self.compact_rail_btn.setVisible(True)
+            self.activity_rail.setVisible(self._compact_rail_pinned)
+        else:
+            self._compact_shell = False
+            self._compact_rail_pinned = False
+            self.compact_rail_btn.setVisible(False)
+            self.activity_rail.setVisible(True)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Synchronize responsive Activity Rail on initial window display."""
+        super().showEvent(event)
+        self._sync_responsive_rail()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Auto-collapse Activity Rail on tiny windows (< 460x340) to maximize content."""
+        super().resizeEvent(event)
+        self._sync_responsive_rail()
 
     def changeEvent(self, event: QEvent) -> None:
         """Forward window minimize to lockable modules without affecting other modules."""

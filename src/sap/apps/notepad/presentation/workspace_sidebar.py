@@ -207,7 +207,7 @@ class WorkspaceSidebar(QWidget):
         self._cached_docs: list[NotepadDocument] = []
         self._active_doc_id: str | None = None
 
-        self.setMinimumWidth(240)
+        self.setMinimumWidth(140)
         self.setMaximumWidth(390)
 
         root = QVBoxLayout(self)

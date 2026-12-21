@@ -41,8 +41,11 @@ class NotepadStatusBar(QFrame):
         self._auto_save = True
         self._auto_save_interval_s = 4
         self._zoom_percent = 100
+        self._responsive_tier = "normal"
 
-        row = QHBoxLayout(self)
+        self.setMinimumWidth(0)
+        self._layout = QHBoxLayout(self)
+        row = self._layout
         row.setContentsMargins(10, 3, 10, 3)
         row.setSpacing(12)
 
@@ -199,8 +202,9 @@ class NotepadStatusBar(QFrame):
             repolish_widget(self.state_lbl)
             self.encoding_btn.setVisible(False)
             self.eol_btn.setVisible(False)
-            self.auto_save_btn.setVisible(True)
+            self.auto_save_btn.setVisible(self._responsive_tier != "compact")
             self._retranslate_auto_save_btn()
+            self._apply_responsive_visibility()
             return
 
         self.encoding_btn.setVisible(True)
@@ -216,6 +220,34 @@ class NotepadStatusBar(QFrame):
         self._refresh_save_state_pill()
         self.encoding_btn.setText(self._encoding.label)
         self.eol_btn.setText(self._eol.label)
+        self._apply_responsive_visibility()
+
+    def set_responsive_tier(self, tier: str) -> None:
+        """Adapt status bar density for ``normal``, ``medium``, or ``compact`` widths."""
+        if tier not in {"normal", "medium", "compact"}:
+            return
+        self._responsive_tier = tier
+        if tier == "compact":
+            self._layout.setContentsMargins(6, 2, 6, 2)
+            self._layout.setSpacing(4)
+        elif tier == "medium":
+            self._layout.setContentsMargins(8, 3, 8, 3)
+            self._layout.setSpacing(6)
+        else:
+            self._layout.setContentsMargins(10, 3, 10, 3)
+            self._layout.setSpacing(12)
+        self._apply_responsive_visibility()
+
+    def _apply_responsive_visibility(self) -> None:
+        is_normal = self._responsive_tier == "normal"
+        is_compact = self._responsive_tier == "compact"
+        self.stats_lbl.setVisible(is_normal and not self._empty)
+        self.zoom_out_btn.setVisible(not is_compact)
+        self.zoom_in_btn.setVisible(not is_compact)
+        self.zoom_reset_btn.setVisible(True)
+        self.auto_save_btn.setVisible(not is_compact)
+        self.encoding_btn.setVisible(not is_compact and not self._empty)
+        self.eol_btn.setVisible(not is_compact and not self._empty)
 
     def _retranslate_auto_save_btn(self) -> None:
         t = self._translator.t

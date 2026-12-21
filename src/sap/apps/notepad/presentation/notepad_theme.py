@@ -219,6 +219,61 @@ def build_notepad_qss(theme_name: str) -> str:
         color: {code_chip_fg};
     }}
 
+    QComboBox#MdLineSpacingCombo {{
+        background-color: {chip_bg};
+        border: 1px solid {chip_border};
+        border-radius: 6px;
+        color: {p.text_primary};
+        padding: 3px 22px 3px 8px;
+        min-height: 22px;
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QComboBox#MdLineSpacingCombo:hover {{
+        background-color: {active_tint};
+        border-color: {p.accent};
+        color: {hover_chip_fg};
+    }}
+    QComboBox#MdLineSpacingCombo::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 18px;
+        border: none;
+        background-color: transparent;
+    }}
+
+    QWidget#NotepadWorkspace QMenu {{
+        background-color: {preview_bg};
+        color: {p.text_primary};
+        border: 1px solid {chip_border};
+        border-radius: 8px;
+        padding: 4px;
+    }}
+    QWidget#NotepadWorkspace QMenu::item {{
+        background-color: transparent;
+        color: {p.text_primary};
+        padding: 6px 24px 6px 12px;
+        border-radius: 5px;
+        margin: 1px 2px;
+    }}
+    QWidget#NotepadWorkspace QMenu::item:selected {{
+        background-color: {p.accent_hover};
+        color: #ffffff;
+    }}
+    QWidget#NotepadWorkspace QMenu::item:pressed {{
+        background-color: {p.accent};
+        color: #ffffff;
+    }}
+    QWidget#NotepadWorkspace QMenu::item:disabled {{
+        color: {p.text_muted};
+        background-color: transparent;
+    }}
+    QWidget#NotepadWorkspace QMenu::separator {{
+        height: 1px;
+        background-color: {divider};
+        margin: 4px 8px;
+    }}
+
     QSplitter#NpWorkspaceSplitter::handle, QSplitter#NpEditorSplitter::handle {{
         background-color: {divider};
         width: 1px;

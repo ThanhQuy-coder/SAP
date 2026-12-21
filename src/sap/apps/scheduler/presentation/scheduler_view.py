@@ -82,13 +82,14 @@ class SchedulerDashboardView(QWidget):
         header_row.addWidget(self.new_task_btn)
         root.addLayout(header_row)
 
-        # KPI Summary Cards Strip
-        kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
-        self.kpi_today_btn = QPushButton(self)
-        self.kpi_upcoming_btn = QPushButton(self)
-        self.kpi_overdue_btn = QPushButton(self)
-        self.kpi_completed_btn = QPushButton(self)
+        # KPI Summary Cards Strip (wraps cleanly on narrow windows)
+        kpi_host = QWidget(self)
+        kpi_host.setObjectName("TransparentRow")
+        kpi_flow = FlowLayout(kpi_host, margin=0, h_spacing=8, v_spacing=6)
+        self.kpi_today_btn = QPushButton(kpi_host)
+        self.kpi_upcoming_btn = QPushButton(kpi_host)
+        self.kpi_overdue_btn = QPushButton(kpi_host)
+        self.kpi_completed_btn = QPushButton(kpi_host)
         for btn, bucket in (
             (self.kpi_today_btn, "today"),
             (self.kpi_upcoming_btn, "upcoming"),
@@ -96,16 +97,16 @@ class SchedulerDashboardView(QWidget):
             (self.kpi_completed_btn, "completed"),
         ):
             btn.setObjectName("ToggleChipButton")
-            btn.setMinimumHeight(44)
+            btn.setMinimumHeight(36)
             btn.clicked.connect(partial(self.set_bucket, bucket))
-            kpi_row.addWidget(btn, stretch=1)
-        root.addLayout(kpi_row)
+            kpi_flow.addWidget(btn)
+        root.addWidget(kpi_host)
 
         # Search + Filter Chips
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
         self.search_edit = QLineEdit(self)
-        self.search_edit.setMinimumWidth(220)
+        self.search_edit.setMinimumWidth(0)
 
         chips_host = QWidget(self)
         chips_host.setObjectName("TransparentRow")
@@ -129,14 +130,14 @@ class SchedulerDashboardView(QWidget):
 
         # Splitter: Task list | Detail card
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        splitter.setChildrenCollapsible(False)
+        splitter.setChildrenCollapsible(True)
 
         self.task_list = QListWidget(splitter)
-        self.task_list.setMinimumWidth(300)
+        self.task_list.setMinimumWidth(0)
 
         self.detail_card = QFrame(splitter)
         self.detail_card.setObjectName("Card")
-        self.detail_card.setMinimumWidth(320)
+        self.detail_card.setMinimumWidth(0)
         detail_outer = QVBoxLayout(self.detail_card)
         detail_outer.setContentsMargins(0, 0, 0, 0)
 
@@ -174,7 +175,7 @@ class SchedulerDashboardView(QWidget):
         self.detail_md_preview = QPlainTextEdit(detail_content)
         self.detail_md_preview.setObjectName("CodeEditor")
         self.detail_md_preview.setReadOnly(True)
-        self.detail_md_preview.setMinimumHeight(130)
+        self.detail_md_preview.setMinimumHeight(60)
 
         actions_host = QWidget(detail_content)
         actions_host.setObjectName("TransparentRow")

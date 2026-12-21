@@ -31,6 +31,7 @@ class MarkdownTabPane(QWidget):
         view_mode: ViewMode = ViewMode.SPLIT,
         large_file_limit_bytes: int = 1_048_576,
         zoom_percent: int = 100,
+        line_spacing: float = 1.6,
         base_dir: Path | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -43,6 +44,7 @@ class MarkdownTabPane(QWidget):
         self._view_mode = view_mode
         self._large_file_limit = large_file_limit_bytes
         self._zoom_percent = max(50, min(250, int(zoom_percent)))
+        self._line_spacing = round(max(1.0, min(2.0, float(line_spacing))), 2)
         self._base_dir = base_dir
         self._sync_scroll = True
         self._syncing_scroll = False
@@ -76,12 +78,26 @@ class MarkdownTabPane(QWidget):
         self.preview.zoom_delta_requested.connect(self.zoom_delta_requested.emit)
 
         self.editor.set_zoom_percent(self._zoom_percent)
+        self.editor.set_line_spacing(self._line_spacing)
         self.set_view_mode(view_mode)
 
     @property
     def zoom_percent(self) -> int:
         """Return active synchronized zoom percentage."""
         return self._zoom_percent
+
+    @property
+    def line_spacing(self) -> float:
+        """Return active synchronized line spacing multiplier."""
+        return self._line_spacing
+
+    def set_line_spacing(self, spacing: float) -> None:
+        """Apply synchronized line spacing (1.0..2.0) across Editor and Preview."""
+        clamped = round(max(1.0, min(2.0, float(spacing))), 2)
+        self._line_spacing = clamped
+        self.editor.set_line_spacing(clamped)
+        if self._view_mode is not ViewMode.EDIT:
+            self.refresh_preview_now()
 
     def set_zoom_percent(self, percent: int) -> None:
         """Apply synchronized zoom percentage (50%..250%) across Editor and Preview."""
@@ -156,6 +172,7 @@ class MarkdownTabPane(QWidget):
                 text,
                 theme_name=theme,
                 zoom_percent=self._zoom_percent,
+                line_spacing=self._line_spacing,
             )
             self.preview.set_markdown_html(
                 html_doc,
@@ -169,6 +186,7 @@ class MarkdownTabPane(QWidget):
             text,
             theme_name=theme,
             zoom_percent=self._zoom_percent,
+            line_spacing=self._line_spacing,
             on_success=partial(self._on_async_render_done, gen, ratio),
         )
 
