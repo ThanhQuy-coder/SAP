@@ -140,6 +140,7 @@ class NotepadSettings:
     auto_pair: bool = True
     show_format_toolbar: bool = True
     line_spacing: float = 1.6
+    format_on_save: bool = False
     default_view_mode: str = "split"
     restore_session: bool = True
     auto_save: bool = True
@@ -156,6 +157,7 @@ class NotepadSettings:
         self.tab_size = clamp_int(int(self.tab_size), 2, 8)
         self.show_format_toolbar = bool(self.show_format_toolbar)
         self.line_spacing = round(max(1.0, min(2.0, float(self.line_spacing))), 2)
+        self.format_on_save = bool(self.format_on_save)
         if self.default_view_mode not in VALID_NOTEPAD_VIEW_MODES:
             self.default_view_mode = "split"
         self.auto_save_interval_seconds = clamp_int(int(self.auto_save_interval_seconds), 3, 5)
@@ -189,6 +191,7 @@ class NotepadSettings:
             "auto_pair": self.auto_pair,
             "show_format_toolbar": self.show_format_toolbar,
             "line_spacing": self.line_spacing,
+            "format_on_save": self.format_on_save,
             "default_view_mode": self.default_view_mode,
             "restore_session": self.restore_session,
             "auto_save": self.auto_save,
@@ -211,6 +214,7 @@ class NotepadSettings:
             auto_pair=bool(data.get("auto_pair", True)),
             show_format_toolbar=bool(data.get("show_format_toolbar", True)),
             line_spacing=_coerce_float(data.get("line_spacing", 1.6), 1.6),
+            format_on_save=bool(data.get("format_on_save", False)),
             default_view_mode=str(data.get("default_view_mode", "split")),
             restore_session=bool(data.get("restore_session", True)),
             auto_save=bool(data.get("auto_save", True)),

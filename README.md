@@ -5,7 +5,7 @@
 <h1 align="center">SAP — Local-First Multi-App Work Platform</h1>
 
 <p align="center">
-  <strong>Version V1.2.0 • Windows 10/11 (x64) • 100% Offline &amp; Local-First • Vault • Notepad • Dev Scratchpad • Work Scheduler • Portable (&lt; 60 MB)</strong>
+  <strong>Version V1.3.0 • Windows 10/11 (x64) &amp; Docker CI • 100% Offline &amp; Local-First • Vault • Notepad • Dev Scratchpad • Work Scheduler • Portable (&lt; 60 MB)</strong>
 </p>
 
 <p align="center">
@@ -42,6 +42,8 @@
 * **SAP Notepad Synchronized Zoom (`50%–250%`):** Scale both Raw Editor and Live Preview together via `Ctrl++`/`Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+Wheel`, Command Palette, or the Status Bar `- | 100% | +` control (`10%` steps, persisted across sessions; PDF export typography stays untouched).
 * **Notepad Local Image Paste (`Ctrl+V` in `.md`):** Paste screenshots from clipboard directly into `.md` files—SAP writes PNG files atomically into `./assets/img_YYYYMMDD_HHMMSS.png` and inserts `![](assets/...)` for instant offline preview while keeping remote `http`/`https` blocking intact *(prompts *Save As* first for untitled `.md` tabs)*.
 * **Dev Scratchpad — Offline JWT Decoder & Text Diff:** Inspect JWT Header/Payload locally with color-coded `iat`/`exp`/`nbf` local time + red expired banner & `alg=none`/signature warnings; compare text blocks with Side-by-Side or Unified Diff.
+* **VS Code-Style Markdown Auto-Formatter (`Shift+Alt+F`):** Pure-Python formatter aligning GFM table columns, normalizing ATX headings, lists/tasks/numbering, blockquotes, horizontal rules, and whitespace (preserving code blocks, YAML frontmatter, and 2-space hard breaks) with single-step `Ctrl+Z` undo and opt-in *Format on manual save*.
+* **Docker Support (`Dockerfile`, `docker-compose.yml`):** Multi-stage container supporting headless CI/Test (`docker compose run --rm ci`) and optional Linux X11/WSLg GUI (`docker compose --profile gui up`), backed by `sys.platform == "win32"` guards for `ctypes.wintypes`.
 * **UI/UX Polish & Windows Taskbar Fix:** Collapsible Notepad Quick Access Toolbar (persisted in `settings.json`), synchronized `1.0×–2.0×` line spacing across Editor & Preview (PDF stays fixed at `1.55`), locked-state hiding of inner *Crypto · Backup* settings until Vault unlock, crisp `QMenu::item:selected` hover styling across Dark/Light themes, ultra-compact responsive layout down to `280×220 px` (`< 350×300 px`), and skipped explicit AUMID override on frozen `SAP.exe` to prevent duplicate taskbar icons.
 * **Windows Work Scheduler & System Tray (`Ctrl+4`):** Manage scheduled work linked to Markdown checklists, minimize to the Windows System Tray, get live popup reminders that open the linked `.md` directly in Notepad, and opt into per-user Windows Auto-Start (`HKCU\...\Run`).
 
@@ -129,7 +131,13 @@ uv run pytest tests/integration -v
 
 # 3. Portable Windows build (< 60 MB ZIP + SAP.exe --smoke)
 uv run python packaging\build.py
+
+# 4. Docker (headless CI/Test & optional Linux GUI)
+docker compose run --rm ci
+docker compose --profile gui up
 ```
+
+**Release Convention (Automated GitHub Release):** Pushing a SemVer tag matching `vMAJOR.MINOR.PATCH` (or `vMAJOR.MINOR.PATCH-<prerelease>`, e.g. `v1.3.0-rc.1`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) with `permissions: contents: write` and built-in `GITHUB_TOKEN`. The base version must match `src/sap/__init__.py` (`__version__`), `pyproject.toml` (`project.version`), and `uv.lock`. Each new tag **must** include `docs/releases/<tag>.md` with an **English-only `# Title`** on line 1 and bilingual notes (**`## English` first, `## Tiếng Việt` second**). After passing all quality/coverage/smoke gates, the workflow publishes `dist/SAP-win64-portable.zip` and `dist/SHA256SUMS.txt` with auto-generated release notes (tags containing `-` are automatically marked as pre-release).
 
 <a id="en-docs"></a>
 
@@ -176,6 +184,8 @@ uv run python packaging\build.py
 * **Phóng To / Thu Nhỏ Đồng Bộ Cho Notepad (`50%–250%`):** Phóng to thu nhỏ đồng thời cả khung Editor lẫn Live Preview qua `Ctrl++`/`Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+Wheel`, Command Palette hoặc cụm nút `- | 100% | +` trên thanh trạng thái (bước `10%`, tự nhớ qua các phiên; giữ nguyên chuẩn chữ in khi Export PDF).
 * **Dán Ảnh Cục Bộ Vào Markdown (`Ctrl+V` Local Image Paste):** Dán ảnh chụp màn hình từ Clipboard thẳng vào tệp `.md` đang mở — SAP tự lưu file PNG atomic tại `./assets/img_YYYYMMDD_HHMMSS.png`, chèn cú pháp `![](assets/...)` và hiển thị ngay trên `QTextBrowser` trong khi vẫn giữ lớp khiên chặn tải ảnh từ `http`/`https` *(tự động nhắc Save As nếu tab `.md` chưa từng được lưu)*.
 * **Dev Scratchpad — Offline JWT Decoder & Text Diff:** Dán chuỗi JWT để tách ngay Header/Payload JSON, quy đổi `iat`/`exp`/`nbf` sang múi giờ địa phương, tô cảnh báo **đỏ** nếu token đã hết hạn và cảnh báo `alg=none`/thiếu chữ ký; so sánh hai văn bản trực quan dạng Side-by-Side hoặc Unified Diff.
+* **Tự Căn Chỉnh Markdown Giống VS Code (`Shift+Alt+F`):** Formatter thuần Python căn thẳng cột bảng GFM, chuẩn hóa tiêu đề ATX, danh sách/task/đánh số, trích dẫn, đường kẻ ngang và khoảng trắng (bảo toàn code block, YAML frontmatter và hard-break 2 dấu cách), hỗ trợ hoàn tác `Ctrl+Z` 1 bước và tùy chọn *Tự căn chỉnh khi lưu thủ công*.
+* **Hỗ Trợ Docker (`Dockerfile`, `docker-compose.yml`):** Container multi-stage chạy CI/Test headless (`docker compose run --rm ci`) và giao diện Linux X11/WSLg tùy chọn (`docker compose --profile gui up`), đi kèm guard `sys.platform == "win32"` cho `ctypes.wintypes`.
 * **Cải Tiến UI/UX & Sửa Lỗi Taskbar Windows:** Thanh công cụ nhanh Notepad (`H1`, `H2`, ...) thu gọn/mở rộng và tự lưu trạng thái; tùy chỉnh **khoảng cách dòng (`1.0×–2.0×`)** đồng bộ cho cả Editor & Preview (giữ nguyên `1.55` khi xuất PDF); ẩn hoàn toàn phần cài đặt bên trong tab *Mật mã · Sao lưu* khi chưa mở khóa Vault; bổ sung hiệu ứng hover (`QMenu::item:selected`) cho menu **Khác** / **Gần đây** / **Encoding** ở cả hai theme; hỗ trợ responsive thu nhỏ dưới `350×300 px` (tối thiểu `280×220 px`); và chỉ gán `AppUserModelID` ở chế độ dev để sửa triệt để lỗi hiện 2 icon trên Taskbar khi ghim `SAP.exe`.
 * **Hẹn Giờ Công Việc Windows & Khay Hệ Thống (`Ctrl+4`):** Lập lịch công việc gắn file `.md`, thu nhỏ xuống **System Tray** khi đóng (tùy chọn), bật thông báo nhắc việc Windows kèm nút mở thẳng file `.md` liên kết trong Notepad, và tùy chọn **Khởi động cùng Windows** qua HKCU `Run`.
 
@@ -263,7 +273,13 @@ uv run pytest tests/integration -v
 
 # 3. Đóng gói bản portable Windows (< 60 MB ZIP + SAP.exe --smoke)
 uv run python packaging\build.py
+
+# 4. Docker (CI/Test headless & GUI Linux tùy chọn)
+docker compose run --rm ci
+docker compose --profile gui up
 ```
+
+**Quy ước phát hành (GitHub Release tự động):** Khi push tag theo chuẩn SemVer `vMAJOR.MINOR.PATCH` (hoặc hậu tố pre-release như `v1.3.0-rc.1`), workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) tự chạy với `permissions: contents: write` và `GITHUB_TOKEN` mặc định (không hardcode secret). Phiên bản gốc của tag bắt buộc khớp `src/sap/__init__.py` (`__version__`), `pyproject.toml` (`project.version`) và `uv.lock`. Mỗi tag mới **bắt buộc** có tệp `docs/releases/<tag>.md` với **tiêu đề `# Title` hoàn toàn bằng tiếng Anh** và nội dung song ngữ (**`## English` trước, `## Tiếng Việt` sau**); sau khi pass toàn bộ cổng kiểm định + coverage `>= 95%` + `--smoke`, workflow tự publish GitHub Release đính kèm `dist/SAP-win64-portable.zip` và `dist/SHA256SUMS.txt`.
 
 <a id="vi-tai-lieu"></a>
 

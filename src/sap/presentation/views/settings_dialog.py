@@ -371,6 +371,8 @@ class SettingsDialog(QDialog):
         self.np_line_num_chk.setChecked(np_cfg.show_line_numbers)
         self.np_auto_pair_chk = QCheckBox(np_host)
         self.np_auto_pair_chk.setChecked(np_cfg.auto_pair)
+        self.np_format_on_save_chk = QCheckBox(np_host)
+        self.np_format_on_save_chk.setChecked(np_cfg.format_on_save)
         self.np_restore_chk = QCheckBox(np_host)
         self.np_restore_chk.setChecked(np_cfg.restore_session)
         self.np_auto_save_chk = QCheckBox(np_host)
@@ -395,6 +397,7 @@ class SettingsDialog(QDialog):
         np_form.addRow("", self.np_wrap_chk)
         np_form.addRow("", self.np_line_num_chk)
         np_form.addRow("", self.np_auto_pair_chk)
+        np_form.addRow("", self.np_format_on_save_chk)
         np_form.addRow("", self.np_restore_chk)
         np_form.addRow("", self.np_auto_save_chk)
         np_form.addRow(self.np_auto_save_interval_lbl, self.np_auto_save_interval_spin)
@@ -504,6 +507,7 @@ class SettingsDialog(QDialog):
         self.np_wrap_chk.setText(t("settings.notepad_word_wrap"))
         self.np_line_num_chk.setText(t("settings.notepad_line_numbers"))
         self.np_auto_pair_chk.setText(t("settings.notepad_auto_pair"))
+        self.np_format_on_save_chk.setText(t("settings.notepad_format_on_save"))
         self.np_restore_chk.setText(t("settings.notepad_restore_session"))
         self.np_auto_save_chk.setText(t("settings.notepad_auto_save"))
         self.np_auto_save_interval_lbl.setText(t("settings.notepad_auto_save_interval"))
@@ -623,6 +627,7 @@ class SettingsDialog(QDialog):
             auto_pair=self.np_auto_pair_chk.isChecked(),
             show_format_toolbar=self._settings.notepad.show_format_toolbar,
             line_spacing=line_spacing,
+            format_on_save=self.np_format_on_save_chk.isChecked(),
             default_view_mode=str(self.np_view_combo.currentData()),
             restore_session=self.np_restore_chk.isChecked(),
             auto_save=self.np_auto_save_chk.isChecked(),

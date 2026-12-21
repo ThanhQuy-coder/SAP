@@ -82,6 +82,7 @@
     "auto_pair": true,
     "show_format_toolbar": true,
     "line_spacing": 1.6,
+    "format_on_save": false,
     "default_view_mode": "split",
     "restore_session": true,
     "auto_save": true,
@@ -163,6 +164,9 @@
   * Khi Clipboard chứa `QImage` và tab hiện tại là tệp Markdown (`.md`/`.markdown`/`.mdown`), Notepad lưu ảnh PNG atomic (`tmp` + `fsync` + `os.replace`) vào thư mục tương đối **`./assets/img_YYYYMMDD_HHMMSS.png`** cạnh tệp `.md` (tự đánh hậu tố `_1`, `_2` nếu trùng tên) và chèn cú pháp `![](assets/...)`.
   * Nếu tab `.md` đang ở trạng thái *Untitled* (chưa lưu ra đĩa), SAP nhắc hộp thoại **Save As** trước để xác định thư mục gốc; nếu người dùng bấm Hủy thì hủy thao tác dán gọn gàng, không sinh tệp rác.
   * Ảnh trong `./assets/` hiển thị trực tiếp và tự co giãn theo khung `QTextBrowser` (lẫn Export PDF nội bộ), đồng thời **giữ nguyên 100% lớp khiên chặn tải tài nguyên mạng `http`/`https`/`ftp`/`data` và path traversal `../`** trên `MarkdownPreviewPane.loadResource()`. Tab `.txt` thuần túy bỏ qua dữ liệu ảnh.
+* **Tự căn chỉnh Markdown giống VS Code (`Shift+Alt+F`, `notepad.format_on_save`):**
+  * Formatter thuần Python tại `src/sap/apps/notepad/core/markdown_formatter.py` (không phụ thuộc Qt/OS) kích hoạt qua phím tắt `Shift+Alt+F`, nút **Căn chỉnh** trên Quick Access Toolbar, menu **Khác**, Command Palette hoặc tùy chọn **Tự căn chỉnh khi lưu thủ công** (*Cài đặt → Notepad*, mặc định tắt; không chạy khi auto-save nền).
+  * Tự động căn thẳng cột bảng GFM (hỗ trợ `\|` escaped và `` `|` `` trong inline code, giữ nguyên căn lề trái/giữa/phải), chuẩn hóa tiêu đề ATX (`# H1`), danh sách (`*`/`+` → `-`, `[X]` → `[x]`, đánh số tuần tự), trích dẫn `> `, đường kẻ ngang `---`, dòng trống quanh block và xóa khoảng trắng thừa cuối dòng (giữ nguyên hard-break 2 dấu cách). Bảo toàn 100% fenced code block và YAML frontmatter; hỗ trợ hoàn tác `Ctrl+Z` 1 bước.
 * **Format Toolbar thu gọn & Tùy chỉnh khoảng cách dòng (`notepad.show_format_toolbar`, `notepad.line_spacing`):**
   * Sử dụng `FlowLayout` tự xuống dòng gọn trên màn hình nhỏ: `H1/H2/H3`, `Bold`, `Italic`, `Strike`, `Code`, `Code Block`, `Quote`, `Bullet`, `Numbered`, `Task`, `Link`, `Table`, bộ chọn **Khoảng cách dòng (`1.0×` – `2.0×`, bước `0.2`, mặc định `1.6×`)** áp dụng đồng bộ cho cả Raw Editor (`QTextBlockFormat` không làm bẩn trạng thái `dirty` hay xóa Undo stack) lẫn Markdown Live Preview (giữ nguyên `1.55` khi xuất PDF), kèm nút thu gọn (`chevron_up`) đồng bộ với nút **`Aa`** trên Header và tự lưu vào `settings.json`.
   * Toàn bộ menu thả xuống (**Khác**, **Gần đây**, **Encoding**) có hiệu ứng hover nổi bật (`QMenu::item:selected`) trên cả giao diện Dark và Light.

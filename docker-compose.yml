@@ -1,0 +1,37 @@
+services:
+  ci:
+    build:
+      context: .
+      target: ci
+    environment:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+
+  test:
+    build:
+      context: .
+      target: ci
+    environment:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./packaging:/app/packaging:ro
+    command: ["uv", "run", "pytest", "-v"]
+
+  gui:
+    profiles: ["gui"]
+    build:
+      context: .
+      target: gui
+    environment:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: xcb
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - sap_data:/home/sap/.local/share/SAP
+
+volumes:
+  sap_data:

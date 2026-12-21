@@ -35,6 +35,7 @@ from sap.apps.notepad.core.markdown_editing import (
     toggle_task_checkbox,
     toggle_task_lines,
 )
+from sap.apps.notepad.core.markdown_formatter import format_markdown_document
 from sap.apps.notepad.core.models import (
     DocumentStats,
     EncodingKind,
@@ -102,6 +103,7 @@ __all__ = [
     "extract_markdown_headings",
     "find_all_matches",
     "find_fenced_code_block",
+    "format_markdown_document",
     "is_markdown_path",
     "is_supported_text_extension",
     "normalize_to_lf",

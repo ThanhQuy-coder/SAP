@@ -245,6 +245,7 @@ class NotepadWorkspaceView(QWidget):
         ):
             act.setVisible(False)
         self.save_as_act = self.more_menu.addAction("")
+        self.format_md_act = self.more_menu.addAction("")
         self.auto_save_act = self.more_menu.addAction("")
         self.auto_save_act.setCheckable(True)
         self.auto_save_act.setChecked(settings.notepad.auto_save)
@@ -331,6 +332,11 @@ class NotepadWorkspaceView(QWidget):
                 md_flow.addWidget(self._make_vsep(md_flow_host))
 
         md_flow.addWidget(self._make_vsep(md_flow_host))
+        self.md_format_btn = QPushButton(md_flow_host)
+        self.md_format_btn.setObjectName("MdChipBtn")
+        self.md_format_btn.setIconSize(QSize(14, 14))
+        md_flow.addWidget(self.md_format_btn)
+
         self.md_line_spacing_combo = QComboBox(md_flow_host)
         self.md_line_spacing_combo.setObjectName("MdLineSpacingCombo")
         for val in VALID_NOTEPAD_LINE_SPACINGS:
@@ -492,6 +498,7 @@ class NotepadWorkspaceView(QWidget):
         self.open_btn.clicked.connect(self.open_file_dialog)
         self.save_btn.clicked.connect(self.save_current_tab)
         self.save_as_act.triggered.connect(self.save_current_tab_as)
+        self.format_md_act.triggered.connect(self.format_current_document)
         self.auto_save_act.triggered.connect(self.set_auto_save_enabled)
         self.locate_folder_act.triggered.connect(self.locate_current_note_folder)
         self.reveal_explorer_act.triggered.connect(self.reveal_current_in_explorer)
@@ -513,6 +520,7 @@ class NotepadWorkspaceView(QWidget):
             lambda: self.set_active_view_mode(ViewMode.PREVIEW)
         )
         self.format_toggle_btn.toggled.connect(self.set_format_toolbar_visible)
+        self.md_format_btn.clicked.connect(self.format_current_document)
         self.md_collapse_btn.clicked.connect(lambda: self.format_toggle_btn.setChecked(False))
         self.md_line_spacing_combo.currentIndexChanged.connect(self._on_line_spacing_combo_changed)
         self.tabs.currentChanged.connect(self._on_active_tab_changed)
@@ -622,9 +630,9 @@ class NotepadWorkspaceView(QWidget):
             self._bind_shortcut("Alt+Up", lambda: self._with_editor(lambda e: e.move_lines(-1))),
             self._bind_shortcut("Alt+Down", lambda: self._with_editor(lambda e: e.move_lines(1))),
             self._bind_shortcut(
-                "Ctrl+Shift+D",
-                lambda: self._with_editor(lambda e: e.duplicate_line()),
+                "Ctrl+Shift+D", lambda: self._with_editor(lambda e: e.duplicate_line())
             ),
+            self._bind_shortcut("Shift+Alt+F", self.format_current_document),
             self._bind_shortcut("Ctrl+=", lambda: self._adjust_zoom(10)),
             self._bind_shortcut("Ctrl++", lambda: self._adjust_zoom(10)),
             self._bind_shortcut("Ctrl+Shift+=", lambda: self._adjust_zoom(10)),
@@ -881,6 +889,8 @@ class NotepadWorkspaceView(QWidget):
             return False
         if doc.file_path is None:
             return self.save_current_tab_as()
+        if self._settings.notepad.format_on_save and doc.is_markdown:
+            self.format_current_document()
         self._trigger_saving_pulse()
         self._unwatch_path(doc.file_path)
         try:
@@ -929,6 +939,12 @@ class NotepadWorkspaceView(QWidget):
             return False
         old_path = doc.file_path
         target = Path(selected)
+        if (
+            self._settings.notepad.format_on_save
+            and doc.is_markdown
+            and doc is self.current_document()
+        ):
+            self.format_current_document()
         self._trigger_saving_pulse()
         if old_path is not None:
             self._unwatch_path(old_path)
@@ -1495,6 +1511,7 @@ class NotepadWorkspaceView(QWidget):
         self.more_btn.setToolTip(t("notepad.more_btn"))
 
         self.save_as_act.setText(t("notepad.save_as_btn"))
+        self.format_md_act.setText(t("notepad.format_md_menu"))
         self.auto_save_act.setText(t("notepad.auto_save_menu"))
         self.recent_sub_act.setText(t("notepad.recent_btn"))
         self.locate_folder_act.setText(t("notepad.locate_current_btn"))
@@ -1522,6 +1539,8 @@ class NotepadWorkspaceView(QWidget):
         self.md_outdent_btn.setToolTip(t("notepad.md_outdent"))
         self.md_link_btn.setToolTip(t("notepad.md_link"))
         self.md_table_btn.setToolTip(t("notepad.md_table"))
+        self.md_format_btn.setText(t("notepad.md_format_btn"))
+        self.md_format_btn.setToolTip(t("notepad.md_format_tooltip"))
         self.view_edit_btn.setText(t("notepad.view_edit"))
         self.view_split_btn.setText(t("notepad.view_split"))
         self.view_preview_btn.setText(t("notepad.view_preview"))
@@ -1573,6 +1592,14 @@ class NotepadWorkspaceView(QWidget):
                 return
         super().dropEvent(event)
 
+    def format_current_document(self) -> bool:
+        """Auto-format the active Markdown tab like VS Code (single Undo step)."""
+        doc = self.current_document()
+        editor = self.current_editor()
+        if doc is None or editor is None or not doc.is_markdown:
+            return False
+        return editor.format_markdown_text()
+
     def _with_editor(self, fn: Callable[[PlainCodeEditor], object]) -> None:
         editor = self.current_editor()
         if editor is not None:
@@ -1602,6 +1629,7 @@ class NotepadWorkspaceView(QWidget):
         self.md_table_btn.setIcon(themed_icon("table", theme, size=14))
         self.md_indent_btn.setIcon(themed_icon("indent", theme, size=14))
         self.md_outdent_btn.setIcon(themed_icon("outdent", theme, size=14))
+        self.md_format_btn.setIcon(themed_icon("check", theme, size=14))
         self.md_collapse_btn.setIcon(themed_icon("chevron_up", theme, size=14))
         self.format_toggle_btn.setIcon(
             themed_icon(
@@ -1665,6 +1693,7 @@ class NotepadWorkspaceView(QWidget):
         self.view_segment.setEnabled(is_md)
         self.format_toggle_btn.setVisible(is_md)
         self.save_as_act.setEnabled(has_doc)
+        self.format_md_act.setEnabled(is_md)
         self.locate_folder_act.setEnabled(has_doc or self.sidebar.root_folder is not None)
         self.export_html_act.setEnabled(has_doc)
         self.export_pdf_act.setEnabled(has_doc)

@@ -26,6 +26,7 @@ from sap.apps.notepad.core import (
     apply_wrap_format,
     compute_smart_newline,
     find_fenced_code_block,
+    format_markdown_document,
     parse_markdown_line,
     renumber_ordered_lists,
     toggle_bullet_lines,
@@ -562,6 +563,47 @@ class PlainCodeEditor(QPlainTextEdit):
             moved = self.textCursor()
             moved.setPosition(next_blk.position() + min(col, len(next_blk.text())))
             self.setTextCursor(moved)
+
+    def format_markdown_text(self) -> bool:
+        """Auto-format the full Markdown buffer as a single undoable edit step."""
+        if not self._markdown_mode:
+            return False
+        original = self.toPlainText()
+        formatted = format_markdown_document(original)
+        if formatted == original:
+            return False
+
+        old_cursor = self.textCursor()
+        old_line = old_cursor.blockNumber()
+        old_col = old_cursor.positionInBlock()
+        vscroll = self.verticalScrollBar().value()
+
+        work = self.textCursor()
+        work.beginEditBlock()
+        work.select(QTextCursor.SelectionType.Document)
+        work.insertText(formatted)
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(
+            float(round(self._line_spacing * 100.0)),
+            int(QTextBlockFormat.LineHeightTypes.ProportionalHeight.value),
+        )
+        work.select(QTextCursor.SelectionType.Document)
+        work.mergeBlockFormat(fmt)
+        work.endEditBlock()
+        self._update_line_number_area_width()
+        self._line_number_area.update()
+        self.viewport().update()
+
+        doc = self.document()
+        target_blk = doc.findBlockByNumber(max(0, min(doc.blockCount() - 1, old_line)))
+        if target_blk.isValid():
+            restored = self.textCursor()
+            restored.setPosition(
+                target_blk.position() + min(old_col, max(0, target_blk.length() - 1))
+            )
+            self.setTextCursor(restored)
+        self.verticalScrollBar().setValue(vscroll)
+        return True
 
     def jump_to_location(self, line: int, column: int = 1) -> None:
         """Move cursor to 1-based ``(line, column)`` and scroll line into view."""

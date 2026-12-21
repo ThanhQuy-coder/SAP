@@ -1,23 +1,26 @@
-name: Release Matrix (Windows)
+name: Release (Windows)
 
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   PYTHONUTF8: "1"
   QT_QPA_PLATFORM: offscreen
 
 jobs:
-  build:
-    name: Build Windows Portable Bundle
+  release:
+    name: Build & Publish Windows Release
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,22 +35,161 @@ jobs:
           uv python install 3.12
           uv sync --locked
 
-      - name: Run quality gates
+      - name: Validate SemVer tag and version sync
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          @'
+          import os
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          tag = os.environ.get("TAG_NAME", "").strip()
+          pattern = r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$"
+          match = re.match(pattern, tag)
+          if not match:
+              print(f"ERROR: Tag '{tag}' does not match SemVer vMAJOR.MINOR.PATCH[-prerelease].", file=sys.stderr)
+              sys.exit(1)
+
+          tag_base = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
+          pyproject_data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          pyproject_ver = str(pyproject_data["project"]["version"]).strip()
+
+          init_text = Path("src/sap/__init__.py").read_text(encoding="utf-8")
+          init_match = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
+          if not init_match:
+              print("ERROR: Could not find __version__ in src/sap/__init__.py.", file=sys.stderr)
+              sys.exit(1)
+          init_ver = init_match.group(1).strip()
+
+          errors = []
+          if tag_base != pyproject_ver:
+              errors.append(f"pyproject.toml version ({pyproject_ver}) != tag base ({tag_base})")
+          if tag_base != init_ver:
+              errors.append(f"src/sap/__init__.py __version__ ({init_ver}) != tag base ({tag_base})")
+          if errors:
+              print("ERROR: Version mismatch detected:\n- " + "\n- ".join(errors), file=sys.stderr)
+              sys.exit(1)
+
+          print(f"OK: Tag '{tag}' matches pyproject.toml and src/sap/__init__.py ({tag_base}).")
+          '@ | uv run python -
+
+      - name: Run static quality gates
         run: |
           uv run ruff check .
           uv run ruff format --check .
           uv run mypy src tests packaging/build.py
-          uv run pytest -v
+
+      - name: Run test suite & security coverage gate (>= 95% crypto & db)
+        run: |
+          uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
+          uv run pytest tests/integration -v
 
       - name: Build Windows portable bundle (< 60 MB) and run --smoke
         run: uv run python packaging/build.py
 
-      - name: Upload Windows release artifact
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          @'
+          import hashlib
+          from pathlib import Path
+
+          archive = Path("dist/SAP-win64-portable.zip")
+          if not archive.is_file():
+              raise FileNotFoundError(f"Expected release artifact not found: {archive}")
+
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          line = f"{digest}  {archive.name}\n"
+          checksum_file = Path("dist/SHA256SUMS.txt")
+          checksum_file.write_text(line, encoding="utf-8", newline="\n")
+          print(line, end="")
+          '@ | uv run python -
+
+      - name: Prepare release title & bilingual notes
+        id: release_notes
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          @'
+          import os
+          import sys
+          from pathlib import Path
+
+          tag = os.environ.get("TAG_NAME", "").strip()
+          notes_path = Path("docs/releases") / f"{tag}.md"
+          out_path = os.environ.get("GITHUB_OUTPUT")
+
+          def emit(key: str, value: str) -> None:
+              if out_path:
+                  with open(out_path, "a", encoding="utf-8", newline="\n") as fh:
+                      fh.write(f"{key}={value}\n")
+
+          if not notes_path.is_file():
+              print(f"No release notes file at {notes_path}; using tag name as title.")
+              emit("title", tag)
+              emit("body_path", "")
+              sys.exit(0)
+
+          raw = notes_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+          lines = raw.splitlines()
+          if not lines or not lines[0].startswith("# "):
+              print(f"ERROR: {notes_path} must start with '# <English Release Title>'.", file=sys.stderr)
+              sys.exit(1)
+
+          title = lines[0][2:].strip()
+          if not title:
+              print(f"ERROR: Empty release title in {notes_path}.", file=sys.stderr)
+              sys.exit(1)
+          if not title.isascii() and any(ord(ch) > 127 and ch not in "—–·•" for ch in title):
+              print(f"ERROR: Release title '{title}' must be written in English only.", file=sys.stderr)
+              sys.exit(1)
+
+          body = "\n".join(lines[1:]).lstrip("\n") + "\n"
+          en_pos = body.find("## English")
+          vi_pos = body.find("## Tiếng Việt")
+          if en_pos == -1 or vi_pos == -1 or en_pos >= vi_pos:
+              print(
+                  f"ERROR: {notes_path} must contain '## English' before '## Tiếng Việt'.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          out_body = Path("dist/RELEASE_NOTES.md")
+          out_body.parent.mkdir(parents=True, exist_ok=True)
+          out_body.write_text(body, encoding="utf-8", newline="\n")
+          emit("title", title)
+          emit("body_path", str(out_body.as_posix()))
+          print(f"OK: Prepared release '{title}' from {notes_path}.")
+          '@ | uv run python -
+
+      - name: Upload Windows release artifacts (backup)
         uses: actions/upload-artifact@v4
         with:
           name: SAP-win64-portable
-          path: dist/SAP-win64-portable.zip
+          path: |
+            dist/SAP-win64-portable.zip
+            dist/SHA256SUMS.txt
           retention-days: 30
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          name: ${{ steps.release_notes.outputs.title }}
+          body_path: ${{ steps.release_notes.outputs.body_path }}
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/SAP-win64-portable.zip
+            dist/SHA256SUMS.txt
 
   # Future Expansion (Phát triển thêm):
   # macOS (macos-latest) & Linux (ubuntu-latest) release builds are deferred

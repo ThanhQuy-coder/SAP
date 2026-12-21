@@ -6,7 +6,6 @@ import ctypes
 import sys
 import threading
 from collections.abc import Callable
-from ctypes import wintypes
 
 WM_DESTROY = 0x0002
 WM_CLOSE = 0x0010
@@ -15,7 +14,6 @@ PBT_APMSUSPEND = 0x0004
 WM_WTSSESSION_CHANGE = 0x02B1
 WTS_SESSION_LOCK = 0x7
 NOTIFY_FOR_THIS_SESSION = 0
-HWND_MESSAGE = wintypes.HWND(-3)
 
 
 class Win32SessionMonitor:
@@ -56,6 +54,8 @@ class Win32SessionMonitor:
             thread = self._thread
             self._on_lock_requested = None
         if sys.platform == "win32" and hwnd:
+            from ctypes import wintypes
+
             user32 = ctypes.windll.user32
             user32.PostMessageW.argtypes = [
                 wintypes.HWND,
@@ -81,6 +81,9 @@ class Win32SessionMonitor:
             self._ready.set()
             return
 
+        from ctypes import wintypes
+
+        hwnd_message = wintypes.HWND(-3)
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         wtsapi32 = ctypes.windll.wtsapi32
@@ -215,7 +218,7 @@ class Win32SessionMonitor:
                 0,
                 0,
                 0,
-                HWND_MESSAGE,
+                hwnd_message,
                 None,
                 hinstance,
                 None,

@@ -25,7 +25,7 @@ flowchart LR
     Trigger["Push / Pull Request (main, master)"] --> J1["Job 1: static-analysis (ruff, mypy, AST checks)"]
     J1 --> J2["Job 2: test-suite (Unit, Security, Integration, UI + Coverage)"]
     J2 --> J3["Job 3: packaging-smoke (PyInstaller --onedir, < 60 MB, --smoke)"]
-    Tag["Git Tag v* / Manual Dispatch"] --> Rel["release.yml: Windows Build (Win64 Portable)"]
+    Tag["Git Tag v*"] --> Rel["release.yml: Windows Build & GitHub Release"]
 ```
 
 ### 2.1. Đối chiếu Hiện Trạng & Điểm Cần Chuẩn Hóa (`ci.yml` & `release.yml`)
@@ -222,13 +222,15 @@ jobs:
 
 ### 5.1. Nguyên tắc cho `.github/workflows/release.yml`
 
-* **Trigger:** Khi đẩy tag ngữ nghĩa `v*` (ví dụ `v2.0.0`, `v3.0.0`) hoặc chạy thủ công qua `workflow_dispatch`.
+* **Trigger:** **Chỉ** kích hoạt khi đẩy tag ngữ nghĩa khớp `v*` (ví dụ `v1.2.0`, `v1.2.1`, `v1.2.1-rc.1`) — **không** dùng `workflow_dispatch`.
 * **Chuẩn hóa bắt buộc:**
-  1. Khai báo `permissions: contents: read` (chỉ nâng `contents: write` nếu có step tạo GitHub Release tự động bằng `softprops/action-gh-release` hoặc `gh release create`).
-  2. Chạy trên `windows-latest` với `QT_QPA_PLATFORM: offscreen` (macOS/Linux đưa vào kế hoạch phát triển thêm).
-  3. Chạy đủ cả 4 cổng chất lượng (`ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest`) trước khi đóng gói.
-  4. Trên `windows-latest`, bắt buộc chạy `uv run python packaging/build.py` (không dùng `--skip-smoke`) để đảm bảo kiểm tra `< 60 MB` và `--smoke` trước khi upload artifact.
-  5. Sinh checksum `SHA256SUMS.txt` cho artifact phát hành để người dùng đối chiếu tính toàn vẹn tệp tải về.
+  1. Khai báo quyền tối thiểu `permissions: contents: write` và sử dụng sẵn `secrets.GITHUB_TOKEN` mặc định của GitHub Actions (tuyệt đối không hardcode token/secret).
+  2. Kiểm tra nghiêm ngặt định dạng SemVer `vMAJOR.MINOR.PATCH[-prerelease]` và **bắt buộc khớp chính xác** `MAJOR.MINOR.PATCH` với cả `__version__` trong `src/sap/__init__.py` lẫn `project.version` trong `pyproject.toml` (fail ngay nếu sai định dạng hoặc lệch phiên bản).
+  3. Chạy trên `windows-latest` với `QT_QPA_PLATFORM: offscreen` (macOS/Linux đưa vào kế hoạch phát triển thêm).
+  4. Chạy đủ cổng chất lượng trước khi đóng gói: `ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest` kèm coverage gate `>= 95%` cho `src/sap/core/crypto` & `src/sap/infrastructure/database`, và `tests/integration`.
+  5. Chạy `uv run python packaging/build.py` (không dùng `--skip-smoke`) để đảm bảo kiểm tra `< 60 MB` và `--smoke` sạch.
+  6. Sinh checksum `dist/SHA256SUMS.txt` (UTF-8 không BOM) cho `dist/SAP-win64-portable.zip` và lưu backup artifact (`actions/upload-artifact@v4`).
+  7. Chuẩn hóa **Release Notes song ngữ** tại `docs/releases/<tag>.md` (**bắt buộc**: dòng đầu `# <Title>` hoàn toàn bằng **tiếng Anh**, phần thân **tiếng Anh trước (`## English`) — tiếng Việt sau (`## Tiếng Việt`)**). Workflow tự kiểm tra và truyền `name` + `body_path` vào `softprops/action-gh-release@v2` với `generate_release_notes: true`, `draft: false`, `prerelease: ${{ contains(github.ref_name, '-') }}`, `fail_on_unmatched_files: true`, đính kèm `dist/SAP-win64-portable.zip` và `dist/SHA256SUMS.txt`.
 
 ### 5.2. Khuyến nghị Branch Protection trên GitHub Repository
 

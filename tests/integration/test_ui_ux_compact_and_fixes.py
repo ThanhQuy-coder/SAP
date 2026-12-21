@@ -326,3 +326,91 @@ def test_windows_app_user_model_id_skipped_when_frozen(
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     sap_main._set_windows_app_user_model_id()
     mock_set_aumid.assert_called_once_with("SAP.WorkPlatform.Desktop")
+
+
+def test_notepad_format_button_undo_and_format_on_save(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Format button & Format on Save align Markdown cleanly with single-step Ctrl+Z undo."""
+    md_path = tmp_path / "messy.md"
+    messy = "#   Title\n|a|bb|\n|---|---|\n|111|2|\n"
+    md_path.write_text(messy, encoding="utf-8")
+
+    txt_path = tmp_path / "plain.txt"
+    txt_path.write_text("#   keep raw text", encoding="utf-8")
+
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    settings = AppSettings(language="vi", theme="dark")
+    settings_svc.save(settings)
+    translator = Translator("vi")
+
+    mod = NotepadModule(
+        translator=translator,
+        settings_service=settings_svc,
+        settings=settings,
+        session_dir=tmp_path / "sessions",
+    )
+    qtbot.addWidget(mod)
+    mod.show()
+    QApplication.processEvents()
+    try:
+        view = mod.workspace_view
+        view.open_files([md_path, txt_path])
+
+        # Plaintext tabs must NOT be reformatted
+        assert view.format_current_document() is False
+        plain_editor = view.current_editor()
+        assert plain_editor is not None
+        assert plain_editor.toPlainText() == "#   keep raw text"
+
+        # Switch back to messy.md and format via Quick Access Toolbar button
+        view.tabs.setCurrentIndex(0)
+        editor = view.current_editor()
+        assert editor is not None
+        view.md_format_btn.click()
+        formatted = editor.toPlainText()
+        assert "| a   | bb  |" in formatted
+        assert "| 111 | 2   |" in formatted
+
+        # Single-step Undo restores original messy buffer
+        editor.undo()
+        assert editor.toPlainText() == messy
+
+        # Opt-in Format on manual Save via SettingsDialog
+        repo = SqliteVaultRepository()
+        auth = AuthService(repo, wiper=CtypesMemoryWiper())
+        backup = BackupService(repo)
+        dlg = SettingsDialog(
+            translator,
+            settings_svc,
+            settings_svc.load(),
+            auth,
+            backup,
+            session=None,
+        )
+        qtbot.addWidget(dlg)
+        assert dlg.np_format_on_save_chk.isChecked() is False
+        dlg.np_format_on_save_chk.setChecked(True)
+        dlg.save_btn.click()
+
+        updated = settings_svc.load()
+        assert updated.notepad.format_on_save is True
+        view.apply_settings(updated)
+        assert view.save_current_tab() is True
+        assert "| a   | bb  |" in md_path.read_text(encoding="utf-8")
+    finally:
+        mod.close()
+
+
+def test_v130_bilingual_release_notes_convention() -> None:
+    """Release notes doc follows English-only title and EN-before-VI bilingual body."""
+    notes_path = Path(__file__).resolve().parents[2] / "docs" / "releases" / "v1.3.0.md"
+    assert notes_path.is_file()
+    text = notes_path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines[0].startswith("# SAP v1.3.0")
+    assert all(ord(ch) < 128 or ch in "\u2014\u2013\u00b7\u2022" for ch in lines[0])
+    en_idx = text.find("## English")
+    vi_idx = text.find("## Tiếng Việt")
+    assert 0 <= en_idx < vi_idx

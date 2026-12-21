@@ -243,6 +243,13 @@ class NotepadModule(QWidget):
                 callback=lambda: self.workspace_view.set_zoom_percent(100),
                 category=cat,
             ),
+            CommandAction(
+                action_id="notepad.format_document",
+                title=t("notepad.cmd_format_md"),
+                shortcut="Shift+Alt+F",
+                callback=lambda: self.workspace_view.format_current_document(),
+                category=cat,
+            ),
         ]
 
     def badge_state(self) -> ModuleBadge | None:

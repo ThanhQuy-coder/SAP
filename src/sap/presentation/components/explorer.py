@@ -7,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
@@ -18,19 +17,6 @@ _FOF_SILENT = 0x0004
 _FOF_NOCONFIRMATION = 0x0010
 _FOF_ALLOWUNDO = 0x0040
 _FOF_NOERRORUI = 0x0400
-
-
-class _SHFILEOPSTRUCTW(ctypes.Structure):
-    _fields_ = [
-        ("hwnd", wintypes.HWND),
-        ("wFunc", wintypes.UINT),
-        ("pFrom", wintypes.LPCWSTR),
-        ("pTo", wintypes.LPCWSTR),
-        ("fFlags", wintypes.WORD),
-        ("fAnyOperationsAborted", wintypes.BOOL),
-        ("hNameMappings", ctypes.c_void_p),
-        ("lpszProgressTitle", wintypes.LPCWSTR),
-    ]
 
 
 def reveal_in_explorer(target_path: Path, *, select_file: bool = True) -> bool:
@@ -87,6 +73,20 @@ def move_to_recycle_bin(target_path: Path) -> None:
         raise FileNotFoundError(str(resolved))
 
     if sys.platform == "win32":
+        from ctypes import wintypes
+
+        class _SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", wintypes.HWND),
+                ("wFunc", wintypes.UINT),
+                ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR),
+                ("fFlags", wintypes.WORD),
+                ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", wintypes.LPCWSTR),
+            ]
+
         shell32 = getattr(ctypes, "windll", None)
         if shell32 is not None:
             # Double-null terminated path required by SHFileOperationW

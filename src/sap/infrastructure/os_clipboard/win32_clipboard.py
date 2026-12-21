@@ -7,7 +7,6 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from ctypes import wintypes
 
 from sap.core.exceptions import ClipboardError
 
@@ -32,6 +31,8 @@ class Win32ClipboardAdapter:
         self._configure_prototypes()
 
     def _configure_prototypes(self) -> None:
+        from ctypes import wintypes
+
         self._user32.OpenClipboard.argtypes = [wintypes.HWND]
         self._user32.OpenClipboard.restype = wintypes.BOOL
         self._user32.CloseClipboard.argtypes = []

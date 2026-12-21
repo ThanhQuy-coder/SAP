@@ -104,3 +104,20 @@ Mọi thay đổi mã nguồn không được báo cáo "hoàn thành" nếu ch�
 2. `uv run mypy src tests packaging/build.py` pass với `0` errors.
 3. `uv run pytest` (tương thích `QT_QPA_PLATFORM=offscreen`) pass **100%**. Mọi thay đổi trong `src/sap/core/crypto/` hoặc `src/sap/infrastructure/database/` bắt buộc có test tương ứng (unit/integration/security) đi kèm và đạt độ phủ tối thiểu `>= 95%` theo `docs/ROADMAP.md` (và tuân thủ kiểm tra tách biệt module theo `docs/ROADMAP_NOTEPAD.md`).
 4. Khi chỉnh sửa đóng gói hoặc dependency, bắt buộc chạy `uv run python packaging/build.py` xác minh `< 60 MB` và `--smoke` pass.
+
+---
+
+## 7. Quy Ước Phát Hành Tự Động (Release Convention)
+
+* **Đặt tag theo SemVer:** Bắt buộc dùng định dạng `vMAJOR.MINOR.PATCH` (ví dụ `v1.2.0`, `v1.3.0`) hoặc kèm hậu tố pre-release `vMAJOR.MINOR.PATCH-<label>` (ví dụ `v1.3.0-rc.1`, `v1.3.0-beta.1`). Phần phiên bản gốc `MAJOR.MINOR.PATCH` **bắt buộc khớp chính xác** cả `__version__` trong `src/sap/__init__.py`, `project.version` trong `pyproject.toml`, lẫn `uv.lock` (CI sẽ fail ngay nếu lệch).
+* **Quy tắc ghi chú phát hành song ngữ (Bắt buộc cho mỗi tag mới):**
+  * Trước khi tạo/push tag mới `v*`, AI Agent **bắt buộc** tạo tệp `docs/releases/<tag>.md` tuân thủ chặt cấu trúc:
+    1. **Release Title (dòng 1 `# <Title>`):** Bắt buộc viết **hoàn toàn bằng tiếng Anh** (ví dụ `# SAP v1.3.0 — ...`).
+    2. **Release Notes (phần thân):** Song ngữ theo đúng thứ tự **tiếng Anh trước (`## English`), tiếng Việt sau (`## Tiếng Việt`)**.
+  * Workflow `release.yml` tự động kiểm tra và từ chối nếu tiêu đề thiếu hoặc `## English` không đứng trước `## Tiếng Việt`.
+* **Ràng buộc workflow (`.github/workflows/release.yml`):**
+  * Chỉ trigger khi push tag khớp `v*` (không bật `workflow_dispatch`).
+  * Cấp quyền tối thiểu `permissions: contents: write`.
+  * Chạy đầy đủ cổng chất lượng (`ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest` kèm coverage `>= 95%` cho `crypto`/`database`) và đóng gói `uv run python packaging/build.py` (`< 60 MB` + `--smoke`).
+  * Đọc tiêu đề tiếng Anh & nội dung song ngữ từ `docs/releases/<tag>.md` (nếu tồn tại), sinh tệp kiểm tra toàn vẹn `dist/SHA256SUMS.txt` và publish Release qua `softprops/action-gh-release@v2` với `generate_release_notes: true`, `fail_on_unmatched_files: true`, tự đánh dấu `prerelease` khi tag có ký tự `-`.
+* **Ràng buộc bảo mật:** Tuyệt đối **không** hardcode token hay secret trong workflow; luôn dùng `secrets.GITHUB_TOKEN` mặc định của GitHub Actions.
