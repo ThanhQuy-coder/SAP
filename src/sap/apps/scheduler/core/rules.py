@@ -57,12 +57,15 @@ def _ensure_aware(dt: datetime) -> datetime:
 
 
 def classify_task(task: ScheduledTask, *, now: datetime) -> str:
-    """Classify a task into ``completed | overdue | today | upcoming``."""
+    """Classify a task into ``completed | todo | overdue | today | upcoming``."""
     if task.completed:
         return "completed"
 
     ref_now = _ensure_aware(now)
-    trigger = task.effective_trigger_dt().astimezone(ref_now.tzinfo)
+    trigger = task.effective_trigger_dt()
+    if trigger is None:
+        return "todo"
+    trigger = trigger.astimezone(ref_now.tzinfo)
     if trigger <= ref_now:
         return "overdue"
     if trigger.date() == ref_now.date():
@@ -75,7 +78,10 @@ def is_task_due_for_notification(task: ScheduledTask, *, now: datetime) -> bool:
     if task.completed:
         return False
     ref_now = _ensure_aware(now)
-    trigger = task.effective_trigger_dt().astimezone(ref_now.tzinfo)
+    trigger = task.effective_trigger_dt()
+    if trigger is None:
+        return False
+    trigger = trigger.astimezone(ref_now.tzinfo)
     if trigger > ref_now:
         return False
     if not task.last_notified_at:
@@ -93,6 +99,7 @@ def compute_dashboard_counts(
     now: datetime,
 ) -> DashboardCounts:
     """Compute KPI counters for the Work Scheduler dashboard."""
+    todo = 0
     today = 0
     upcoming = 0
     overdue = 0
@@ -105,6 +112,8 @@ def compute_dashboard_counts(
             overdue += 1
         elif bucket == "today":
             today += 1
+        elif bucket == "todo":
+            todo += 1
         else:
             upcoming += 1
     return DashboardCounts(
@@ -112,7 +121,8 @@ def compute_dashboard_counts(
         upcoming=upcoming,
         overdue=overdue,
         completed=completed,
-        total_active=today + upcoming + overdue,
+        todo=todo,
+        total_active=todo + today + upcoming + overdue,
     )
 
 
@@ -123,7 +133,7 @@ def filter_and_sort_tasks(
     query: str = "",
     now: datetime,
 ) -> list[ScheduledTask]:
-    """Filter tasks by bucket (all/today/upcoming/overdue/completed) and search query."""
+    """Filter tasks by bucket (all/todo/today/upcoming/overdue/completed) and search query."""
     needle = query.strip().casefold()
     matched: list[ScheduledTask] = []
 
@@ -148,11 +158,12 @@ def filter_and_sort_tasks(
             "overdue": 0,
             "today": 1,
             "upcoming": 2,
-            "completed": 3,
+            "todo": 3,
+            "completed": 4,
         }.get(cls_bucket, 2)
         return (
             state_order,
-            item.effective_trigger_dt(),
+            item.effective_trigger_dt() or datetime.max.replace(tzinfo=UTC),
             _PRIORITY_RANK.get(item.priority, 1),
             item.title.casefold(),
         )

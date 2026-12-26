@@ -248,7 +248,7 @@ def toggle_bullet_lines(lines: list[str]) -> list[str]:
 
     out: list[str] = []
     for raw, parsed in zip(lines, parsed_list, strict=True):
-        if not raw.strip():
+        if len(lines) > 1 and not raw.strip():
             out.append(raw)
             continue
         prefix = f"{parsed.indent}{parsed.quote_prefix}"
@@ -268,7 +268,7 @@ def toggle_numbered_lines(lines: list[str]) -> list[str]:
     out: list[str] = []
     counter = 1
     for raw, parsed in zip(lines, parsed_list, strict=True):
-        if not raw.strip():
+        if len(lines) > 1 and not raw.strip():
             out.append(raw)
             continue
         prefix = f"{parsed.indent}{parsed.quote_prefix}"

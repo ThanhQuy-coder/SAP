@@ -25,6 +25,7 @@ from sap.apps.notepad.infrastructure import MarkdownItRenderer
 from sap.apps.notepad.presentation import NotepadModule
 from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
 from sap.apps.scheduler.presentation import SchedulerModule
+from sap.apps.scheduler.presentation.task_dialog import TaskEditorDialog
 from sap.apps.scratchpad.presentation import ScratchpadModule
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
@@ -431,3 +432,25 @@ def test_scheduler_visible_and_ctrl4_works_after_v112_settings_upgrade(
 
     scheduler.shutdown()
     shell.close()
+
+
+def test_todo_dialog_and_time_input(qtbot: QtBot) -> None:
+    """A to-do needs no time. Scheduled tasks accept picked and typed values."""
+    translator = Translator("en")
+    dialog = TaskEditorDialog(translator, todo=True)
+    qtbot.addWidget(dialog)
+    dialog.title_edit.setText("Review")
+    assert not dialog.due_edit.isEnabled()
+    dialog.save_btn.click()
+    assert dialog.form_data is not None and dialog.form_data.due_at == ""
+
+    timed = TaskEditorDialog(translator)
+    qtbot.addWidget(timed)
+    timed.title_edit.setText("Meeting")
+    timed.hour_combo.setCurrentIndex(14)
+    timed.minute_combo.setEditText("37")
+    timed.save_btn.click()
+    assert timed.form_data is not None
+    due = timed.form_data.due_at
+    assert isinstance(due, datetime)
+    assert (due.hour, due.minute) == (14, 37)

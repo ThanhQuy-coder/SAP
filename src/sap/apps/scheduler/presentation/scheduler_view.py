@@ -114,7 +114,7 @@ class SchedulerDashboardView(QWidget):
         self._filter_group = QButtonGroup(chips_host)
         self._filter_group.setExclusive(True)
         self._filter_buttons: dict[str, QPushButton] = {}
-        for bucket in ("all", "today", "upcoming", "overdue", "completed"):
+        for bucket in ("all", "todo", "today", "upcoming", "overdue", "completed"):
             btn = QPushButton(chips_host)
             btn.setObjectName("ToggleChipButton")
             btn.setCheckable(True)
@@ -260,7 +260,7 @@ class SchedulerDashboardView(QWidget):
         self.search_edit.selectAll()
 
     def set_bucket(self, bucket: str) -> None:
-        """Activate a dashboard filter bucket (all/today/upcoming/overdue/completed)."""
+        """Activate a dashboard filter bucket (all/todo/today/upcoming/overdue/completed)."""
         self._active_bucket = bucket
         btn = self._filter_buttons.get(bucket)
         if btn is not None:
@@ -301,7 +301,10 @@ class SchedulerDashboardView(QWidget):
             self.task_list.clear()
             for idx, task in enumerate(tasks):
                 cls_bucket = classify_task(task, now=now)
-                trigger_str = task.effective_trigger_dt().strftime("%Y-%m-%d %H:%M")
+                trigger = task.effective_trigger_dt()
+                trigger_str = (
+                    trigger.strftime("%Y-%m-%d %H:%M") if trigger else t("scheduler.filter_todo")
+                )
                 prio = t(f"scheduler.priority_{task.priority.value}")
                 rec = (
                     f" · {t(f'scheduler.recurrence_{task.recurrence.value}')}"
@@ -310,6 +313,7 @@ class SchedulerDashboardView(QWidget):
                 )
                 md_badge = f" · 📄 {Path(task.linked_md_path).name}" if task.linked_md_path else ""
                 prefix = {
+                    "todo": "☐",
                     "overdue": "🔴",
                     "today": "🟡",
                     "upcoming": "🔵",
@@ -388,14 +392,17 @@ class SchedulerDashboardView(QWidget):
         p = get_palette(self._theme_name)
 
         self.detail_title_lbl.setText(task.title)
-        due_str = parse_iso_datetime(task.due_at).strftime("%Y-%m-%d %H:%M")
-        trig_str = task.effective_trigger_dt().strftime("%Y-%m-%d %H:%M")
         prio = t(f"scheduler.priority_{task.priority.value}")
-        rec = t(f"scheduler.recurrence_{task.recurrence.value}")
         status_txt = t(f"scheduler.filter_{cls_bucket}")
-        meta = f"{status_txt} · {due_str} · {prio} · {rec}"
-        if task.snoozed_until and trig_str != due_str:
-            meta += f" ({t('scheduler.snoozed_to', time=trig_str)})"
+        meta = f"{status_txt} · {prio}"
+        trigger = task.effective_trigger_dt()
+        if trigger:
+            due_str = parse_iso_datetime(task.due_at).strftime("%Y-%m-%d %H:%M")
+            rec = t(f"scheduler.recurrence_{task.recurrence.value}")
+            meta = f"{status_txt} · {due_str} · {prio} · {rec}"
+            trig_str = trigger.strftime("%Y-%m-%d %H:%M")
+            if task.snoozed_until and trig_str != due_str:
+                meta += f" ({t('scheduler.snoozed_to', time=trig_str)})"
         self.detail_meta_lbl.setText(meta)
         if cls_bucket == "overdue":
             self.detail_meta_lbl.setStyleSheet(f"color: {p.danger}; font-weight: 700;")
@@ -420,13 +427,14 @@ class SchedulerDashboardView(QWidget):
         self.complete_btn.setText(
             t("scheduler.reopen_btn") if task.completed else t("scheduler.mark_done_btn")
         )
-        self.snooze_btn.setVisible(not task.completed)
+        self.snooze_btn.setVisible(not task.completed and bool(task.due_at))
 
     def open_new_task_dialog(self) -> None:
         """Open modal dialog to schedule a new work task."""
         dlg = TaskEditorDialog(
             self._translator,
             theme_name=self._theme_name,
+            todo=self._active_bucket == "todo",
             open_md_paths_cb=self._open_md_paths_cb,
             parent=self,
         )
@@ -440,6 +448,8 @@ class SchedulerDashboardView(QWidget):
                 recurrence=data.recurrence,
                 linked_md_path=data.linked_md_path,
             )
+            if not created.due_at or self._active_bucket == "todo":
+                self.set_bucket("all" if created.due_at else "todo")
             self.refresh_tasks(select_task_id=created.task_id)
             self.tasks_changed.emit()
 
@@ -456,7 +466,7 @@ class SchedulerDashboardView(QWidget):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.form_data is not None:
             data = dlg.form_data
-            self._service.update_task(
+            updated = self._service.update_task(
                 task.task_id,
                 title=data.title,
                 due_at=data.due_at,
@@ -465,6 +475,8 @@ class SchedulerDashboardView(QWidget):
                 recurrence=data.recurrence,
                 linked_md_path=data.linked_md_path,
             )
+            if bool(task.due_at) != bool(updated.due_at) and not updated.completed:
+                self.set_bucket("all" if updated.due_at else "todo")
             self.refresh_tasks(select_task_id=task.task_id)
             self.tasks_changed.emit()
 

@@ -733,7 +733,7 @@ class PlainCodeEditor(QPlainTextEdit):
         if (
             self._markdown_mode
             and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-            and mods == Qt.KeyboardModifier.NoModifier
+            and mods in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
             and self._try_smart_newline()
         ):
             event.accept()
@@ -765,9 +765,16 @@ class PlainCodeEditor(QPlainTextEdit):
             lines = self.toPlainText().splitlines()
             inside_code, _open_idx, _close_idx, _prefix = find_fenced_code_block(lines, blk_num)
         line_text = block.text()
-        pos_in_blk = cursor.positionInBlock()
+        if not line_text:
+            # After exiting an empty list item, advance exactly one block.
+            cursor.insertBlock()
+            self.setTextCursor(cursor)
+            return True
+
         parsed_before = parse_markdown_line(line_text)
-        prefix_slice = line_text[:pos_in_blk]
+        prefix = QTextCursor(cursor)
+        prefix.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        prefix_slice = prefix.selectedText()
 
         handled, insert_txt, clear_line = compute_smart_newline(
             prefix_slice,
@@ -778,12 +785,11 @@ class PlainCodeEditor(QPlainTextEdit):
 
         cursor.beginEditBlock()
         if clear_line:
-            cursor.setPosition(block.position())
-            cursor.setPosition(
-                block.position() + len(line_text),
-                QTextCursor.MoveMode.KeepAnchor,
+            # Remove the marker only, preserving any text after the caret.
+            cursor.movePosition(
+                QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor
             )
-            cursor.insertText("")
+            cursor.removeSelectedText()
             cursor.endEditBlock()
             self.setTextCursor(cursor)
             if parsed_before.list_kind == "ordered":

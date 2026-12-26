@@ -26,6 +26,13 @@ def _local_now() -> datetime:
     return datetime.now().astimezone()
 
 
+def _format_due(value: datetime | str) -> str:
+    """An empty string explicitly removes a schedule. Omitted updates preserve it."""
+    if value == "":
+        return ""
+    return format_iso_datetime(value if isinstance(value, datetime) else parse_iso_datetime(value))
+
+
 class SchedulerService:
     """Use-case service managing scheduled tasks and due notification polling."""
 
@@ -59,7 +66,7 @@ class SchedulerService:
         self,
         *,
         title: str,
-        due_at: datetime | str,
+        due_at: datetime | str = "",
         notes: str = "",
         priority: TaskPriority = TaskPriority.MEDIUM,
         recurrence: TaskRecurrence = TaskRecurrence.ONCE,
@@ -69,11 +76,7 @@ class SchedulerService:
         clean_title = title.strip()
         if not clean_title:
             raise ValueError("Task title cannot be empty")
-        due_iso = (
-            format_iso_datetime(due_at)
-            if isinstance(due_at, datetime)
-            else format_iso_datetime(parse_iso_datetime(due_at))
-        )
+        due_iso = _format_due(due_at)
         now_iso = format_iso_datetime(self._now_fn())
         task = ScheduledTask(
             task_id=str(uuid.uuid4()),
@@ -81,7 +84,7 @@ class SchedulerService:
             notes=notes.strip(),
             due_at=due_iso,
             priority=priority,
-            recurrence=recurrence,
+            recurrence=recurrence if due_iso else TaskRecurrence.ONCE,
             linked_md_path=linked_md_path.strip(),
             completed=False,
             completed_at=None,
@@ -114,17 +117,9 @@ class SchedulerService:
         if not new_title:
             raise ValueError("Task title cannot be empty")
 
-        due_changed = False
-        new_due = existing.due_at
-        if due_at is not None:
-            formatted = (
-                format_iso_datetime(due_at)
-                if isinstance(due_at, datetime)
-                else format_iso_datetime(parse_iso_datetime(due_at))
-            )
-            if formatted != existing.due_at:
-                new_due = formatted
-                due_changed = True
+        new_due = existing.due_at if due_at is None else _format_due(due_at)
+        due_changed = new_due != existing.due_at
+        new_recurrence = existing.recurrence if recurrence is None else recurrence
 
         updated = replace(
             existing,
@@ -132,7 +127,7 @@ class SchedulerService:
             notes=existing.notes if notes is None else notes.strip(),
             due_at=new_due,
             priority=existing.priority if priority is None else priority,
-            recurrence=existing.recurrence if recurrence is None else recurrence,
+            recurrence=new_recurrence if new_due else TaskRecurrence.ONCE,
             linked_md_path=(
                 existing.linked_md_path if linked_md_path is None else linked_md_path.strip()
             ),
@@ -160,11 +155,13 @@ class SchedulerService:
 
         now = self._now_fn()
         now_iso = format_iso_datetime(now)
-        next_dt = compute_next_occurrence(
-            parse_iso_datetime(existing.due_at),
-            existing.recurrence,
-            after=now,
-        )
+        next_dt = None
+        if existing.due_at:
+            next_dt = compute_next_occurrence(
+                parse_iso_datetime(existing.due_at),
+                existing.recurrence,
+                after=now,
+            )
         if next_dt is not None:
             updated = replace(
                 existing,
@@ -209,6 +206,8 @@ class SchedulerService:
         existing = self._tasks.get(task_id)
         if existing is None:
             raise KeyError(f"Unknown task_id: {task_id}")
+        if not existing.due_at:
+            return replace(existing)
         clamped = max(1, min(1440, int(minutes)))
         now = self._now_fn()
         target = now + timedelta(minutes=clamped)

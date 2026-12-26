@@ -194,3 +194,30 @@ def test_windows_autostart_hkcu_registry_preserves_other_run_entries() -> None:
     assert backend.get_named_value(WINDOWS_RUN_SUBKEY, WINDOWS_RUN_VALUE_NAME) is None
     assert is_windows_autostart_enabled(backend=backend) is False
     assert backend.get_named_value(WINDOWS_RUN_SUBKEY, "OtherWorkApp") == '"C:\\Tools\\other.exe"'
+
+
+def test_unscheduled_todo_lifecycle(tmp_path: Path) -> None:
+    """To-dos survive reload and only trigger while scheduled."""
+    now = datetime.now().astimezone()
+    svc = SchedulerService(JsonTaskStoreAdapter(tmp_path), now_fn=lambda: now)
+    task = svc.create_task(title="Review")
+    svc.create_task(title="Later", due_at=now + timedelta(days=1))
+    svc.reload()
+    assert svc.filtered_tasks("todo", "review") == [task]
+    assert svc.dashboard_counts().total_active == 2
+    assert svc.dashboard_counts().upcoming == 1
+    assert svc.dashboard_counts().todo == 1
+    assert not svc.poll_due_tasks()
+    assert svc.snooze_task(task.task_id) == task
+    svc.complete_task(task.task_id)
+    assert not svc.filtered_tasks("todo")
+    svc.reopen_task(task.task_id)
+    svc.update_task(task.task_id, due_at=now, recurrence=TaskRecurrence.DAILY)
+    assert len(svc.poll_due_tasks()) == 1
+    svc.snooze_task(task.task_id)
+    cleared = svc.update_task(task.task_id, due_at="")
+    assert cleared.last_notified_at is None and cleared.snoozed_until is None
+    assert cleared.recurrence == TaskRecurrence.ONCE
+    svc.reload()
+    assert svc.filtered_tasks("todo") == [cleared]
+    assert not svc.poll_due_tasks()

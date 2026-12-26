@@ -67,7 +67,7 @@ class ScheduledTask:
     task_id: str
     title: str
     notes: str
-    due_at: str
+    due_at: str  # Empty for an unscheduled to-do.
     priority: TaskPriority = TaskPriority.MEDIUM
     recurrence: TaskRecurrence = TaskRecurrence.ONCE
     linked_md_path: str = ""
@@ -78,8 +78,10 @@ class ScheduledTask:
     created_at: str = ""
     updated_at: str = ""
 
-    def effective_trigger_dt(self) -> datetime:
+    def effective_trigger_dt(self) -> datetime | None:
         """Return active trigger datetime (snoozed_until if later than due_at)."""
+        if not self.due_at:
+            return None
         due_dt = parse_iso_datetime(self.due_at)
         if self.snoozed_until:
             try:
@@ -112,9 +114,10 @@ class ScheduledTask:
     def from_dict(cls, data: dict[str, object]) -> ScheduledTask:
         """Deserialize a ScheduledTask safely from a JSON dict."""
         due_raw = str(data.get("due_at", "")).strip()
-        if not due_raw:
+        if "due_at" not in data:
             raise ValueError("Missing due_at")
-        parse_iso_datetime(due_raw)
+        if due_raw:
+            parse_iso_datetime(due_raw)
 
         title = str(data.get("title", "")).strip()
         if not title:
@@ -154,3 +157,4 @@ class DashboardCounts:
     overdue: int
     completed: int
     total_active: int
+    todo: int = 0

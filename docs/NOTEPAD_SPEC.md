@@ -151,6 +151,7 @@
     * `[Link text](url)` và `![Alt](img)`, `- [ ]` / `- [x]` Task list checkbox.
 * **Gutter & Hỗ trợ gõ nhanh:**
   * Cột số dòng (Line Numbers) co giãn theo số chữ số, tô sáng dòng con trỏ đang đứng.
+  * **Thoát danh sách bằng Enter:** Chọn danh sách gạch đầu dòng hoặc đánh số trên dòng trống để bắt đầu. Sau khi nhập nội dung dòng 1, Enter lần đầu tạo mục trên dòng 2, lần hai xóa dấu mục rỗng và giữ con trỏ trên dòng 2, lần ba chuyển đến dòng 3.
   * **Smart List Continuation & Auto-Renumbering (`Enter`, `Tab`/`Shift+Tab`):** Tự động nối tiền tố `- `, `* `, `+ `, `> `, `- [ ] `, hoặc `1. ` → `2. ` ở dòng mới; khi nhấn `Enter` giữa danh sách đánh số, thoát dòng trống giữa danh sách hoặc thụt/giảm lề (`Tab`/`Shift+Tab`), tự động đánh lại số thứ tự cùng cấp một cách nhất quán (bỏ qua bên trong khối mã fenced).
   * **Code Block đa dòng thông minh:** Nhấn nút **Code Block** tạo khối ```` ```\n\n\n``` ```` đa dòng sạch sẽ (hoặc bọc vùng chọn đa dòng / tháo fence khi con trỏ đã ở trong block); nhấn `Enter` bên trong Code Block giữ nguyên thụt lề code và không kích hoạt tiền tố Markdown (`- `, `> `, `1.`); nhấn `Ctrl+Enter` bên trong Code Block để thoát xuống dưới block.
   * **Auto-Pairing & Selection Wrap:** Tự động đóng cặp `**`, `*`, `` ` ``, `[ ]`, `( )`, `" "` khi gõ; nếu đang bôi đen đoạn text rồi bấm cặp ký tự hoặc nhấn phím tắt (`Ctrl+B`, `Ctrl+I`, `` Ctrl+` ``), tự động bọc đoạn text thay vì xóa mất.
@@ -232,8 +233,10 @@ Module tiện ích lập trình viên 100% offline gồm 3 tab độc lập:
 Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridge 100%** với Password Vault:
 
 * **Lưu trữ độc lập:** Tệp JSON `%LOCALAPPDATA%\SAP\scheduler\tasks.json` ghi atomic (`.tmp` + `fsync` + `os.replace`).
-* **Lược đồ công việc (`ScheduledTask`):** Tiêu đề, ghi chú mô tả việc cần làm, mốc thời gian địa phương (`due_at`), mức ưu tiên (`Thấp / Trung bình / Cao`), chu kỳ lặp (`Một lần / Hàng ngày / Ngày làm việc T2–T6 / Hàng tuần`), và **đường dẫn tệp `.md` liên kết** (chọn từ đĩa, chọn nhanh từ các tab `.md` đang mở trong Notepad, hoặc tạo mới `.md` theo mẫu có sẵn).
-* **Dashboard & Badge:** Phân nhóm *Tất cả / Hôm nay / Sắp tới / Quá hạn / Đã hoàn thành*, thẻ KPI đếm nhanh, tìm kiếm theo từ khóa, khung **xem trước nội dung `.md`** ngay tại Dashboard và nút **Mở tệp `.md`** để chuyển sang `NotepadModule` và mở đúng tệp đó.
+* **Cần làm (To-do)** cho phép lưu việc chỉ với tiêu đề. Tạo việc từ bộ lọc này sẽ chọn sẵn chế độ không hẹn giờ. Việc chưa đặt lịch có `due_at` là chuỗi rỗng, được tính vào tổng đang hoạt động và không có chu kỳ lặp, thông báo hay hoãn nhắc. Đánh dấu hoàn thành sẽ chuyển việc sang nhóm Đã hoàn thành.
+* **Đặt lịch** bằng cách bỏ chọn Cần làm khi tạo hoặc sửa việc. Chọn ngày từ lịch hoặc nhập trực tiếp, chọn hoặc nhập giờ (00–23) và phút (00–59). Khi bỏ lịch, hệ thống xóa trạng thái hoãn và lần nhắc trước.
+* **Lược đồ công việc (`ScheduledTask`):** Tiêu đề, ghi chú mô tả việc cần làm, mốc thời gian địa phương tùy chọn (`due_at`), mức ưu tiên (`Thấp / Trung bình / Cao`), chu kỳ lặp (`Một lần / Hàng ngày / Ngày làm việc T2–T6 / Hàng tuần`), và **đường dẫn tệp `.md` liên kết** (chọn từ đĩa, chọn nhanh từ các tab `.md` đang mở trong Notepad, hoặc tạo mới `.md` theo mẫu có sẵn).
+* **Dashboard & Badge:** Phân nhóm *Tất cả / Cần làm / Hôm nay / Sắp tới / Quá hạn / Đã hoàn thành*, thẻ KPI đếm nhanh, tìm kiếm theo từ khóa, khung **xem trước nội dung `.md`** ngay tại Dashboard và nút **Mở tệp `.md`** để chuyển sang `NotepadModule` và mở đúng tệp đó.
 * **Nhắc việc nền & System Tray:** `QTimer` (chu kỳ `5s`, chỉ đánh thức `poll_due_tasks()` phát tín hiệu duy nhất 1 lần cho mỗi lần đến hạn) kích hoạt thông báo **Windows System Tray (`QSystemTrayIcon`)** và **Reminder Popup** không chặn (hiện ghi chú, xem trước `.md`, nút `Mở .md`, `Hoàn thành`, `Hoãn 5 / 15 / 30 phút`). Hỗ trợ tùy chọn *Thu nhỏ về khay hệ thống khi đóng* và *Khởi động cùng Windows* qua HKCU `Run` (`--minimized`).
 
 ---

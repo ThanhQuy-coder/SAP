@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QDateTime, QSize, QTime
+from PySide6.QtCore import QDate, QSize
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
-    QDateTimeEdit,
+    QDateEdit,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -40,7 +41,7 @@ class TaskFormData:
     """Validated values captured from TaskEditorDialog."""
 
     title: str
-    due_at: datetime
+    due_at: datetime | str
     notes: str
     priority: TaskPriority
     recurrence: TaskRecurrence
@@ -56,6 +57,7 @@ class TaskEditorDialog(QDialog):
         *,
         theme_name: str = "dark",
         existing: ScheduledTask | None = None,
+        todo: bool = False,
         open_md_paths_cb: Callable[[], list[Path]] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -81,10 +83,24 @@ class TaskEditorDialog(QDialog):
         self.title_lbl = QLabel(self)
         self.title_edit = QLineEdit(self)
 
+        self.todo_check = QCheckBox(self)
         self.due_lbl = QLabel(self)
-        self.due_edit = QDateTimeEdit(self)
-        self.due_edit.setDisplayFormat("yyyy-MM-dd HH:mm")
+        self.due_edit = QDateEdit(self)
+        self.due_edit.setDisplayFormat("yyyy-MM-dd")
         self.due_edit.setCalendarPopup(True)
+        self.hour_combo = QComboBox(self)
+        self.minute_combo = QComboBox(self)
+        time_row = QHBoxLayout()
+        time_row.addWidget(self.due_edit, 1)
+        for combo, count in ((self.hour_combo, 24), (self.minute_combo, 60)):
+            combo.setEditable(True)
+            combo.setCompleter(None)
+            combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            combo.addItems([f"{i:02d}" for i in range(count)])
+            combo.setMaxVisibleItems(12)
+            time_row.addWidget(combo)
+            if combo is self.hour_combo:
+                time_row.addWidget(QLabel(":", self))
 
         self.priority_lbl = QLabel(self)
         self.priority_combo = QComboBox(self)
@@ -135,7 +151,8 @@ class TaskEditorDialog(QDialog):
         self.notes_edit.setMaximumHeight(140)
 
         form.addRow(self.title_lbl, self.title_edit)
-        form.addRow(self.due_lbl, self.due_edit)
+        form.addRow(self.todo_check)
+        form.addRow(self.due_lbl, time_row)
         form.addRow(self.priority_lbl, self.priority_combo)
         form.addRow(self.recurrence_lbl, self.recurrence_combo)
         form.addRow(self.md_lbl, md_wrap)
@@ -158,15 +175,16 @@ class TaskEditorDialog(QDialog):
         btn_row.addWidget(self.save_btn)
         root.addLayout(btn_row)
 
+        due_dt = (
+            parse_iso_datetime(existing.due_at)
+            if existing and existing.due_at
+            else datetime.now().astimezone() + timedelta(minutes=30)
+        )
+        self.due_edit.setDate(QDate(due_dt.year, due_dt.month, due_dt.day))
+        self.hour_combo.setCurrentIndex(due_dt.hour)
+        self.minute_combo.setCurrentIndex(due_dt.minute)
         if existing is not None:
             self.title_edit.setText(existing.title)
-            due_dt = parse_iso_datetime(existing.due_at).replace(tzinfo=None)
-            self.due_edit.setDateTime(
-                QDateTime(
-                    QDate(due_dt.year, due_dt.month, due_dt.day),
-                    QTime(due_dt.hour, due_dt.minute, 0),
-                )
-            )
             p_idx = self.priority_combo.findData(existing.priority.value)
             if p_idx >= 0:
                 self.priority_combo.setCurrentIndex(p_idx)
@@ -176,17 +194,11 @@ class TaskEditorDialog(QDialog):
             self.md_path_edit.setText(existing.linked_md_path)
             self.notes_edit.setPlainText(existing.notes)
         else:
-            default_dt = (datetime.now().astimezone() + timedelta(minutes=30)).replace(
-                second=0, microsecond=0, tzinfo=None
-            )
-            self.due_edit.setDateTime(
-                QDateTime(
-                    QDate(default_dt.year, default_dt.month, default_dt.day),
-                    QTime(default_dt.hour, default_dt.minute, 0),
-                )
-            )
             self.priority_combo.setCurrentIndex(1)
             self.recurrence_combo.setCurrentIndex(0)
+
+        self.todo_check.toggled.connect(self._set_todo)
+        self.todo_check.setChecked(not existing.due_at if existing else todo)
 
         self.browse_md_btn.clicked.connect(self._on_browse_md)
         self.create_md_btn.clicked.connect(self._on_create_md)
@@ -196,6 +208,12 @@ class TaskEditorDialog(QDialog):
 
         self._translator.language_changed.connect(self.retranslate_ui)
         self.retranslate_ui()
+
+    def _set_todo(self, checked: bool) -> None:
+        self.due_edit.setEnabled(not checked)
+        self.hour_combo.setEnabled(not checked)
+        self.minute_combo.setEnabled(not checked)
+        self.recurrence_combo.setEnabled(not checked)
 
     def retranslate_ui(self) -> None:
         """Refresh localized form labels."""
@@ -208,6 +226,9 @@ class TaskEditorDialog(QDialog):
         self.setWindowTitle(t(title_key))
         self.title_lbl.setText(t("scheduler.field_title"))
         self.title_edit.setPlaceholderText(t("scheduler.field_title_placeholder"))
+        self.todo_check.setText(t("scheduler.no_schedule"))
+        self.hour_combo.setAccessibleName(t("scheduler.hour"))
+        self.minute_combo.setAccessibleName(t("scheduler.minute"))
         self.due_lbl.setText(t("scheduler.field_due"))
         self.priority_lbl.setText(t("scheduler.field_priority"))
         self.priority_combo.setItemText(0, t("scheduler.priority_low"))
@@ -276,12 +297,24 @@ class TaskEditorDialog(QDialog):
             )
             return
 
-        qdt = self.due_edit.dateTime()
-        py_dt = qdt.toPython()
-        if not isinstance(py_dt, datetime):
-            py_dt = datetime.now()
-        local_tz = datetime.now().astimezone().tzinfo
-        aware_dt = py_dt.replace(second=0, microsecond=0, tzinfo=local_tz)
+        aware_dt: datetime | str = ""
+        if not self.todo_check.isChecked():
+            date = self.due_edit.date()
+            try:
+                aware_dt = datetime(
+                    date.year(),
+                    date.month(),
+                    date.day(),
+                    int(self.hour_combo.currentText()),
+                    int(self.minute_combo.currentText()),
+                ).astimezone()
+            except (ValueError, OverflowError):
+                QMessageBox.warning(
+                    self,
+                    self._translator.t("errors.title"),
+                    self._translator.t("scheduler.bad_time"),
+                )
+                return
 
         self.form_data = TaskFormData(
             title=title,

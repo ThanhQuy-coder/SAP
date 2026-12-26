@@ -323,3 +323,21 @@ def _find_item_by_name(parent: QTreeWidgetItem, name: str) -> QTreeWidgetItem | 
         if child.text(0) == name:
             return child
     return None
+
+
+@pytest.mark.parametrize(("marker", "next_marker"), [("- ", "- "), ("1. ", "2. ")])
+def test_three_enters_after_list_item(qtbot: QtBot, marker: str, next_marker: str) -> None:
+    """Continue, remove the empty marker, then move to the third line."""
+    ed = PlainCodeEditor(theme_name="dark", markdown_mode=True)
+    qtbot.addWidget(ed)
+    if marker == "- ":
+        ed.toggle_bullet_list()
+    else:
+        ed.toggle_numbered_list()
+    ed.insertPlainText("Alpha")
+    first = marker + "Alpha"
+    for suffix, row in [("\n" + next_marker, 1), ("\n", 1), ("\n\n", 2)]:
+        _send_key(ed, Qt.Key.Key_Return, text="\r")
+        assert ed.toPlainText() == first + suffix
+        assert ed.textCursor().blockNumber() == row
+        assert not ed.textCursor().hasSelection()
