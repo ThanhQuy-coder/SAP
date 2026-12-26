@@ -42,20 +42,20 @@ def build_notepad_qss(theme_name: str) -> str:
     p = get_palette(theme_name)
     is_dark = p.name == "dark"
 
-    canvas_bg = "#0f1420" if is_dark else "#fbfcfe"
-    preview_bg = "#111726" if is_dark else "#ffffff"
-    chrome_bg = "#141b2b" if is_dark else "#f1f5f9"
-    surface_subtle = "#1c263c" if is_dark else "#e6ecf4"
-    chip_bg = "#1a2338" if is_dark else "#ffffff"
-    chip_border = "#2d3b59" if is_dark else "#cbd5e1"
-    divider = "#25314b" if is_dark else "#e2e8f0"
-    active_tint = "rgba(59, 130, 246, 0.22)" if is_dark else "rgba(37, 99, 235, 0.12)"
-    hover_chip_fg = "#ffffff" if is_dark else "#1d4ed8"
+    canvas_bg = "#10151b" if is_dark else "#fbfcfe"
+    preview_bg = "#151d25" if is_dark else "#ffffff"
+    chrome_bg = "#19212b" if is_dark else "#f1f5f9"
+    surface_subtle = "#253340" if is_dark else "#e6ecf4"
+    chip_bg = "#19212b" if is_dark else "#ffffff"
+    chip_border = "#344150" if is_dark else "#cbd5e1"
+    divider = "#344150" if is_dark else "#e2e8f0"
+    active_tint = "rgba(115, 228, 193, 0.22)" if is_dark else "rgba(22, 85, 189, 0.12)"
+    hover_chip_fg = "#ffffff" if is_dark else "#1655bd"
     code_chip_fg = "#fbbf24" if is_dark else "#b45309"
     saved_bg = "rgba(16, 185, 129, 0.14)" if is_dark else "rgba(5, 150, 105, 0.12)"
     saved_fg = "#6ee7b7" if is_dark else "#047857"
-    saving_bg = "rgba(59, 130, 246, 0.16)" if is_dark else "rgba(37, 99, 235, 0.12)"
-    saving_fg = "#93c5fd" if is_dark else "#1d4ed8"
+    saving_bg = "rgba(115, 228, 193, 0.16)" if is_dark else "rgba(22, 85, 189, 0.12)"
+    saving_fg = "#97efd4" if is_dark else "#1655bd"
     dirty_bg = "rgba(245, 158, 11, 0.16)" if is_dark else "rgba(217, 119, 6, 0.12)"
     dirty_fg = "#fcd34d" if is_dark else "#b45309"
 
@@ -96,6 +96,7 @@ def build_notepad_qss(theme_name: str) -> str:
         font-weight: 600;
     }}
     QPushButton#NpPrimaryPill:hover {{
+        color: {p.bg_primary if is_dark else "#ffffff"};
         background-color: {p.accent};
     }}
 
@@ -261,7 +262,7 @@ def build_notepad_qss(theme_name: str) -> str:
         color: #ffffff;
     }}
     QWidget#NotepadWorkspace QMenu::item:pressed {{
-        background-color: {p.accent};
+        background-color: {p.accent_hover};
         color: #ffffff;
     }}
     QWidget#NotepadWorkspace QMenu::item:disabled {{

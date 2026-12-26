@@ -59,6 +59,7 @@ class MarkdownTabPane(QWidget):
         self.splitter.setObjectName("NpEditorSplitter")
         self.splitter.setHandleWidth(5)
         self.splitter.setChildrenCollapsible(False)
+        self.paper_mode = False
         self.preview = MarkdownPreviewPane(self.splitter)
         self.splitter.addWidget(self.editor)
         self.splitter.addWidget(self.preview)
@@ -155,13 +156,28 @@ class MarkdownTabPane(QWidget):
         self.set_view_mode(next_mode)
         return next_mode
 
-    def refresh_preview_now(self) -> None:
+    def set_paper_mode(self, enabled: bool) -> None:
+        """Keep paper styling local to this tab and preserve the preview position."""
+        bar = self.preview.verticalScrollBar()
+        ratio = bar.value() / max(1, bar.maximum())
+        self.paper_mode = enabled
+        self.preview.setStyleSheet(
+            "QTextBrowser#MarkdownPreview { background: #fffdf7; color: #332d27; padding: 22px; }"
+            if enabled
+            else ""
+        )
+        if self._view_mode is ViewMode.EDIT and enabled:
+            self.set_view_mode(ViewMode.PREVIEW)
+            return
+        self.refresh_preview_now(scroll_ratio=ratio)
+
+    def refresh_preview_now(self, *, scroll_ratio: float | None = None) -> None:
         """Render active editor Markdown into QTextBrowser immediately or via QThreadPool."""
         if self._view_mode is ViewMode.EDIT:
             return
         text = self.editor.toPlainText()
-        theme = self._theme_name
-        ratio = self._current_editor_scroll_ratio()
+        theme = "paper" if self.paper_mode else self._theme_name
+        ratio = self._current_editor_scroll_ratio() if scroll_ratio is None else scroll_ratio
 
         self._render_generation += 1
         gen = self._render_generation

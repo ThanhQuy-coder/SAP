@@ -80,6 +80,16 @@ def test_markdown_split_preview_toolbar_links_and_async_large_file(
         assert md_pane.view_mode is ViewMode.SPLIT
         assert "Main Doc" in md_pane.preview.toPlainText()
 
+        original = md_pane.editor.toPlainText()
+        view.paper_action.trigger()
+        assert md_pane.paper_mode and "Georgia" in md_pane.preview.toHtml()
+        view.tabs.setCurrentIndex(1)
+        assert not view.paper_action.isVisible() and not txt_pane.paper_mode
+        view.tabs.setCurrentIndex(0)
+        assert view.paper_action.isChecked()
+        view.paper_action.trigger()
+        assert not md_pane.paper_mode and md_pane.editor.toPlainText() == original
+
         # Cycle mode Split -> Preview -> Edit
         assert view.cycle_active_view_mode() is ViewMode.PREVIEW
         assert md_pane.editor.isVisible() is False

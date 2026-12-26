@@ -6,8 +6,10 @@ import html
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QButtonGroup,
     QCheckBox,
     QFrame,
@@ -15,6 +17,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTabWidget,
     QTextBrowser,
@@ -73,10 +77,12 @@ class ScratchpadModule(QWidget):
         root.setSpacing(8)
 
         self.header_lbl = QLabel(self)
-        self.header_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
+        self.header_lbl.setWordWrap(True)
+        self.header_lbl.setObjectName("WorkspaceHeading")
         root.addWidget(self.header_lbl)
 
         self.mode_tabs = QTabWidget(self)
+        self.mode_tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         root.addWidget(self.mode_tabs, stretch=1)
 
         # Tab 0: Quick Transforms (preserves existing widget attributes)
@@ -87,7 +93,9 @@ class ScratchpadModule(QWidget):
 
         actions_host = QWidget(self.transforms_tab)
         actions_host.setObjectName("TransparentRow")
-        flow = FlowLayout(actions_host, margin=0, h_spacing=6, v_spacing=6)
+        self._tool_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, actions_host)
+        self._tool_layout.setContentsMargins(0, 0, 0, 0)
+        self._tool_layout.setSpacing(6)
 
         self.json_fmt_btn = QPushButton(actions_host)
         self.json_min_btn = QPushButton(actions_host)
@@ -113,9 +121,16 @@ class ScratchpadModule(QWidget):
             self.swap_btn,
         ):
             btn.setObjectName("ToggleChipButton")
-            flow.addWidget(btn)
-
-        t_layout.addWidget(actions_host)
+            self._tool_layout.addWidget(btn)
+        self._tool_layout.addStretch()
+        self._tool_scroll = QScrollArea(self.transforms_tab)
+        self._tool_scroll.setWidgetResizable(True)
+        self._tool_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._tool_scroll.setWidget(actions_host)
+        self._tool_scroll.setObjectName("ToolShelf")
+        self._work_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._work_layout.addWidget(self._tool_scroll)
+        t_layout.addLayout(self._work_layout, stretch=1)
 
         splitter = QSplitter(Qt.Orientation.Horizontal, self.transforms_tab)
         splitter.setChildrenCollapsible(False)
@@ -128,9 +143,10 @@ class ScratchpadModule(QWidget):
         splitter.addWidget(self.output_edit)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 1)
-        t_layout.addWidget(splitter, stretch=1)
+        self._work_layout.addWidget(splitter, stretch=1)
 
         self.status_lbl = QLabel(self.transforms_tab)
+        self.status_lbl.setWordWrap(True)
         self.status_lbl.setObjectName("MutedLabel")
         t_layout.addWidget(self.status_lbl)
 
@@ -151,8 +167,8 @@ class ScratchpadModule(QWidget):
         j_layout.setContentsMargins(8, 10, 8, 8)
         j_layout.setSpacing(8)
 
-        jwt_actions = QHBoxLayout()
-        jwt_actions.setSpacing(8)
+        jwt_bar = QWidget(self.jwt_tab)
+        jwt_actions = FlowLayout(jwt_bar, margin=0, h_spacing=8, v_spacing=6)
         self.jwt_input_lbl = QLabel(self.jwt_tab)
         self.jwt_copy_header_btn = QPushButton(self.jwt_tab)
         self.jwt_copy_header_btn.setObjectName("ToggleChipButton")
@@ -161,11 +177,10 @@ class ScratchpadModule(QWidget):
         self.jwt_clear_btn = QPushButton(self.jwt_tab)
         self.jwt_clear_btn.setObjectName("ToggleChipButton")
         jwt_actions.addWidget(self.jwt_input_lbl)
-        jwt_actions.addStretch()
         jwt_actions.addWidget(self.jwt_copy_header_btn)
         jwt_actions.addWidget(self.jwt_copy_payload_btn)
         jwt_actions.addWidget(self.jwt_clear_btn)
-        j_layout.addLayout(jwt_actions)
+        j_layout.addWidget(jwt_bar)
 
         self.jwt_input_edit = QPlainTextEdit(self.jwt_tab)
         self.jwt_input_edit.setObjectName("CodeEditor")
@@ -187,6 +202,7 @@ class ScratchpadModule(QWidget):
         self.jwt_exp_val = QLabel(self.jwt_claims_card)
         self.jwt_nbf_val = QLabel(self.jwt_claims_card)
         for lbl in (self.jwt_alg_val, self.jwt_iat_val, self.jwt_exp_val, self.jwt_nbf_val):
+            lbl.setWordWrap(True)
             lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             claims_row.addWidget(lbl)
         claims_row.addStretch()
@@ -226,6 +242,7 @@ class ScratchpadModule(QWidget):
         j_layout.addWidget(jwt_split, stretch=1)
 
         self.jwt_offline_lbl = QLabel(self.jwt_tab)
+        self.jwt_offline_lbl.setWordWrap(True)
         self.jwt_offline_lbl.setObjectName("MutedLabel")
         j_layout.addWidget(self.jwt_offline_lbl)
 
@@ -331,6 +348,7 @@ class ScratchpadModule(QWidget):
         self.diff_swap_btn.clicked.connect(self._swap_diff_inputs)
         self.diff_clear_btn.clicked.connect(self._clear_diff_inputs)
 
+        self._editor_splits = (splitter, jwt_split, diff_inputs)
         self.mode_tabs.addTab(self.transforms_tab, "")
         self.mode_tabs.addTab(self.jwt_tab, "")
         self.mode_tabs.addTab(self.diff_tab, "")
@@ -444,6 +462,20 @@ class ScratchpadModule(QWidget):
     def shutdown(self) -> None:
         """Stop debounce timers cleanly on shutdown."""
         self._diff_timer.stop()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        compact = self.width() < 830
+        direction = QBoxLayout.Direction
+        self._work_layout.setDirection(direction.TopToBottom if compact else direction.LeftToRight)
+        self._tool_layout.setDirection(direction.LeftToRight if compact else direction.TopToBottom)
+        self._tool_scroll.setMinimumWidth(0 if compact else 210)
+        self._tool_scroll.setMaximumWidth(16777215 if compact else 210)
+        self._tool_scroll.setMinimumHeight(64 if compact else 0)
+        self._tool_scroll.setMaximumHeight(64 if compact else 16777215)
+        orientation = Qt.Orientation.Vertical if compact else Qt.Orientation.Horizontal
+        for splitter in self._editor_splits:
+            splitter.setOrientation(orientation)
 
     def retranslate_ui(self) -> None:
         """Refresh localized strings."""

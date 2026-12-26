@@ -91,8 +91,11 @@ def test_markdown_renderer_gfm_theme_and_xss_sanitization() -> None:
     assert "&#9744;" in dark_html
     assert "&#9745;" in dark_html
     assert "<blockquote>" in dark_html
-    assert "#0f172a" in light_html
-    assert "#e6edf3" in dark_html
+    assert "#182a42" in light_html
+    assert "#eff5fc" in dark_html
+    paper_html = renderer.render_html(md, theme_name="paper")
+    assert "#fffdf7" in paper_html and "#332d27" in paper_html
+    assert "Georgia" in paper_html
 
     # Raw script/iframe/event-handlers and remote images must not execute or leak IP
     assert "<script" not in dark_html.lower()

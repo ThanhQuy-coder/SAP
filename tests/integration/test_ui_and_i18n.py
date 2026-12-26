@@ -446,7 +446,16 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
         # Table renders clean formatted timestamp without +00:00 and readable columns
         assert vv.search_edit.width() >= 200
         assert vv.table.width() >= 300
+        assert vv.table.isVisible() and not vv.detail_card.isVisible()
+        selected = vv.table.currentRow()
+        _, list_btn, details_btn = vv.workspace_splitter.buttons
+        details_btn.click()
+        QApplication.processEvents()
+        assert vv.detail_card.isVisible() and not vv.table.isVisible()
         assert vv.detail_card.width() >= 280
+        list_btn.click()
+        QApplication.processEvents()
+        assert vv.table.isVisible() and vv.table.currentRow() == selected
         updated_cell = vv.table.item(0, 4)
         assert updated_cell is not None
         assert "+00:00" not in updated_cell.text()
@@ -472,6 +481,8 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
             if b.isVisible()
         }
         assert len(desktop_ys) == 1
+        assert vv.table.isVisible() and vv.table.width() >= 300
+        assert vv.detail_card.isVisible() and vv.detail_card.width() >= 280
         window._on_quick_theme("light")
         assert not vv.new_btn.icon().isNull()
         assert not vv.lock_btn.icon().isNull()

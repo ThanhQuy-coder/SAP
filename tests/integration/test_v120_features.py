@@ -454,3 +454,54 @@ def test_todo_dialog_and_time_input(qtbot: QtBot) -> None:
     due = timed.form_data.due_at
     assert isinstance(due, datetime)
     assert (due.hour, due.minute) == (14, 37)
+
+
+def test_scratchpad_preserves_input_when_resized(qtbot: QtBot) -> None:
+    """Changing the tool shelf layout must not recreate or transform user data."""
+    translator = Translator("en")
+    mod = ScratchpadModule(translator=translator, settings=AppSettings())
+    qtbot.addWidget(mod)
+    mod.resize(1280, 720)
+    mod.show()
+    mod.input_edit.setPlainText("local draft")
+    for width, orientation in (
+        (1280, Qt.Orientation.Horizontal),
+        (640, Qt.Orientation.Vertical),
+        (1280, Qt.Orientation.Horizontal),
+    ):
+        mod.resize(width, 720)
+        QApplication.processEvents()
+        assert mod._editor_splits[0].orientation() == orientation
+        assert mod.input_edit.toPlainText() == "local draft"
+        assert mod.output_edit.isReadOnly()
+
+
+def test_scheduler_responsive_selection(qtbot: QtBot, tmp_path: Path) -> None:
+    """Changing detail visibility preserves the selected task, filter and language."""
+    translator = Translator("en")
+    mod = SchedulerModule(
+        translator=translator,
+        settings=AppSettings(),
+        store_dir=tmp_path,
+        open_note_cb=lambda _: None,
+        open_md_paths_cb=list,
+    )
+    qtbot.addWidget(mod)
+    task = mod.service.create_task(title="Review")
+    view = mod.dashboard_view
+    view.set_bucket("todo")
+    mod.resize(800, 700)
+    mod.show()
+    QApplication.processEvents()
+    listing, details = view.workspace_splitter.buttons
+    assert view.task_list.isVisible() and not view.detail_card.isVisible()
+    details.click()
+    assert view.detail_card.isVisible() and view.detail_title_lbl.text() == task.title
+    translator.set_language("vi")
+    assert listing.text() == translator.t("platform.list")
+    listing.click()
+    mod.resize(1366, 768)
+    QApplication.processEvents()
+    assert view.task_list.isVisible() and view.detail_card.isVisible()
+    assert view.task_list.currentRow() == 0 and view.task_list.count() == 1
+    assert not view.snooze_btn.isVisible()

@@ -283,6 +283,15 @@
     "col_flags": "Cảnh báo"
   },
   "platform": {
+    "rail_commands": "Bảng lệnh",
+    "rail_theme": "Giao diện",
+    "rail_settings": "Cài đặt",
+    "rail_help": "Trợ giúp",
+    "paper": "Nền giấy khi đọc",
+    "categories": "Danh mục",
+    "list": "Danh sách",
+    "details": "Chi tiết",
+    "panels": "Các vùng hiển thị",
     "module_vault": "Kho mật khẩu (Vault)",
     "module_notepad": "Notepad Markdown",
     "module_scratchpad": "Dev Scratchpad",

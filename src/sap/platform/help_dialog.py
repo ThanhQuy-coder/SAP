@@ -44,7 +44,7 @@ class HelpDialog(QDialog):
         header.setSpacing(10)
         self.icon_lbl = QLabel(self)
         self.title_lbl = QLabel(self)
-        self.title_lbl.setStyleSheet("font-size: 17px; font-weight: 700;")
+        self.title_lbl.setObjectName("WorkspaceHeading")
         self.subtitle_lbl = QLabel(self)
         self.subtitle_lbl.setObjectName("MutedLabel")
         self.subtitle_lbl.setWordWrap(True)

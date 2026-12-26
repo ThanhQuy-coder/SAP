@@ -229,6 +229,9 @@ class NotepadWorkspaceView(QWidget):
         self.more_btn = QPushButton(self.header_bar)
         self.more_btn.setObjectName("NpGhostBtn")
         self.more_menu = QMenu(self.more_btn)
+        self.paper_action = self.more_menu.addAction("")
+        self.paper_action.setCheckable(True)
+        self.paper_action.triggered.connect(self._toggle_paper)
         self.compact_open_act = self.more_menu.addAction("")
         self.compact_find_act = self.more_menu.addAction("")
         self.compact_view_menu = QMenu(self.more_menu)
@@ -791,6 +794,12 @@ class NotepadWorkspaceView(QWidget):
         """Open sidebar on the Find in Files tab and focus query box."""
         self.set_sidebar_visible(True)
         self.sidebar.focus_find_in_files()
+
+    def _toggle_paper(self, checked: bool) -> None:
+        pane = self.current_pane()
+        if pane is not None:
+            pane.set_paper_mode(checked)
+            self._sync_markdown_toolbar()
 
     def set_active_view_mode(self, mode: ViewMode) -> None:
         """Set Edit/Split/Preview layout on the active tab."""
@@ -1497,6 +1506,7 @@ class NotepadWorkspaceView(QWidget):
         self.compact_view_menu.setTitle(t("notepad.view_mode_menu"))
         self.compact_view_edit_act.setText(t("notepad.view_edit"))
         self.compact_view_split_act.setText(t("notepad.view_split"))
+        self.paper_action.setText(t("platform.paper"))
         self.compact_view_preview_act.setText(t("notepad.view_preview"))
         self.md_line_spacing_combo.setToolTip(t("notepad.line_spacing_tooltip"))
         self.md_collapse_btn.setToolTip(t("notepad.format_collapse_tooltip"))
@@ -1509,6 +1519,7 @@ class NotepadWorkspaceView(QWidget):
         )
         self.more_btn.setText(t("notepad.more_btn"))
         self.more_btn.setToolTip(t("notepad.more_btn"))
+        self.more_btn.setAccessibleName(t("notepad.more_btn"))
 
         self.save_as_act.setText(t("notepad.save_as_btn"))
         self.format_md_act.setText(t("notepad.format_md_menu"))
@@ -2043,6 +2054,8 @@ class NotepadWorkspaceView(QWidget):
         pane = self.current_pane()
         is_md = doc.is_markdown if doc is not None else False
         expanded = self.format_toggle_btn.isChecked()
+        self.paper_action.setVisible(is_md)
+        self.paper_action.setChecked(pane is not None and pane.paper_mode)
         show_ribbon = is_md and expanded
         self.md_toolbar_host.setVisible(show_ribbon)
         theme = self._settings.theme

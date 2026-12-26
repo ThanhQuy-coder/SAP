@@ -109,7 +109,7 @@ class MainShellWindow(QMainWindow):
         self.compact_rail_btn.setIconSize(QSize(12, 12))
         self.compact_rail_btn.hide()
 
-        # Left Activity Rail (56px fixed width, scrollable vertically on tiny windows)
+        # Left Activity Rail (collapsible labels, scrollable vertically on tiny windows)
         self.activity_rail = QFrame(central)
         self.activity_rail.setObjectName("ActivityRail")
         self.activity_rail.setFixedWidth(56)
@@ -136,6 +136,10 @@ class MainShellWindow(QMainWindow):
         self._modules_rail_layout = QVBoxLayout()
         self._modules_rail_layout.setContentsMargins(0, 0, 0, 0)
         self._modules_rail_layout.setSpacing(8)
+        self._brand = QLabel(self._rail_content)
+        self._brand.setObjectName("WorkspaceBrand")
+        self._brand.hide()
+        rail_layout.addWidget(self._brand)
         rail_layout.addLayout(self._modules_rail_layout)
         rail_layout.addStretch()
 
@@ -150,6 +154,8 @@ class MainShellWindow(QMainWindow):
 
         self.lang_rail_btn = QPushButton(self._rail_content)
         self.lang_rail_btn.setObjectName("RailButton")
+        self.lang_rail_btn.setStyleSheet("min-width: 0; padding: 0; font-weight: 600;")
+        self.lang_rail_btn.setFixedSize(42, 42)
 
         self.theme_rail_btn = QPushButton(self._rail_content)
         self.theme_rail_btn.setObjectName("RailButton")
@@ -171,6 +177,7 @@ class MainShellWindow(QMainWindow):
             self.settings_rail_btn,
         ):
             rail_layout.addWidget(btn)
+        rail_layout.setAlignment(self.lang_rail_btn, Qt.AlignmentFlag.AlignHCenter)
 
         self._rail_scroll.setWidget(self._rail_content)
         rail_outer.addWidget(self._rail_scroll)
@@ -332,7 +339,6 @@ class MainShellWindow(QMainWindow):
         slot_layout = QVBoxLayout(slot)
         slot_layout.setContentsMargins(0, 0, 0, 0)
         slot_layout.setSpacing(2)
-        slot_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         btn = QPushButton(slot)
         btn.setObjectName("RailButton")
@@ -378,6 +384,7 @@ class MainShellWindow(QMainWindow):
 
         self._update_window_title()
         self._retranslate_module_button(module)
+        self._sync_rail_labels()
         self._refresh_module_icon(module)
         self._refresh_module_visibility()
 
@@ -543,6 +550,7 @@ class MainShellWindow(QMainWindow):
             tip = f"{title} — {badge.tooltip}" if badge is not None and badge.tooltip else title
             btn.setToolTip(tip)
             btn.setAccessibleName(title)
+            btn.setText(title if self.activity_rail.width() > 56 else "")
         self._refresh_module_badge(mod.module_id)
 
     def _refresh_module_icon(self, mod: AppModulePort) -> None:
@@ -561,6 +569,7 @@ class MainShellWindow(QMainWindow):
         self.help_rail_btn.setToolTip(t("platform.help_tooltip"))
         self.help_rail_btn.setAccessibleName(t("platform.cmd_open_help"))
         self.settings_rail_btn.setToolTip(t("platform.cmd_open_settings"))
+        self._brand.setText(t("app.name"))
         self.compact_rail_btn.setToolTip(t("platform.toggle_rail_tooltip"))
         self.compact_rail_btn.setAccessibleName(t("platform.toggle_rail_tooltip"))
         if self._tray_icon is not None:
@@ -578,6 +587,7 @@ class MainShellWindow(QMainWindow):
 
         for mod in self._registry.list_modules():
             self._retranslate_module_button(mod)
+        self._sync_rail_labels()
 
     def _refresh_shell_icons(self) -> None:
         theme = self._settings.theme
@@ -691,7 +701,41 @@ class MainShellWindow(QMainWindow):
             )
         )
 
+    def _can_expand_rail(self) -> bool:
+        if self.width() < 1200 or self.height() < 620:
+            return False
+        # Keep icon navigation when enlarged fonts would clip translated labels.
+        return all(
+            btn.fontMetrics().horizontalAdvance(btn.accessibleName()) <= 148
+            for btn in self._rail_buttons.values()
+        )
+
+    def _sync_rail_labels(self) -> None:
+        expanded = self._can_expand_rail()
+        self.activity_rail.setFixedWidth(208 if expanded else 56)
+        self._brand.setVisible(expanded)
+        self.lang_rail_btn.setAccessibleName(self.lang_rail_btn.toolTip())
+        t = self._translator.t
+        labels = {
+            self.palette_btn: t("platform.rail_commands"),
+            self.theme_rail_btn: t("platform.rail_theme"),
+            self.settings_rail_btn: t("platform.rail_settings"),
+            self.help_rail_btn: t("platform.rail_help"),
+        }
+        for btn in self._rail_buttons.values():
+            labels[btn] = btn.accessibleName()
+        for btn, title in labels.items():
+            btn.setAccessibleName(title)
+            btn.setText(title if expanded else "")
+            if btn.property("expanded") != expanded:
+                btn.setProperty("expanded", expanded)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+
     def _sync_responsive_rail(self) -> None:
+        expanded = self._can_expand_rail()
+        if expanded != (self.activity_rail.width() > 56):
+            self._sync_rail_labels()
         is_compact = self.width() < 460 or self.height() < 340
         if is_compact:
             self._compact_shell = True

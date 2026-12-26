@@ -105,7 +105,8 @@ class UnlockView(QWidget):
         if icon_path.is_file():
             logo_lbl.setPixmap(QIcon(str(icon_path)).pixmap(44, 44))
         self.title_lbl = QLabel(self.card)
-        self.title_lbl.setStyleSheet("font-size: 20px; font-weight: 700;")
+        self.title_lbl.setObjectName("WorkspaceHeading")
+        self.title_lbl.setWordWrap(True)
         self.title_lbl.setWordWrap(True)
         self.subtitle_lbl = QLabel(self.card)
         self.subtitle_lbl.setObjectName("MutedLabel")

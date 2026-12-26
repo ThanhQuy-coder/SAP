@@ -283,6 +283,15 @@
     "col_flags": "Flags"
   },
   "platform": {
+    "rail_commands": "Commands",
+    "rail_theme": "Appearance",
+    "rail_settings": "Settings",
+    "rail_help": "Help",
+    "paper": "Paper reading mode",
+    "categories": "Categories",
+    "list": "List",
+    "details": "Details",
+    "panels": "Visible panels",
     "module_vault": "Password Vault",
     "module_notepad": "Markdown Notepad",
     "module_scratchpad": "Dev Scratchpad",

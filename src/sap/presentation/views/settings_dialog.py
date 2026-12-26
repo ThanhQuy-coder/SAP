@@ -92,10 +92,14 @@ class SettingsDialog(QDialog):
         theme_name = current_settings.theme
 
         self.setMinimumSize(340, 300)
-        self.resize(640, 620)
+        self.resize(760, 640)
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
+        self.heading = QLabel(self)
+        self.heading.setObjectName("WorkspaceHeading")
+        self.heading.setWordWrap(True)
+        root.addWidget(self.heading)
         self.tabs = QTabWidget(self)
         root.addWidget(self.tabs, stretch=1)
 
@@ -109,6 +113,7 @@ class SettingsDialog(QDialog):
         g_scroll.setFrameShape(QFrame.Shape.NoFrame)
         g_host = QWidget(g_scroll)
         g_form = QFormLayout(g_host)
+        g_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         g_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         g_form.setContentsMargins(14, 14, 14, 14)
         g_form.setHorizontalSpacing(14)
@@ -243,6 +248,7 @@ class SettingsDialog(QDialog):
         # Change Master Password Group
         self.pw_group = QGroupBox(self.sec_content_host)
         pw_form = QFormLayout(self.pw_group)
+        pw_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         pw_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         pw_form.setHorizontalSpacing(14)
         pw_form.setVerticalSpacing(10)
@@ -333,6 +339,7 @@ class SettingsDialog(QDialog):
         np_scroll.setFrameShape(QFrame.Shape.NoFrame)
         np_host = QWidget(np_scroll)
         np_form = QFormLayout(np_host)
+        np_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         np_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         np_form.setContentsMargins(14, 14, 14, 14)
         np_form.setHorizontalSpacing(14)
@@ -484,6 +491,7 @@ class SettingsDialog(QDialog):
         """Update localized UI text."""
         t = self._translator.t
         self.setWindowTitle(t("settings.title"))
+        self.heading.setText(t("settings.title"))
         self.tabs.setTabText(0, t("settings.tab_general"))
         self.tabs.setTabText(1, t("settings.tab_security"))
         self.tabs.setTabText(2, t("settings.tab_notepad"))

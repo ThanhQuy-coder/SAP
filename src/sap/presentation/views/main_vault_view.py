@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -45,6 +44,7 @@ from sap.presentation.components import (
     block_copy_shortcuts,
     block_manual_copy,
 )
+from sap.presentation.components.workspace_splitter import WorkspaceSplitter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import themed_icon
 from sap.presentation.views.category_helpers import (
@@ -183,7 +183,7 @@ class MainVaultView(QWidget):
         root.addWidget(self.undo_banner)
 
         # Main 3-pane splitter: Sidebar | Table | Details
-        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        splitter = WorkspaceSplitter(self, translator, categories=True)
         splitter.setChildrenCollapsible(True)
 
         # Left sidebar
@@ -233,7 +233,7 @@ class MainVaultView(QWidget):
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         block_copy_shortcuts(self.table)
 
         header = self.table.horizontalHeader()
@@ -417,6 +417,8 @@ class MainVaultView(QWidget):
         splitter.setStretchFactor(1, 5)
         splitter.setStretchFactor(2, 4)
         splitter.setSizes([165, 360, 320])
+        self.workspace_splitter = splitter
+        root.addWidget(splitter.controls)
         root.addWidget(splitter, stretch=1)
 
         # Scoped module shortcuts: Ctrl+F, Ctrl+N, Ctrl+L (manual Ctrl+C disabled)

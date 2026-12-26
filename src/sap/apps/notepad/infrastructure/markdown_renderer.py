@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING
@@ -432,10 +432,14 @@ def build_preview_css(
     line_spacing: float = 1.6,
 ) -> str:
     """Build Qt6 QTextBrowser/QPdfWriter CSS synchronized with ThemePalette and zoom."""
-    p = get_palette("light" if for_pdf else theme_name)
+    paper = theme_name == "paper" and not for_pdf
+    p = get_palette("light" if for_pdf or paper else theme_name)
+    if paper:
+        p = replace(p, text_primary="#332d27", bg_elevated="#f5f0e7", accent="#954326")
+    body_font = "Georgia, serif" if paper else '"Segoe UI", sans-serif'
     is_dark = p.name == "dark" and not for_pdf
-    preview_bg = "#111726" if is_dark else "#ffffff"
-    quote_bg = p.bg_elevated
+    preview_bg = "#fffdf7" if paper else "#151d25" if is_dark else "#ffffff"
+    quote_bg = "#fae3d1" if paper else p.bg_elevated
     code_bg = p.bg_elevated
     muted_border = "#243047" if is_dark else "#e2e8f0"
     zebra_bg = "#141b2c" if is_dark else "#f8fafc"
@@ -476,7 +480,7 @@ def build_preview_css(
         body {{
             background-color: {preview_bg};
             color: {p.text_primary};
-            font-family: "Segoe UI", sans-serif;
+            font-family: {body_font};
             font-size: {body_fs};
             line-height: {line_h};
         }}

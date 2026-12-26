@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +36,7 @@ from sap.apps.scheduler.core import (
 from sap.apps.scheduler.infrastructure import read_markdown_preview_snippet
 from sap.apps.scheduler.presentation.task_dialog import TaskEditorDialog
 from sap.presentation.components import FlowLayout
+from sap.presentation.components.workspace_splitter import WorkspaceSplitter
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, themed_icon
 
@@ -72,7 +72,7 @@ class SchedulerDashboardView(QWidget):
         header_row = QHBoxLayout()
         header_row.setSpacing(10)
         self.header_lbl = QLabel(self)
-        self.header_lbl.setStyleSheet("font-size: 17px; font-weight: 700;")
+        self.header_lbl.setObjectName("WorkspaceHeading")
         self.new_task_btn = QPushButton(self)
         self.new_task_btn.setObjectName("PrimaryButton")
         self.new_task_btn.setIconSize(QSize(16, 16))
@@ -96,8 +96,8 @@ class SchedulerDashboardView(QWidget):
             (self.kpi_overdue_btn, "overdue"),
             (self.kpi_completed_btn, "completed"),
         ):
-            btn.setObjectName("ToggleChipButton")
-            btn.setMinimumHeight(36)
+            btn.setObjectName("ScheduleKpi")
+            btn.setMinimumHeight(40)
             btn.clicked.connect(partial(self.set_bucket, bucket))
             kpi_flow.addWidget(btn)
         root.addWidget(kpi_host)
@@ -129,10 +129,11 @@ class SchedulerDashboardView(QWidget):
         root.addLayout(filter_row)
 
         # Splitter: Task list | Detail card
-        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        splitter = WorkspaceSplitter(self, translator, categories=False)
         splitter.setChildrenCollapsible(True)
 
         self.task_list = QListWidget(splitter)
+        self.task_list.setObjectName("ScheduleList")
         self.task_list.setMinimumWidth(0)
 
         self.detail_card = QFrame(splitter)
@@ -217,6 +218,8 @@ class SchedulerDashboardView(QWidget):
         splitter.addWidget(self.detail_card)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
+        self.workspace_splitter = splitter
+        root.addWidget(splitter.controls)
         root.addWidget(splitter, stretch=1)
 
         self._sc_new = QShortcut(QKeySequence("Ctrl+N"), self, self.open_new_task_dialog)
@@ -312,14 +315,11 @@ class SchedulerDashboardView(QWidget):
                     else ""
                 )
                 md_badge = f" · 📄 {Path(task.linked_md_path).name}" if task.linked_md_path else ""
-                prefix = {
-                    "todo": "☐",
-                    "overdue": "🔴",
-                    "today": "🟡",
-                    "upcoming": "🔵",
-                    "completed": "✅",
-                }.get(cls_bucket, "•")
-                text = f"{prefix} {task.title}\n    {trigger_str} · {prio}{rec}{md_badge}"
+                status = t(f"scheduler.filter_{cls_bucket}")
+                meta = f"{trigger_str} · {prio}{rec}{md_badge}"
+                if trigger or task.completed:
+                    meta = f"{status} · {meta}"
+                text = f"{task.title}\n{meta}"
                 item = QListWidgetItem(text, self.task_list)
                 item.setData(Qt.ItemDataRole.UserRole, task.task_id)
                 if target_id is not None and task.task_id == target_id:
