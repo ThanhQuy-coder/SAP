@@ -5,6 +5,7 @@ from sap.apps.scheduler.core.models import (
     ScheduledTask,
     TaskPriority,
     TaskRecurrence,
+    TaskSortOrder,
     format_iso_datetime,
     parse_iso_datetime,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "ScheduledTask",
     "TaskPriority",
     "TaskRecurrence",
+    "TaskSortOrder",
     "TaskStorePort",
     "classify_task",
     "compute_dashboard_counts",

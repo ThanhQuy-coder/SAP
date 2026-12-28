@@ -11,7 +11,7 @@ import pytest
 
 from sap.apps.notepad.core import build_pasted_image_relpath
 from sap.apps.scheduler.application import SchedulerService
-from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
+from sap.apps.scheduler.core import TaskPriority, TaskRecurrence, TaskSortOrder
 from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
 from sap.apps.scratchpad.core import (
     ScratchpadTransformError,
@@ -221,3 +221,57 @@ def test_unscheduled_todo_lifecycle(tmp_path: Path) -> None:
     svc.reload()
     assert svc.filtered_tasks("todo") == [cleared]
     assert not svc.poll_due_tasks()
+
+
+def test_scheduler_sort_by_date_asc_desc_and_default(tmp_path: Path) -> None:
+    """Sorting by date orders To-dos by created_at and scheduled tasks by due_at."""
+    tz_vn = timezone(timedelta(hours=7))
+    clock = [datetime(2026, 12, 10, 9, 0, 0, tzinfo=tz_vn)]
+    svc = SchedulerService(JsonTaskStoreAdapter(tmp_path / "sort_todo"), now_fn=lambda: clock[0])
+
+    todo_old = svc.create_task(title="First Todo")
+    clock[0] = datetime(2026, 12, 12, 9, 0, 0, tzinfo=tz_vn)
+    todo_mid = svc.create_task(title="Second Todo")
+    clock[0] = datetime(2026, 12, 15, 9, 0, 0, tzinfo=tz_vn)
+    todo_new = svc.create_task(title="Third Todo")
+
+    assert [t.task_id for t in svc.filtered_tasks("todo", sort_by=TaskSortOrder.DATE_ASC)] == [
+        todo_old.task_id,
+        todo_mid.task_id,
+        todo_new.task_id,
+    ]
+    assert [t.task_id for t in svc.filtered_tasks("todo", sort_by=TaskSortOrder.DATE_DESC)] == [
+        todo_new.task_id,
+        todo_mid.task_id,
+        todo_old.task_id,
+    ]
+
+    # Scheduled tasks sort by effective due_at when using DATE_ASC / DATE_DESC
+    due_later = svc.create_task(
+        title="Later Meeting",
+        due_at=datetime(2026, 12, 20, 10, 0, 0, tzinfo=tz_vn),
+        priority=TaskPriority.HIGH,
+    )
+    due_sooner = svc.create_task(
+        title="Sooner Meeting",
+        due_at=datetime(2026, 12, 11, 8, 0, 0, tzinfo=tz_vn),
+        priority=TaskPriority.LOW,
+    )
+    assert [t.task_id for t in svc.filtered_tasks("all", sort_by=TaskSortOrder.DATE_ASC)] == [
+        todo_old.task_id,
+        due_sooner.task_id,
+        todo_mid.task_id,
+        todo_new.task_id,
+        due_later.task_id,
+    ]
+    assert [t.task_id for t in svc.filtered_tasks("all", sort_by=TaskSortOrder.DATE_DESC)] == [
+        due_later.task_id,
+        todo_new.task_id,
+        todo_mid.task_id,
+        due_sooner.task_id,
+        todo_old.task_id,
+    ]
+    # DEFAULT keeps overdue/today/upcoming before unscheduled to-dos
+    default_ids = [t.task_id for t in svc.filtered_tasks("all", sort_by=TaskSortOrder.DEFAULT)]
+    assert default_ids[:2] == [due_sooner.task_id, due_later.task_id]
+    assert set(default_ids[2:]) == {todo_old.task_id, todo_mid.task_id, todo_new.task_id}

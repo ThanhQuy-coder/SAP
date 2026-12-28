@@ -1,8 +1,8 @@
 # SAP — Đặc Tả Kỹ Thuật & Bảo Mật Lõi Vault (SPEC)
 
-* **Phiên bản tài liệu:** `1.2.0`
+* **Phiên bản tài liệu:** `1.3.0`
 * **Tên dự án:** SAP (`src/sap`) — Phân hệ **Password Vault** trong nền tảng đa ứng dụng SAP
-* **Lộ trình phát hành thực tế:** `V1.0` (Vault Baseline) → `V1.1` (Multi-App Platform + Notepad) → `V1.1.1` (Startup & Performance) → `V1.1.2` (Vault Security Tightening) → **`V1.2.0` (Security Audit & Work Suite)**
+* **Lộ trình phát hành thực tế:** `V1.0` (Vault Baseline) → `V1.1` (Multi-App Platform + Notepad) → `V1.1.1` (Startup & Performance) → `V1.1.2` (Vault Security Tightening) → `V1.2.0` (Security Audit & Work Suite) → **`V1.3.0` (Security Surface Reduction `4ccdcd8`: gỡ bỏ `.xlsx`, TOTP, Face Auth, DPAPI Quick Unlock + hoàn thiện Keyfile 2FA UI)**
 * **Tài liệu liên quan:** [SECURITY_AUDIT.md](SECURITY_AUDIT.md) • [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md) • [ARCHITECTURE.md](ARCHITECTURE.md) • [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md) • [CI_CD.md](CI_CD.md)
 
 > [!NOTE]

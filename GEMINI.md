@@ -4,7 +4,7 @@ description: Quy tắc kiến trúc, bảo mật và quy trình phát triển b�
 
 # SAP — Luật Cốt Lõi Cho AI Coding Agent
 
-Dự án **SAP** phát triển từ trình quản lý mật khẩu cục bộ (đã hoàn thành M0–M6) thành **nền tảng đa ứng dụng cục bộ phục vụ công việc** (chuyên biệt **Windows 10/11-only**; hỗ trợ macOS/Linux đặt vào mục phát triển thêm), viết bằng **Python 3.12+**, đóng gói độc lập `< 60 MB`, gồm **Vault** (Password Manager), **Notepad** (Smart Markdown & Plaintext Editor) và **Dev Scratchpad**.
+Dự án **SAP** phát triển từ trình quản lý mật khẩu cục bộ (đã hoàn thành M0–M6) thành **nền tảng đa ứng dụng cục bộ phục vụ công việc** (chuyên biệt **Windows 10/11-only**; hỗ trợ macOS/Linux đặt vào mục phát triển thêm), viết bằng **Python 3.12+**, đóng gói độc lập `< 60 MB`, gồm **Vault** (Password Manager), **Notepad** (Smart Markdown & Plaintext Editor), **Dev Scratchpad** và **Work Scheduler**.
 Mọi thay đổi code, tài liệu hoặc cấu hình trong repository này bắt buộc tuân thủ các tài liệu đặc tả tại [docs/SPEC.md](docs/SPEC.md), [docs/NOTEPAD_SPEC.md](docs/NOTEPAD_SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ROADMAP_NOTEPAD.md](docs/ROADMAP_NOTEPAD.md) và chuẩn CI/CD tại [docs/CI_CD.md](docs/CI_CD.md).
 
 ---
@@ -43,7 +43,7 @@ platform (Shell, Registry, CommandPalette, IPC) ──▶ AppModulePort
 3. **Tầng `infrastructure/` và `apps/<app>/infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `security/`, `cloud/`, hoặc atomic local filesystem/session store/markdown renderer cho Notepad).
 4. **Tầng `platform/` & `presentation/`** chỉ xử lý Shell đa ứng dụng, hiển thị, i18n, theme, scoped shortcuts (`WidgetWithChildrenShortcut`) và điều phối tác vụ nặng sang worker thread.
 5. **Luật Tách Biệt Tuyệt Đối (Strict Zero-Bridge Isolation):**
-   * `apps/notepad/` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
+   * `apps/notepad/`, `apps/scheduler/` và `apps/scratchpad/` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
    * Không tạo cầu nối chuyển dữ liệu giữa `Notepad` và `Vault`; hai module chỉ dùng chung `platform/`, `Theme`, `i18n`, và `Settings` (phân tách namespace trong `settings.json`).
    * Vòng đời khóa Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, Vault idle) **chỉ** xóa dữ liệu RAM và giao diện thuộc `VaultModule`, tuyệt đối không đóng tab hoặc xóa draft của `Notepad`.
 

@@ -10,6 +10,7 @@ from sap.apps.scheduler.core.models import (
     ScheduledTask,
     TaskPriority,
     TaskRecurrence,
+    TaskSortOrder,
     parse_iso_datetime,
 )
 
@@ -126,14 +127,28 @@ def compute_dashboard_counts(
     )
 
 
+def _task_sort_datetime(task: ScheduledTask) -> datetime:
+    trigger = task.effective_trigger_dt()
+    if trigger is not None:
+        return trigger
+    for raw in (task.created_at, task.updated_at):
+        if raw:
+            try:
+                return parse_iso_datetime(raw)
+            except ValueError:
+                continue
+    return datetime.min.replace(tzinfo=UTC)
+
+
 def filter_and_sort_tasks(
     tasks: Sequence[ScheduledTask],
     *,
     bucket: str = "all",
     query: str = "",
+    sort_by: TaskSortOrder | str = TaskSortOrder.DEFAULT,
     now: datetime,
 ) -> list[ScheduledTask]:
-    """Filter tasks by bucket (all/todo/today/upcoming/overdue/completed) and search query."""
+    """Filter tasks by bucket (all/todo/today/upcoming/overdue/completed) and sort order."""
     needle = query.strip().casefold()
     matched: list[ScheduledTask] = []
 
@@ -151,6 +166,27 @@ def filter_and_sort_tasks(
             if needle not in haystack:
                 continue
         matched.append(task)
+
+    order = sort_by if isinstance(sort_by, TaskSortOrder) else TaskSortOrder.from_str(sort_by)
+    if order is TaskSortOrder.DATE_ASC:
+        matched.sort(
+            key=lambda item: (
+                _task_sort_datetime(item).astimezone(UTC),
+                _PRIORITY_RANK.get(item.priority, 1),
+                item.title.casefold(),
+            )
+        )
+        return matched
+
+    if order is TaskSortOrder.DATE_DESC:
+        matched.sort(
+            key=lambda item: (
+                -_task_sort_datetime(item).timestamp(),
+                _PRIORITY_RANK.get(item.priority, 1),
+                item.title.casefold(),
+            )
+        )
+        return matched
 
     def _sort_key(item: ScheduledTask) -> tuple[int, datetime, int, str]:
         cls_bucket = classify_task(item, now=now)

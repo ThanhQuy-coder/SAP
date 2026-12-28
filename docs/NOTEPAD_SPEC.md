@@ -1,8 +1,8 @@
 # SAP — Đặc Tả Nền Tảng Đa Ứng Dụng & Notepad Markdown (`NOTEPAD_SPEC`)
 
-* **Phiên bản tài liệu:** `1.2.0`
+* **Phiên bản tài liệu:** `1.3.0`
 * **Phạm vi:** Nền tảng đa ứng dụng SAP (`platform/`) và các ứng dụng công việc tách biệt (**SAP Notepad**, **Dev Scratchpad**, **Work Scheduler**)
-* **Trạng thái:** Đã chốt thiết kế & triển khai tới **`V1.2.0`**
+* **Trạng thái:** Đã chốt thiết kế & triển khai tới **`V1.3.0`**
 * **Liên quan:** [SPEC.md](SPEC.md) (lõi mật mã & bảo mật Vault), [SECURITY_AUDIT.md](SECURITY_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md), [CI_CD.md](CI_CD.md)
 
 ---
@@ -70,8 +70,7 @@
     "recent_vaults": [],
     "auto_lock_minutes": 5,
     "clipboard_clear_seconds": 20,
-    "lock_on_minimize": false,
-    "quick_unlock_enabled": false
+    "lock_on_minimize": false
   },
   "notepad": {
     "font_family": "Consolas",
@@ -105,10 +104,10 @@
 | Tiêu chí | `Vault` (Password Manager) | `Notepad` (`apps/notepad`) |
 | :--- | :--- | :--- |
 | **Định dạng dữ liệu** | `.vault` (SQLite Blind Storage mã hóa AEAD + DEK/KEK) | Tệp văn bản thuần `.txt`, `.md` trên ổ đĩa người dùng |
-| **Chế độ mở** | Bắt buộc xác thực Master Password / Recovery / DPAPI Quick Unlock | Mở trực tiếp ngay lập tức, không yêu cầu mật khẩu |
+| **Chế độ mở** | Bắt buộc xác thực Master Password (+ Keyfile 2FA nếu bật) / Recovery Key | Mở trực tiếp ngay lập tức, không yêu cầu mật khẩu |
 | **Khóa khi Auto-Lock / `Win+L` / Sleep** | Xóa UI table, hủy entry cache, wipe `DEK` bằng `ctypes.memset`, checkpoint SQLite | **Không bị xóa/đóng**, giữ nguyên toàn bộ tab, nội dung đang gõ và draft cục bộ |
 | **Truy cập chéo dữ liệu** | Cấm import `sap.apps.notepad` | Cấm tuyệt đối import `sap.core.crypto`, `auth_service`, `entry_service`, `session_state`, `win32_clipboard` |
-| **Thư mục dữ liệu cục bộ** | `%LOCALAPPDATA%\SAP\vaults\`, `quick_unlock\` | `%LOCALAPPDATA%\SAP\notepad\sessions\` (chỉ lưu draft/session của Notepad) |
+| **Thư mục dữ liệu cục bộ** | `%LOCALAPPDATA%\SAP\vaults\` | `%LOCALAPPDATA%\SAP\notepad\sessions\` (chỉ lưu draft/session của Notepad) |
 | **Chính sách Clipboard** | Chặn `Win+V`, Smart Auto-Clear 20s bằng SHA-256 | Dùng clipboard văn bản chuẩn của Qt (`Ctrl+C`/`X`/`V`) để copy/dán tài liệu công việc tự nhiên |
 
 ### Rủi ro bảo mật riêng của Notepad & Biện pháp kiểm soát
@@ -236,9 +235,10 @@ Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridg
 
 * **Lưu trữ độc lập:** Tệp JSON `%LOCALAPPDATA%\SAP\scheduler\tasks.json` ghi atomic (`.tmp` + `fsync` + `os.replace`).
 * **Cần làm (To-do)** cho phép lưu việc chỉ với tiêu đề. Tạo việc từ bộ lọc này sẽ chọn sẵn chế độ không hẹn giờ. Việc chưa đặt lịch có `due_at` là chuỗi rỗng, được tính vào tổng đang hoạt động và không có chu kỳ lặp, thông báo hay hoãn nhắc. Đánh dấu hoàn thành sẽ chuyển việc sang nhóm Đã hoàn thành.
-* **Đặt lịch** bằng cách bỏ chọn Cần làm khi tạo hoặc sửa việc. Chọn ngày từ lịch hoặc nhập trực tiếp, chọn hoặc nhập giờ (00–23) và phút (00–59). Khi bỏ lịch, hệ thống xóa trạng thái hoãn và lần nhắc trước.
+* **Đặt lịch** bằng cách bỏ chọn Cần làm khi tạo hoặc sửa việc. Chọn ngày từ lịch hoặc nhập trực tiếp, chọn hoặc nhập giờ (00–23) và phút (00–59) trên các ô chọn rộng rãi có hiệu ứng hover rõ ràng. Khi bỏ lịch, hệ thống xóa trạng thái hoãn và lần nhắc trước.
 * **Lược đồ công việc (`ScheduledTask`):** Tiêu đề, ghi chú mô tả việc cần làm, mốc thời gian địa phương tùy chọn (`due_at`), mức ưu tiên (`Thấp / Trung bình / Cao`), chu kỳ lặp (`Một lần / Hàng ngày / Ngày làm việc T2–T6 / Hàng tuần`), và **đường dẫn tệp `.md` liên kết** (chọn từ đĩa, chọn nhanh từ các tab `.md` đang mở trong Notepad, hoặc tạo mới `.md` theo mẫu có sẵn).
-* **Dashboard & Badge:** Phân nhóm *Tất cả / Cần làm / Hôm nay / Sắp tới / Quá hạn / Đã hoàn thành*, thẻ KPI đếm nhanh, tìm kiếm theo từ khóa, khung **xem trước nội dung `.md`** ngay tại Dashboard và nút **Mở tệp `.md`** để chuyển sang `NotepadModule` và mở đúng tệp đó.
+* **Sắp xếp theo ngày (`TaskSortOrder`):** Hỗ trợ chọn nhanh **Mặc định (Trạng thái)**, **Ngày: Cũ → Mới** (`date_asc`) và **Ngày: Mới → Cũ** (`date_desc`). Việc có hẹn giờ sắp xếp theo mốc nhắc; việc Cần làm không hẹn giờ sắp xếp theo `created_at` (dự phòng `updated_at`).
+* **Dashboard & Badge:** Phân nhóm *Tất cả / Cần làm / Hôm nay / Sắp tới / Quá hạn / Đã hoàn thành*, thẻ KPI đếm nhanh, tìm kiếm theo từ khóa, khung mô tả tự động mở rộng chiều cao khi chưa gắn file `.md`, khung **xem trước nội dung `.md`** ngay tại Dashboard khi có tệp liên kết và nút **Mở tệp `.md`** để chuyển sang `NotepadModule` và mở đúng tệp đó.
 * **Nhắc việc nền & System Tray:** `QTimer` (chu kỳ `5s`, chỉ đánh thức `poll_due_tasks()` phát tín hiệu duy nhất 1 lần cho mỗi lần đến hạn) kích hoạt thông báo **Windows System Tray (`QSystemTrayIcon`)** và **Reminder Popup** không chặn (hiện ghi chú, xem trước `.md`, nút `Mở .md`, `Hoàn thành`, `Hoãn 5 / 15 / 30 phút`). Hỗ trợ tùy chọn *Thu nhỏ về khay hệ thống khi đóng* và *Khởi động cùng Windows* qua HKCU `Run` (`--minimized`).
 
 ---
@@ -264,6 +264,7 @@ Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridg
 | **Notepad** | `Ctrl + V` *(ảnh Clipboard)* | Lưu ảnh PNG vào `./assets/img_YYYYMMDD_HHMMSS.png` & chèn `![](assets/...)` |
 | **Notepad** | `Ctrl + F` / `Ctrl + H` | Tìm kiếm / Tìm & Thay thế (Regex) |
 | **Notepad** | `Ctrl + \` | Chuyển vòng chế độ `Edit -> Split -> Preview` |
+| **Notepad** | `Shift + Alt + F` | Tự căn chỉnh tài liệu Markdown giống VS Code (`Ctrl+Z` 1 bước) |
 | **Notepad** | `Ctrl + B` / `Ctrl + I` / `` Ctrl + ` `` / `Ctrl + K` | Bôi đậm / In nghiêng / Inline Code / Chèn Link |
 | **Notepad** | `Ctrl + Enter` | Đảo trạng thái Task List (`- [ ]` ↔ `- [x]`) hoặc thoát khỏi Code Block |
 | **Notepad (Sidebar)** | `F2` / `Delete` / `Alt + Up` | Đổi tên trực tiếp / Xóa vào Thùng rác / Quay lên 1 cấp thư mục |

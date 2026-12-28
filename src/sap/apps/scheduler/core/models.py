@@ -40,6 +40,22 @@ class TaskRecurrence(StrEnum):
             return cls.ONCE
 
 
+class TaskSortOrder(StrEnum):
+    """Supported sort orders for the Work Scheduler task list."""
+
+    DEFAULT = "default"
+    DATE_ASC = "date_asc"
+    DATE_DESC = "date_desc"
+
+    @classmethod
+    def from_str(cls, raw: str) -> TaskSortOrder:
+        """Parse sort order string safely with DEFAULT fallback."""
+        try:
+            return cls(raw.strip().lower())
+        except ValueError:
+            return cls.DEFAULT
+
+
 def parse_iso_datetime(raw: str) -> datetime:
     """Parse an ISO-8601 timestamp into a timezone-aware local datetime."""
     cleaned = raw.strip()

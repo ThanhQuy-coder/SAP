@@ -11,6 +11,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +32,7 @@ from sap.apps.scheduler.application import SchedulerService
 from sap.apps.scheduler.core import (
     ScheduledTask,
     TaskRecurrence,
+    TaskSortOrder,
     classify_task,
     parse_iso_datetime,
 )
@@ -62,6 +65,7 @@ class SchedulerDashboardView(QWidget):
         self._theme_name = theme_name
         self._open_md_paths_cb = open_md_paths_cb
         self._active_bucket = "all"
+        self._sort_order = TaskSortOrder.DEFAULT
         self._selected_task_id: str | None = None
 
         root = QVBoxLayout(self)
@@ -102,12 +106,27 @@ class SchedulerDashboardView(QWidget):
             kpi_flow.addWidget(btn)
         root.addWidget(kpi_host)
 
-        # Search + Filter Chips
+        # Search + Sort Row
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
         self.search_edit = QLineEdit(self)
         self.search_edit.setMinimumWidth(0)
 
+        self.sort_combo = QComboBox(self)
+        self.sort_combo.setMinimumWidth(0)
+        self.sort_combo.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.sort_combo.addItem("", TaskSortOrder.DEFAULT.value)
+        self.sort_combo.addItem("", TaskSortOrder.DATE_ASC.value)
+        self.sort_combo.addItem("", TaskSortOrder.DATE_DESC.value)
+
+        filter_row.addWidget(self.search_edit, stretch=1)
+        filter_row.addWidget(self.sort_combo, stretch=0)
+        root.addLayout(filter_row)
+
+        # Filter Chips Row
         chips_host = QWidget(self)
         chips_host.setObjectName("TransparentRow")
         chips_flow = FlowLayout(chips_host, margin=0, h_spacing=6, v_spacing=4)
@@ -123,10 +142,7 @@ class SchedulerDashboardView(QWidget):
             self._filter_group.addButton(btn)
             self._filter_buttons[bucket] = btn
             chips_flow.addWidget(btn)
-
-        filter_row.addWidget(self.search_edit, stretch=1)
-        filter_row.addWidget(chips_host, stretch=2)
-        root.addLayout(filter_row)
+        root.addWidget(chips_host)
 
         # Splitter: Task list | Detail card
         splitter = WorkspaceSplitter(self, translator, categories=False)
@@ -149,10 +165,12 @@ class SchedulerDashboardView(QWidget):
         detail_layout = QVBoxLayout(detail_content)
         detail_layout.setContentsMargins(16, 14, 16, 14)
         detail_layout.setSpacing(10)
+        self._detail_layout = detail_layout
 
         self.detail_empty_lbl = QLabel(detail_content)
         self.detail_empty_lbl.setObjectName("MutedLabel")
         self.detail_empty_lbl.setWordWrap(True)
+        self.detail_empty_lbl.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
         self.detail_title_lbl = QLabel(detail_content)
         self.detail_title_lbl.setStyleSheet("font-size: 16px; font-weight: 700;")
@@ -166,7 +184,6 @@ class SchedulerDashboardView(QWidget):
         self.detail_notes_lbl.setObjectName("DetailFieldLabel")
         self.detail_notes_val = QPlainTextEdit(detail_content)
         self.detail_notes_val.setReadOnly(True)
-        self.detail_notes_val.setMaximumHeight(110)
 
         self.detail_md_lbl = QLabel(detail_content)
         self.detail_md_lbl.setObjectName("DetailFieldLabel")
@@ -209,7 +226,6 @@ class SchedulerDashboardView(QWidget):
         detail_layout.addWidget(self.detail_md_path_lbl)
         detail_layout.addWidget(self.detail_md_preview, stretch=1)
         detail_layout.addWidget(self.detail_actions_host)
-        detail_layout.addStretch()
 
         detail_scroll.setWidget(detail_content)
         detail_outer.addWidget(detail_scroll)
@@ -229,6 +245,7 @@ class SchedulerDashboardView(QWidget):
 
         self.new_task_btn.clicked.connect(self.open_new_task_dialog)
         self.search_edit.textChanged.connect(lambda _: self.refresh_tasks())
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
         self.task_list.currentRowChanged.connect(self._on_selection_changed)
         self.task_list.itemDoubleClicked.connect(lambda _: self._on_edit_selected())
         self.open_md_btn.clicked.connect(self._on_open_selected_md)
@@ -270,12 +287,43 @@ class SchedulerDashboardView(QWidget):
             btn.setChecked(True)
         self.refresh_tasks()
 
+    def set_sort_order(self, sort_by: TaskSortOrder | str) -> None:
+        """Change the task list sort order and refresh immediately."""
+        order = sort_by if isinstance(sort_by, TaskSortOrder) else TaskSortOrder.from_str(sort_by)
+        self._sort_order = order
+        idx = self.sort_combo.findData(order.value)
+        if idx >= 0 and self.sort_combo.currentIndex() != idx:
+            self.sort_combo.blockSignals(True)
+            self.sort_combo.setCurrentIndex(idx)
+            self.sort_combo.blockSignals(False)
+        self.refresh_tasks()
+
+    def _on_sort_changed(self, index: int) -> None:
+        raw = self.sort_combo.itemData(index)
+        self._sort_order = TaskSortOrder.from_str(str(raw) if raw is not None else "default")
+        self.refresh_tasks()
+
+    @staticmethod
+    def _format_created_date(task: ScheduledTask) -> str:
+        raw = task.created_at or task.updated_at
+        if not raw:
+            return ""
+        try:
+            return parse_iso_datetime(raw).strftime("%Y-%m-%d")
+        except ValueError:
+            return ""
+
     def retranslate_ui(self) -> None:
         """Refresh all localized labels and buttons."""
         t = self._translator.t
         self.header_lbl.setText(t("scheduler.title"))
         self.new_task_btn.setText(t("scheduler.new_btn"))
         self.search_edit.setPlaceholderText(t("scheduler.search_placeholder"))
+        self.sort_combo.setToolTip(t("scheduler.sort_label"))
+        self.sort_combo.setAccessibleName(t("scheduler.sort_label"))
+        self.sort_combo.setItemText(0, t("scheduler.sort_default"))
+        self.sort_combo.setItemText(1, t("scheduler.sort_date_asc"))
+        self.sort_combo.setItemText(2, t("scheduler.sort_date_desc"))
         for bucket, btn in self._filter_buttons.items():
             btn.setText(t(f"scheduler.filter_{bucket}"))
         self.detail_empty_lbl.setText(t("scheduler.detail_empty"))
@@ -295,6 +343,7 @@ class SchedulerDashboardView(QWidget):
         tasks = self._service.filtered_tasks(
             bucket=self._active_bucket,
             query=self.search_edit.text(),
+            sort_by=self._sort_order,
         )
         t = self._translator.t
 
@@ -305,9 +354,15 @@ class SchedulerDashboardView(QWidget):
             for idx, task in enumerate(tasks):
                 cls_bucket = classify_task(task, now=now)
                 trigger = task.effective_trigger_dt()
-                trigger_str = (
-                    trigger.strftime("%Y-%m-%d %H:%M") if trigger else t("scheduler.filter_todo")
-                )
+                if trigger:
+                    trigger_str = trigger.strftime("%Y-%m-%d %H:%M")
+                else:
+                    created_date = self._format_created_date(task)
+                    trigger_str = (
+                        t("scheduler.created_on", date=created_date)
+                        if created_date
+                        else t("scheduler.filter_todo")
+                    )
                 prio = t(f"scheduler.priority_{task.priority.value}")
                 rec = (
                     f" · {t(f'scheduler.recurrence_{task.recurrence.value}')}"
@@ -403,6 +458,10 @@ class SchedulerDashboardView(QWidget):
             trig_str = trigger.strftime("%Y-%m-%d %H:%M")
             if task.snoozed_until and trig_str != due_str:
                 meta += f" ({t('scheduler.snoozed_to', time=trig_str)})"
+        else:
+            created_date = self._format_created_date(task)
+            if created_date:
+                meta = f"{status_txt} · {t('scheduler.created_on', date=created_date)} · {prio}"
         self.detail_meta_lbl.setText(meta)
         if cls_bucket == "overdue":
             self.detail_meta_lbl.setStyleSheet(f"color: {p.danger}; font-weight: 700;")
@@ -417,12 +476,29 @@ class SchedulerDashboardView(QWidget):
         self.detail_md_preview.setVisible(has_md)
 
         if has_md:
+            self.detail_notes_val.setMinimumHeight(80)
+            self.detail_notes_val.setMaximumHeight(120)
+            self.detail_notes_val.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Fixed,
+            )
+            self._detail_layout.setStretchFactor(self.detail_notes_val, 0)
+            self._detail_layout.setStretchFactor(self.detail_md_preview, 1)
             md_path = Path(task.linked_md_path)
             self.detail_md_path_lbl.setText(str(md_path))
             snippet = read_markdown_preview_snippet(md_path)
             self.detail_md_preview.setPlainText(
                 snippet if snippet is not None else t("scheduler.linked_md_missing")
             )
+        else:
+            self.detail_notes_val.setMinimumHeight(240)
+            self.detail_notes_val.setMaximumHeight(16_777_215)
+            self.detail_notes_val.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Expanding,
+            )
+            self._detail_layout.setStretchFactor(self.detail_notes_val, 1)
+            self._detail_layout.setStretchFactor(self.detail_md_preview, 0)
 
         self.complete_btn.setText(
             t("scheduler.reopen_btn") if task.completed else t("scheduler.mark_done_btn")

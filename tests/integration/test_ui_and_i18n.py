@@ -396,6 +396,7 @@ def test_all_views_have_icons_dropdown_text_and_responsive_geometry(
         # UnlockView buttons all carry non-null SVG icons and non-clipped widths
         uv = window.unlock_view
         for btn in (
+            uv.lang_btn,
             uv.theme_btn,
             uv.browse_btn,
             uv.unlock_btn,

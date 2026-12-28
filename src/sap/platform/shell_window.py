@@ -154,8 +154,7 @@ class MainShellWindow(QMainWindow):
 
         self.lang_rail_btn = QPushButton(self._rail_content)
         self.lang_rail_btn.setObjectName("RailButton")
-        self.lang_rail_btn.setStyleSheet("min-width: 0; padding: 0; font-weight: 600;")
-        self.lang_rail_btn.setFixedSize(42, 42)
+        self.lang_rail_btn.setIconSize(QSize(20, 20))
 
         self.theme_rail_btn = QPushButton(self._rail_content)
         self.theme_rail_btn.setObjectName("RailButton")
@@ -177,7 +176,6 @@ class MainShellWindow(QMainWindow):
             self.settings_rail_btn,
         ):
             rail_layout.addWidget(btn)
-        rail_layout.setAlignment(self.lang_rail_btn, Qt.AlignmentFlag.AlignHCenter)
 
         self._rail_scroll.setWidget(self._rail_content)
         rail_outer.addWidget(self._rail_scroll)
@@ -563,7 +561,6 @@ class MainShellWindow(QMainWindow):
         self._update_window_title()
         self.palette_btn.setToolTip(t("platform.command_palette_btn"))
         self.palette_btn.setAccessibleName(t("platform.command_palette_title"))
-        self.lang_rail_btn.setText("EN" if self._settings.language == "vi" else "VI")
         self.lang_rail_btn.setToolTip(t("platform.cmd_toggle_language"))
         self.theme_rail_btn.setToolTip(t("platform.cmd_toggle_theme"))
         self.help_rail_btn.setToolTip(t("platform.help_tooltip"))
@@ -592,6 +589,7 @@ class MainShellWindow(QMainWindow):
     def _refresh_shell_icons(self) -> None:
         theme = self._settings.theme
         self.palette_btn.setIcon(themed_icon("command", theme, size=20))
+        self.lang_rail_btn.setIcon(themed_icon("globe", theme, size=20))
         theme_icon = "sun" if theme == "dark" else "moon"
         self.theme_rail_btn.setIcon(themed_icon(theme_icon, theme, size=20))
         self.help_rail_btn.setIcon(themed_icon("help_circle", theme, size=20))
@@ -714,10 +712,10 @@ class MainShellWindow(QMainWindow):
         expanded = self._can_expand_rail()
         self.activity_rail.setFixedWidth(208 if expanded else 56)
         self._brand.setVisible(expanded)
-        self.lang_rail_btn.setAccessibleName(self.lang_rail_btn.toolTip())
         t = self._translator.t
         labels = {
             self.palette_btn: t("platform.rail_commands"),
+            self.lang_rail_btn: t("platform.rail_language"),
             self.theme_rail_btn: t("platform.rail_theme"),
             self.settings_rail_btn: t("platform.rail_settings"),
             self.help_rail_btn: t("platform.rail_help"),

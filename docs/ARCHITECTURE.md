@@ -114,7 +114,7 @@ SAP/
 │   ├── NOTEPAD_SPEC.md                   # Đặc tả Platform Shell & Notepad Markdown
 │   ├── ARCHITECTURE.md                   # Kiến trúc Modular Hybrid 4 tầng
 │   ├── ROADMAP.md                        # Lộ trình M0–M6 (Vault MVP -> v1.0, đã xong)
-│   ├── ROADMAP_NOTEPAD.md                # Lộ trình Multi-App Platform, Notepad & Work Suite (V1.1 -> V1.2.0)
+│   ├── ROADMAP_NOTEPAD.md                # Lộ trình Multi-App Platform, Notepad & Work Suite (V1.1 -> V1.3.0)
 │   ├── SECURITY_AUDIT.md                 # [V1.2.0] Báo cáo kiểm toán & gia cố bảo mật Vault
 │   ├── EXTENDING_SAP.md                  # [M11] Hướng dẫn viết & tích hợp AppModulePort mới
 │   └── CI_CD.md                          # Chuẩn GitHub Actions & Kiểm thử tự động
@@ -129,18 +129,19 @@ SAP/
 │       │   ├── win32_assoc.py            # [M11/V1.2.0] HKCU "Open with SAP" & HKCU Windows Auto-Start
 │       │   ├── shell_window.py           # MainShellWindow + QSystemTrayIcon + ActivityRail + Stack
 │       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
+│       │   ├── help_dialog.py            # Hướng dẫn sử dụng song ngữ ngoại tuyến (F1)
 │       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
 │       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt Zero-Bridge
 │       │   ├── notepad/
-│       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, Encoding, Outline, Ports
+│       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, MarkdownFormatter, Ports
 │       │   │   ├── application/          # DocumentService, SessionService, SearchService, Workspace
 │       │   │   ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, Exporters
 │       │   │   └── presentation/         # NotepadModule, Tabs, Zoom, Image Paste, Split Preview
 │       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)
 │       │   │   ├── core/                 # Pure Python: transforms.py, jwt_decoder.py, text_diff.py
 │       │   │   └── presentation/         # ScratchpadModule (3-Tab AppModulePort)
-│       │   └── scheduler/                # [V1.2.0] Hẹn giờ công việc gắn Markdown & Reminder Popup
-│       │       ├── core/                 # Pure Python: ScheduledTask, Recurrence/Dashboard Rules, Ports
+│       │   └── scheduler/                # [V1.2.0+] Hẹn giờ công việc, To-do, TaskSortOrder & Reminder Popup
+│       │       ├── core/                 # Pure Python: ScheduledTask, TaskSortOrder, Rules, Ports
 │       │       ├── application/          # SchedulerService (CRUD, Snooze, Recurrence, Poll Due)
 │       │       ├── infrastructure/       # JsonTaskStoreAdapter (atomic), .md template/snippet reader
 │       │       └── presentation/         # SchedulerModule, DashboardView, TaskDialog, ReminderPopupDialog
@@ -204,9 +205,12 @@ SAP/
 │       │   ├── workers/
 │       │   │   └── background.py         # QRunnable + WorkerSignals cho KDF/Export/Re-encrypt
 │       │   ├── components/
+│       │   │   ├── explorer.py           # Tiện ích mở thư mục/tệp bằng Windows Explorer
+│       │   │   ├── floating_toast.py     # Thông báo nổi không chặn có nút thao tác
 │       │   │   ├── flow_layout.py        # Responsive wrapping FlowLayout cho toolbar & actions
 │       │   │   ├── password_field.py     # Masked input + eye toggle + before-reveal guard
 │       │   │   ├── strength_meter.py     # Thanh đo độ mạnh zxcvbn + gợi ý i18n
+│       │   │   ├── workspace_splitter.py # Splitter thích ứng Danh sách / Chi tiết
 │       │   │   └── copy_toast.py         # Toast đếm ngược Smart Auto-Clear
 │       │   └── views/
 │       │       ├── category_helpers.py   # Chuẩn hóa & hộp thoại tạo phân loại tùy chỉnh

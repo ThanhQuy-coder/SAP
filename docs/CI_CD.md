@@ -1,7 +1,7 @@
 # SAP — Chuẩn GitHub Actions & Kiểm Thử Tự Động (`CI/CD`)
 
-* **Phiên bản tài liệu:** `1.0.0`
-* **Phạm vi:** Quy chuẩn kiểm thử tự động, kiểm định bảo mật/tách biệt module và đóng gói phát hành trên GitHub Actions cho nền tảng đa ứng dụng **SAP** (`Vault` & `Notepad`).
+* **Phiên bản tài liệu:** `1.3.0`
+* **Phạm vi:** Pipeline kiểm thử tự động, kiểm định bảo mật/tách biệt module và đóng gói phát hành trên GitHub Actions (đã triển khai) cho nền tảng đa ứng dụng **SAP** (`Vault`, `Notepad`, `Scratchpad`, `Scheduler`).
 * **Workflow thực thi:** [ci.yml](../.github/workflows/ci.yml) • [release.yml](../.github/workflows/release.yml)
 * **Liên quan:** [ROADMAP_NOTEPAD.md](ROADMAP_NOTEPAD.md) • [NOTEPAD_SPEC.md](NOTEPAD_SPEC.md) • [ARCHITECTURE.md](ARCHITECTURE.md) • [SPEC.md](SPEC.md)
 
@@ -18,7 +18,7 @@ Hệ thống CI/CD trên GitHub Actions đóng vai trò **cổng kiểm định 
 
 ---
 
-## 2. Kiến Trúc Pipeline GitHub Actions Đề Xuất
+## 2. Kiến Trúc Pipeline GitHub Actions (Đã Triển Khai)
 
 ```mermaid
 flowchart LR
@@ -73,7 +73,7 @@ flowchart LR
      * Đảm bảo dark/light QSS load sạch, widget khởi tạo không crash.
      * Từ M7–M9+: kiểm thử vòng đời `VaultModule` tự khóa độc lập không xóa tab/draft Notepad, atomic write, session restore và Markdown Split Preview.
 * **Phạm vi Runner Hiện Tại (`windows-latest`):**
-  * Chạy `test-suite` trên `windows-latest` để kiểm định đầy đủ Win32 Clipboard/DPAPI/Session Monitor, Windows Explorer integration và Notepad/Vault/Scratchpad. *(Phát triển thêm: mở rộng matrix `ubuntu-latest` / `macos-latest` khi triển khai bản đa nền tảng sau này.)*
+  * Chạy `test-suite` trên `windows-latest` để kiểm định đầy đủ Win32 Clipboard/Session Monitor, Windows Explorer integration và Notepad/Vault/Scratchpad/Scheduler. Có thể chạy CI headless trong Docker Linux qua `docker compose run --rm ci`. *(Phát triển thêm: mở rộng matrix `ubuntu-latest` / `macos-latest` khi triển khai bản đa nền tảng sau này.)*
 
 ### Job 3 — `packaging-smoke` (Đóng gói & Smoke Test `< 60 MB`)
 
@@ -87,7 +87,7 @@ flowchart LR
   2. Nén `dist/SAP-win64-portable.zip` và xác minh kích thước **bắt buộc `< 60.0 MB`**.
   3. Chạy thực tế `dist/SAP/SAP.exe --smoke` trong `LOCALAPPDATA` cô lập (`QT_QPA_PLATFORM=offscreen`), xác minh đủ:
      * Tài nguyên bundle `_MEIPASS` (`vi.json`, `en.json`, `dark.qss`, `light.qss`, icon SVG, wordlist).
-     * Vòng đời Vault: tạo `.vault`, mã hóa/giải mã entry, clipboard SHA-256 clear, backup `.vault`, export `.xlsx` mã hóa trong RAM, khóa & wipe DEK.
+     * Vòng đời Vault: tạo `.vault`, mã hóa/giải mã entry, clipboard SHA-256 clear, backup `.vault`, khóa & wipe DEK.
      * *(Từ M9+)*: khởi tạo `MainShellWindow` và smoke test tạo/mở/lưu/render Markdown của `NotepadModule`.
 * **Artifact đầu ra:** Upload `dist/SAP-win64-portable.zip` bằng `actions/upload-artifact@v4` với `retention-days: 7` để kiểm thử thủ công trên Windows Sandbox/VM sạch.
 
@@ -166,7 +166,7 @@ jobs:
 
       - name: Unit, Security & Coverage Gates (>=95% crypto & db)
         run: |
-          uv run pytest tests/unit tests/security -v `
+          uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v `
             --cov=src/sap/core/crypto `
             --cov=src/sap/infrastructure/database `
             --cov-fail-under=95 `

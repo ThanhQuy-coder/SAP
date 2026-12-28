@@ -74,6 +74,7 @@ class UnlockView(QWidget):
         top_bar = QHBoxLayout()
         top_bar.addStretch()
         self.lang_btn = QPushButton(self)
+        self.lang_btn.setIconSize(QSize(16, 16))
         self.theme_btn = QPushButton(self)
         self.theme_btn.setIconSize(QSize(16, 16))
         top_bar.addWidget(self.lang_btn)
@@ -222,6 +223,7 @@ class UnlockView(QWidget):
 
     def _apply_icons(self) -> None:
         theme = self._settings.theme
+        self.lang_btn.setIcon(themed_icon("globe", theme, size=16))
         self.theme_btn.setIcon(themed_icon("sun" if theme == "dark" else "moon", theme, size=16))
         self.browse_btn.setIcon(themed_icon("folder", theme, size=16))
         self.keyfile_browse_btn.setIcon(themed_icon("folder", theme, size=16))
@@ -256,7 +258,10 @@ class UnlockView(QWidget):
         self.create_btn.setText(t("unlock.create_btn"))
         self.import_btn.setText(t("unlock.import_btn"))
         self.recover_btn.setText(t("unlock.recover_btn"))
-        self.lang_btn.setText("EN" if self._translator.language == "vi" else "VI")
+        self.lang_btn.setText(
+            "English (EN)" if self._translator.language == "vi" else "Tiếng Việt (VI)"
+        )
+        self.lang_btn.setToolTip(t("platform.cmd_toggle_language"))
         self.theme_btn.setText(
             t("settings.theme_light")
             if self._settings.theme == "dark"

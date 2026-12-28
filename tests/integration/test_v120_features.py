@@ -23,7 +23,7 @@ from sap.application import (
 )
 from sap.apps.notepad.infrastructure import MarkdownItRenderer
 from sap.apps.notepad.presentation import NotepadModule
-from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
+from sap.apps.scheduler.core import TaskPriority, TaskRecurrence, TaskSortOrder
 from sap.apps.scheduler.presentation import SchedulerModule
 from sap.apps.scheduler.presentation.task_dialog import TaskEditorDialog
 from sap.apps.scratchpad.presentation import ScratchpadModule
@@ -34,7 +34,7 @@ from sap.platform import MainShellWindow
 from sap.platform.vault_module import VaultModule
 from sap.platform.win32_assoc import InMemoryRegistryBackend
 from sap.presentation.i18n import Translator
-from sap.presentation.themes import get_palette
+from sap.presentation.themes import get_palette, load_stylesheet
 from sap.presentation.views import SettingsDialog
 
 
@@ -505,3 +505,127 @@ def test_scheduler_responsive_selection(qtbot: QtBot, tmp_path: Path) -> None:
     assert view.task_list.isVisible() and view.detail_card.isVisible()
     assert view.task_list.currentRow() == 0 and view.task_list.count() == 1
     assert not view.snooze_btn.isVisible()
+
+
+def test_language_switch_buttons_icon_label_and_live_toggle(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """MainShellWindow lang_rail_btn expands cleanly with globe icon and toggles language."""
+    translator = Translator("vi")
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    settings = AppSettings(language="vi", theme="dark")
+    shell = MainShellWindow(
+        translator=translator,
+        settings_service=settings_svc,
+        settings=settings,
+    )
+    qtbot.addWidget(shell)
+    shell.resize(1280, 720)
+    shell.show()
+    QApplication.processEvents()
+
+    assert not shell.lang_rail_btn.icon().isNull()
+    assert shell.lang_rail_btn.text() == translator.t("platform.rail_language")
+    assert shell.lang_rail_btn.property("expanded") is True
+
+    # Live toggle updates language & button label
+    shell.lang_rail_btn.click()
+    QApplication.processEvents()
+    assert translator.language == "en"
+    assert shell.lang_rail_btn.text() == translator.t("platform.rail_language")
+
+    # Narrow window collapses to icon-only while preserving icon & tooltip
+    shell.resize(900, 640)
+    QApplication.processEvents()
+    assert shell.lang_rail_btn.text() == ""
+    assert not shell.lang_rail_btn.icon().isNull()
+    assert shell.lang_rail_btn.toolTip() == translator.t("platform.cmd_toggle_language")
+    shell.close()
+
+
+def test_scheduler_time_pickers_hover_qss_notes_height_and_date_sort(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """TaskEditorDialog and Dashboard cover wider time pickers, hover QSS, notes & sort."""
+    for theme in ("dark", "light"):
+        qss = load_stylesheet(theme)
+        assert "QComboBox:hover" in qss
+        assert "QComboBox::drop-down:hover" in qss
+        assert "QDateEdit:hover" in qss
+        assert "QComboBox QLineEdit" in qss
+
+    translator = Translator("vi")
+    dlg = TaskEditorDialog(translator, theme_name="dark")
+    qtbot.addWidget(dlg)
+    assert dlg.due_edit.minimumWidth() >= 140
+    assert dlg.hour_combo.minimumWidth() >= 80
+    assert dlg.minute_combo.minimumWidth() >= 80
+    assert dlg.notes_edit.minimumHeight() >= 160
+    assert dlg.notes_edit.maximumHeight() > 1000
+
+    dlg.md_path_edit.setText(str(tmp_path / "guide.md"))
+    assert dlg.notes_edit.maximumHeight() <= 160
+    dlg.md_path_edit.clear()
+    assert dlg.notes_edit.minimumHeight() >= 160
+    assert dlg.notes_edit.maximumHeight() > 1000
+
+    # Dashboard: dynamic notes height & date sorting on To-do items
+    clock = [datetime(2026, 12, 10, 9, 0, 0).astimezone()]
+    mod = SchedulerModule(
+        translator=translator,
+        settings=AppSettings(language="vi", theme="dark"),
+        store_dir=tmp_path / "sched_ui",
+        open_note_cb=lambda _: None,
+        open_md_paths_cb=list,
+        now_fn=lambda: clock[0],
+    )
+    qtbot.addWidget(mod)
+    md_file = tmp_path / "linked.md"
+    md_file.write_text("# Plan\n- Step 1\n", encoding="utf-8")
+
+    mod.service.create_task(title="Old Todo", notes="Many lines without md")
+    clock[0] = clock[0] + timedelta(days=5)
+    mod.service.create_task(
+        title="New Todo With MD", notes="Short note", linked_md_path=str(md_file)
+    )
+
+    view = mod.dashboard_view
+    view.set_bucket("todo")
+    mod.resize(1366, 768)
+    mod.show()
+    QApplication.processEvents()
+
+    # Sort ascending: Old Todo (no .md) first
+    view.set_sort_order(TaskSortOrder.DATE_ASC)
+    titles_asc = [
+        view.task_list.item(i).text().splitlines()[0] for i in range(view.task_list.count())
+    ]
+    assert titles_asc == ["Old Todo", "New Todo With MD"]
+    # Select row 0 (Old Todo, without .md) — refresh_tasks preserves prior selection on re-sort
+    view.task_list.setCurrentRow(0)
+    QApplication.processEvents()
+    assert view.detail_notes_val.minimumHeight() >= 200
+    assert view.detail_notes_val.maximumHeight() > 1000
+    assert "2026-12-10" in view.detail_meta_lbl.text()
+
+    # Sort descending: New Todo With MD first (compact notes height)
+    idx_desc = view.sort_combo.findData(TaskSortOrder.DATE_DESC.value)
+    assert idx_desc >= 0
+    view.sort_combo.setCurrentIndex(idx_desc)
+    QApplication.processEvents()
+    titles_desc = [
+        view.task_list.item(i).text().splitlines()[0] for i in range(view.task_list.count())
+    ]
+    assert titles_desc == ["New Todo With MD", "Old Todo"]
+    view.task_list.setCurrentRow(0)
+    QApplication.processEvents()
+    assert view.detail_notes_val.maximumHeight() <= 140
+
+    # Retranslation updates sort_combo items cleanly
+    vi_desc = view.sort_combo.itemText(idx_desc)
+    translator.set_language("en")
+    assert view.sort_combo.itemText(idx_desc) != vi_desc
+    assert "Newest" in view.sort_combo.itemText(idx_desc)
+    mod.shutdown()

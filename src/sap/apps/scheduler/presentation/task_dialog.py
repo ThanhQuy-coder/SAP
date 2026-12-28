@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QSize
+from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -68,8 +68,8 @@ class TaskEditorDialog(QDialog):
         self._open_md_paths_cb = open_md_paths_cb
         self.form_data: TaskFormData | None = None
 
-        self.setMinimumSize(520, 440)
-        self.resize(580, 520)
+        self.setMinimumSize(520, 460)
+        self.resize(600, 560)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
@@ -88,19 +88,30 @@ class TaskEditorDialog(QDialog):
         self.due_edit = QDateEdit(self)
         self.due_edit.setDisplayFormat("yyyy-MM-dd")
         self.due_edit.setCalendarPopup(True)
+        self.due_edit.setMinimumWidth(148)
+        self.due_edit.setMinimumHeight(34)
+        self.due_edit.setCursor(Qt.CursorShape.PointingHandCursor)
         self.hour_combo = QComboBox(self)
         self.minute_combo = QComboBox(self)
         time_row = QHBoxLayout()
+        time_row.setSpacing(8)
         time_row.addWidget(self.due_edit, 1)
         for combo, count in ((self.hour_combo, 24), (self.minute_combo, 60)):
             combo.setEditable(True)
-            combo.setCompleter(None)
+            combo.setCompleter(None)  # type: ignore[arg-type]
             combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             combo.addItems([f"{i:02d}" for i in range(count)])
             combo.setMaxVisibleItems(12)
+            combo.setMinimumWidth(84)
+            combo.setMinimumHeight(34)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            combo.setCursor(Qt.CursorShape.PointingHandCursor)
             time_row.addWidget(combo)
             if combo is self.hour_combo:
-                time_row.addWidget(QLabel(":", self))
+                sep_lbl = QLabel(":", self)
+                sep_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                sep_lbl.setStyleSheet("font-weight: 700;")
+                time_row.addWidget(sep_lbl)
 
         self.priority_lbl = QLabel(self)
         self.priority_combo = QComboBox(self)
@@ -129,9 +140,11 @@ class TaskEditorDialog(QDialog):
         self.browse_md_btn = QPushButton(md_wrap)
         self.browse_md_btn.setIcon(themed_icon("folder_open", theme_name, size=15))
         self.browse_md_btn.setIconSize(QSize(15, 15))
+        self.browse_md_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.create_md_btn = QPushButton(md_wrap)
         self.create_md_btn.setIcon(themed_icon("file_plus", theme_name, size=15))
         self.create_md_btn.setIconSize(QSize(15, 15))
+        self.create_md_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         md_row.addWidget(self.md_path_edit, stretch=1)
         md_row.addWidget(self.browse_md_btn)
         md_row.addWidget(self.create_md_btn)
@@ -147,8 +160,6 @@ class TaskEditorDialog(QDialog):
 
         self.notes_lbl = QLabel(self)
         self.notes_edit = QPlainTextEdit(self)
-        self.notes_edit.setMinimumHeight(90)
-        self.notes_edit.setMaximumHeight(140)
 
         form.addRow(self.title_lbl, self.title_edit)
         form.addRow(self.todo_check)
@@ -166,11 +177,13 @@ class TaskEditorDialog(QDialog):
         self.cancel_btn.setIcon(themed_icon("x", theme_name, size=16))
         self.cancel_btn.setIconSize(QSize(16, 16))
         self.cancel_btn.setMinimumHeight(34)
+        self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_btn = QPushButton(self)
         self.save_btn.setObjectName("PrimaryButton")
         self.save_btn.setIcon(themed_icon("check", theme_name, on_accent=True, size=16))
         self.save_btn.setIconSize(QSize(16, 16))
         self.save_btn.setMinimumHeight(34)
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_row.addWidget(self.cancel_btn)
         btn_row.addWidget(self.save_btn)
         root.addLayout(btn_row)
@@ -199,6 +212,8 @@ class TaskEditorDialog(QDialog):
 
         self.todo_check.toggled.connect(self._set_todo)
         self.todo_check.setChecked(not existing.due_at if existing else todo)
+        self.md_path_edit.textChanged.connect(lambda _: self._sync_notes_height())
+        self._sync_notes_height()
 
         self.browse_md_btn.clicked.connect(self._on_browse_md)
         self.create_md_btn.clicked.connect(self._on_create_md)
@@ -215,6 +230,14 @@ class TaskEditorDialog(QDialog):
         self.minute_combo.setEnabled(not checked)
         self.recurrence_combo.setEnabled(not checked)
 
+    def _sync_notes_height(self) -> None:
+        if self.md_path_edit.text().strip():
+            self.notes_edit.setMinimumHeight(100)
+            self.notes_edit.setMaximumHeight(160)
+        else:
+            self.notes_edit.setMinimumHeight(170)
+            self.notes_edit.setMaximumHeight(16_777_215)
+
     def retranslate_ui(self) -> None:
         """Refresh localized form labels."""
         t = self._translator.t
@@ -228,7 +251,9 @@ class TaskEditorDialog(QDialog):
         self.title_edit.setPlaceholderText(t("scheduler.field_title_placeholder"))
         self.todo_check.setText(t("scheduler.no_schedule"))
         self.hour_combo.setAccessibleName(t("scheduler.hour"))
+        self.hour_combo.setToolTip(t("scheduler.hour"))
         self.minute_combo.setAccessibleName(t("scheduler.minute"))
+        self.minute_combo.setToolTip(t("scheduler.minute"))
         self.due_lbl.setText(t("scheduler.field_due"))
         self.priority_lbl.setText(t("scheduler.field_priority"))
         self.priority_combo.setItemText(0, t("scheduler.priority_low"))

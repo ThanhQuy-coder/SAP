@@ -12,6 +12,7 @@ from sap.apps.scheduler.core import (
     ScheduledTask,
     TaskPriority,
     TaskRecurrence,
+    TaskSortOrder,
     TaskStorePort,
     compute_dashboard_counts,
     compute_next_occurrence,
@@ -244,11 +245,17 @@ class SchedulerService:
         """Return KPI counts across all persisted tasks."""
         return compute_dashboard_counts(list(self._tasks.values()), now=self._now_fn())
 
-    def filtered_tasks(self, bucket: str = "all", query: str = "") -> list[ScheduledTask]:
-        """Return sorted tasks filtered by dashboard bucket and search query."""
+    def filtered_tasks(
+        self,
+        bucket: str = "all",
+        query: str = "",
+        sort_by: TaskSortOrder | str = TaskSortOrder.DEFAULT,
+    ) -> list[ScheduledTask]:
+        """Return sorted tasks filtered by dashboard bucket, search query, and sort order."""
         return filter_and_sort_tasks(
             list(self._tasks.values()),
             bucket=bucket,
             query=query,
+            sort_by=sort_by,
             now=self._now_fn(),
         )

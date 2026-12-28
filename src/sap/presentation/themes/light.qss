@@ -34,7 +34,7 @@ QGroupBox::title {
     color: #114495;
 }
 
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateEdit {
     background-color: #ffffff;
     color: #182a42;
     border: 1px solid #cbd5e1;
@@ -45,7 +45,7 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
     selection-color: #ffffff;
 }
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus {
     border: 1px solid #1655bd;
 }
 
@@ -53,11 +53,30 @@ QLineEdit:read-only, QPlainTextEdit:read-only {
     background-color: #f8fafc;
 }
 
-QComboBox {
+QComboBox, QDateEdit {
     padding-right: 28px;
 }
 
-QComboBox::drop-down {
+QComboBox:hover, QDateEdit:hover {
+    border-color: #1655bd;
+    background-color: #f8fbff;
+}
+
+QComboBox:disabled, QDateEdit:disabled {
+    color: #94a3b8;
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+}
+
+QComboBox QLineEdit {
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    min-height: 0px;
+}
+
+QComboBox::drop-down, QDateEdit::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
     width: 26px;
@@ -65,7 +84,13 @@ QComboBox::drop-down {
     background-color: transparent;
 }
 
-QComboBox::down-arrow {
+QComboBox::drop-down:hover, QDateEdit::drop-down:hover {
+    background-color: #dbeafe;
+    border-top-right-radius: 5px;
+    border-bottom-right-radius: 5px;
+}
+
+QComboBox::down-arrow, QDateEdit::down-arrow {
     image: url("{{ICON_CHEVRON}}");
     width: 14px;
     height: 14px;
