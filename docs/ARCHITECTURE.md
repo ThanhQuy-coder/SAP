@@ -221,11 +221,13 @@ SAP/
 │       │       ├── create_vault_dialog.py
 │       │       ├── recovery_dialog.py
 │       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password (+ Keyfile) cho thao tác nhạy cảm
-│       │       ├── main_vault_view.py
+│       │       ├── main_vault_view.py    # Điều phối bộ lọc, lựa chọn và tín hiệu Vault
+│       │       ├── vault/                # EntryTable, EntryDetails, VaultCommands và định dạng hiển thị
 │       │       ├── entry_dialog.py
 │       │       ├── generator_dialog.py
 │       │       ├── audit_dialog.py
-│       │       └── settings_dialog.py
+│       │       ├── settings_pages/       # GeneralPage, SecurityPage, NotepadPage
+│       │       └── settings_dialog.py     # Lưu cấu hình và điều phối tác vụ nền
 │       └── assets/
 │           ├── icons/                    # Bộ SVG icons (sap_shield, eye, lock, copy, plus, ...)
 │           └── wordlists/

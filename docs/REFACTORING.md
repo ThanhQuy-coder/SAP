@@ -17,7 +17,14 @@ Giai đoạn 2 đã tách lệnh chỉnh sửa, điều phối tìm kiếm và c
 - [WorkspaceTree](../src/sap/apps/notepad/presentation/widgets/workspace_tree.py) quản lý hiển thị, lọc, biểu tượng và chọn đường dẫn. Sidebar vẫn xử lý lệnh tạo, đổi tên, xóa và mở tệp.
 - Kiểm thử [lệnh chỉnh sửa](../tests/unit/test_editor_commands.py), [tìm kiếm, cây thư mục và chuyển tab](../tests/integration/test_notepad_phase2.py), [ảnh và preview](../tests/integration/test_v120_features.py).
 
-Các bước 3–5 vẫn thuộc kế hoạch.
+Giai đoạn 3 đã tách ba trang thiết lập và các thành phần của màn hình Vault. Các điểm khởi tạo `SettingsDialog`, `MainVaultView` và các tham chiếu điều khiển hiện có được giữ để tương thích với mã gọi.
+
+- [GeneralPage](../src/sap/presentation/views/settings_pages/general.py) và [NotepadPage](../src/sap/presentation/views/settings_pages/notepad.py) dựng giao diện và đọc lại giá trị của trang. [SecurityPage](../src/sap/presentation/views/settings_pages/security.py) nhận trạng thái khóa và trạng thái bận, đồng thời xóa các ô mật khẩu khi được yêu cầu. Hộp thoại điều phối lưu cấu hình, đăng ký Windows và tác vụ nền.
+- [EntryTable](../src/sap/presentation/views/vault/entry_table.py) chỉ nhận danh sách `EntrySummary`. [EntryDetails](../src/sap/presentation/views/vault/entry_details.py) cập nhật giao diện từ mục đang chọn, dùng chuỗi che cố định cho mật khẩu và dọn các trường khi khóa.
+- [VaultCommands](../src/sap/presentation/views/vault/commands.py) xử lý lệnh tạo, sửa, sao chép và thùng rác. Lệnh đọc phiên từ màn hình khi thực thi và kiểm tra lại sau khi xác thực. Hộp thoại có thể xử lý sự kiện khóa trong lúc chờ người dùng.
+- [Kiểm thử vòng đời phiên](../tests/integration/test_vault_phase3.py) kiểm tra khóa khi Settings mở, thử xóa lại Clipboard khi nội dung đã thay đổi, kết quả thành công về muộn và khóa khi xác thực thao tác chuyển vào thùng rác.
+
+Các bước 4–5 vẫn thuộc kế hoạch.
 
 ## Cấu trúc đích
 
