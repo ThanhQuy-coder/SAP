@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from sap.application import AppSettings, default_scheduler_dir
 from sap.apps.scheduler.application import SchedulerService
@@ -62,15 +62,30 @@ class SchedulerModule(QWidget):
             open_md_paths_cb=open_md_paths_cb,
             parent=self,
         )
+        self._storage_notice = QLabel(self)
+        self._storage_notice.setWordWrap(True)
+        layout.addWidget(self._storage_notice)
         layout.addWidget(self.dashboard_view)
+        self.dashboard_view.storage_failed.connect(self._show_storage_error)
+        self._storage_notice.hide()
+        if self.service.load_failed:
+            self.dashboard_view.setEnabled(False)
+            self._show_storage_error()
 
         self.dashboard_view.open_note_requested.connect(self._handle_open_note)
+        self.dashboard_view.tasks_changed.connect(self._storage_notice.hide)
         self.dashboard_view.tasks_changed.connect(self.badge_changed.emit)
 
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(5_000)
         self._poll_timer.timeout.connect(self.check_due_reminders)
-        self._poll_timer.start()
+        if not self.service.load_failed:
+            self._poll_timer.start()
+
+    def _show_storage_error(self) -> None:
+        key = "scheduler.load_failed" if self.service.load_failed else "scheduler.save_failed"
+        self._storage_notice.setText(self._translator.t(key))
+        self._storage_notice.show()
 
     @property
     def module_id(self) -> str:
@@ -106,6 +121,8 @@ class SchedulerModule(QWidget):
     def on_language_changed(self, language: str) -> None:
         """Keep language synchronized and refresh rail badge."""
         self._settings.language = language
+        if not self._storage_notice.isHidden():
+            self._show_storage_error()
         self.badge_changed.emit()
 
     def on_settings_updated(self, settings: AppSettings) -> None:
@@ -116,6 +133,8 @@ class SchedulerModule(QWidget):
     def command_actions(self) -> list[CommandAction]:
         """Expose Work Scheduler actions to the global Command Palette."""
         t = self._translator.t
+        if self.service.load_failed:
+            return []
         cat = t("platform.cmd_category_scheduler")
         return [
             CommandAction(
@@ -163,8 +182,15 @@ class SchedulerModule(QWidget):
 
     def check_due_reminders(self) -> list[ScheduledTask]:
         """Poll due tasks, emit ``reminder_due``, and refresh badge/list."""
-        due = self.service.poll_due_tasks()
+        if self.service.load_failed:
+            return []
+        try:
+            due = self.service.poll_due_tasks()
+        except OSError:
+            self._show_storage_error()
+            return []
         if due:
+            self._storage_notice.hide()
             self.dashboard_view.refresh_tasks()
             self.badge_changed.emit()
             for task in due:
@@ -195,13 +221,23 @@ class SchedulerModule(QWidget):
 
     def _on_popup_complete(self, task_id: str) -> None:
         if self.service.get_task(task_id) is not None:
-            self.service.complete_task(task_id)
+            try:
+                self.service.complete_task(task_id)
+            except OSError:
+                self._show_storage_error()
+                return
+            self._storage_notice.hide()
             self.dashboard_view.refresh_tasks(select_task_id=task_id)
             self.badge_changed.emit()
 
     def _on_popup_snooze(self, task_id: str, minutes: int) -> None:
         if self.service.get_task(task_id) is not None:
-            self.service.snooze_task(task_id, minutes=minutes)
+            try:
+                self.service.snooze_task(task_id, minutes=minutes)
+            except OSError:
+                self._show_storage_error()
+                return
+            self._storage_notice.hide()
             self.dashboard_view.refresh_tasks(select_task_id=task_id)
             self.badge_changed.emit()
 

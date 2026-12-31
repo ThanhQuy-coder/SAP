@@ -25,4 +25,4 @@ description: >-
 4. **Kiểm tra kích thước & Smoke Test (Validation):**
    * Chạy `uv run python packaging/build.py` để tạo bundle trong `dist/SAP/`.
    * Xác minh kích thước phân phối đạt mục tiêu **`< 60 MB`** (đo kích thước thư mục/nén phân phối theo chuẩn báo cáo trong `build.py`).
-   * Kiểm thử chạy trực tiếp `dist/SAP/SAP.exe` trong môi trường không phụ thuộc `uv`/Python PATH (hoặc Windows Sandbox/VM sạch): tạo Vault -> thêm/tìm/sửa entry -> copy + auto-clear -> khóa/mở lại -> export `.vault` & `.xlsx`.
+   * Kiểm thử chạy trực tiếp `dist/SAP/SAP.exe` trong môi trường không phụ thuộc `uv`/Python PATH (hoặc Windows Sandbox/VM sạch): tạo Vault -> thêm/tìm/sửa entry -> copy + auto-clear -> khóa/mở lại -> export và import `.vault`.

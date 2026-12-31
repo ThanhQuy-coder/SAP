@@ -34,12 +34,12 @@ class ClipboardService:
 
         current_text = self._clipboard.read_text()
         current_hash = hashlib.sha256(current_text.encode("utf-8")).digest()
-        self._last_secret_sha256 = None
-
-        if hmac.compare_digest(current_hash, expected):
+        matches = hmac.compare_digest(current_hash, expected)
+        if matches:
+            # Keep the digest if the OS rejects the clear. Recheck on retry.
             self._clipboard.clear()
-            return True
-        return False
+        self._last_secret_sha256 = None
+        return matches
 
     def clear_state(self) -> None:
         """Forget tracked digest without altering unrelated clipboard contents."""

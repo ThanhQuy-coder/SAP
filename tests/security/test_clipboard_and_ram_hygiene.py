@@ -99,6 +99,11 @@ def test_win32_clipboard_adapter_registers_privacy_formats(
     adapter.clear()
     assert mock_user32.EmptyClipboard.call_count == 2
 
+    mock_user32.IsClipboardFormatAvailable.return_value = 1
+    mock_user32.GetClipboardData.return_value = 0
+    with pytest.raises(ClipboardError):
+        adapter.read_text()
+
     mock_user32.OpenClipboard.return_value = 0
     with pytest.raises(ClipboardError):
         adapter.clear()

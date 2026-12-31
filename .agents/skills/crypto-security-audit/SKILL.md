@@ -2,9 +2,9 @@
 name: crypto-security-audit
 description: >-
   Enforces SAP's cryptographic invariants, envelope encryption (DEK/KEK), Argon2id KDF,
-  AEAD cipher agility, RAM hygiene, Win32 clipboard security, and zero-temp Excel export.
+  AEAD cipher agility, RAM hygiene, Win32 clipboard security, and encrypted vault backup.
   Use when implementing or reviewing any code in core/crypto, core/password,
-  application/auth_service, clipboard_service, backup_service, os_clipboard, os_security, or excel.
+  application/auth_service, clipboard_service, backup_service, os_clipboard, os_security, or vault snapshots.
 ---
 
 # Crypto & Security Audit (SAP)
@@ -23,14 +23,14 @@ description: >-
 3. **Kiểm tra Nonce & AAD:**
    * Sinh nonce **12 bytes mới hoàn toàn** (`secrets.token_bytes(12)`) cho **mỗi lần** mã hóa hoặc re-wrap.
    * Bắt buộc gắn canonical AAD (`sap:v1:keyslot:...` hoặc `sap:v1:entry:...`) để chống tráo/rollback bản ghi.
-4. **Kiểm tra RAM, Clipboard & Excel Export:**
+4. **Kiểm tra RAM, Clipboard & Vault Backup:**
    * `DEK` giữ trong `bytearray(32)` và xóa bằng `wipe()` ngay khi Lock/Exit; `KEK` và `password_buf` phải xóa ngay trong khối `finally` sau `wrap`/`unwrap`.
    * So sánh hash/digest nhạy cảm phải dùng `hmac.compare_digest`.
    * Win32 Clipboard phải set `ExcludeClipboardContentFromMonitorProcessing` và `CanIncludeInClipboardHistory = 0`; auto-clear kiểm tra SHA-256 trước khi `EmptyClipboard()`.
-   * Excel Export chỉ tạo trong `io.BytesIO()` + `msoffcrypto-tool`, ghi qua file `.tmp` tại thư mục đích rồi `os.replace()` — tuyệt đối không ghi file plaintext ra `%TEMP%`.
+   * Chỉ hỗ trợ sao lưu Vault mã hóa `.vault`. Không thêm lại chức năng xuất Excel.
 5. **Xác minh bắt buộc (Validation):**
    * Chạy bộ kiểm định:
      * `uv run ruff check src tests`
      * `uv run mypy src tests`
      * `uv run pytest tests/unit tests/security --cov=src/sap/core/crypto --cov-fail-under=95`
-   * Đối với Excel Export, bắt buộc có test giải mã ngược (round-trip decrypt) bằng `msoffcrypto-tool` và khẳng định thư mục tạm hệ thống không phát sinh file `.xlsx`.
+   * Kiểm thử xuất và nhập lại Vault, bao gồm giao dịch đã commit trong WAL.

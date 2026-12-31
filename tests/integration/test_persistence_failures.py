@@ -1,0 +1,96 @@
+"""Regression checks for rejected saves, conflicting edits and unreadable stores."""
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from PySide6.QtWidgets import QMessageBox
+from pytestqt.qtbot import QtBot
+
+from sap.application import AppSettings, SettingsService
+from sap.apps.notepad.core import DocumentStorageError
+from sap.apps.notepad.presentation import NotepadModule
+from sap.apps.scheduler.application import SchedulerService
+from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
+from sap.apps.scheduler.presentation.scheduler_module import SchedulerModule
+from sap.presentation.i18n import Translator
+
+
+@pytest.mark.parametrize(
+    "raw", ["{", "[]", '{"tasks": [null]}', '{"schema_version": 2, "tasks": []}']
+)
+def test_scheduler_preserves_unreadable_store(tmp_path: Path, raw: str, qtbot: QtBot) -> None:
+    path = tmp_path / "tasks.json"
+    path.write_text(raw, encoding="utf8")
+    mod = SchedulerModule(translator=Translator("en"), settings=AppSettings(), store_dir=tmp_path)
+    qtbot.addWidget(mod)
+    assert not mod.dashboard_view.isEnabled()
+    assert not mod.command_actions()
+    with pytest.raises(OSError):
+        mod.service.create_task(title="blocked")
+    assert mod.service.list_tasks() == []
+    assert path.read_text(encoding="utf8") == raw
+
+
+def test_scheduler_failed_commit_preserves_memory_and_disk(tmp_path: Path) -> None:
+    store = JsonTaskStoreAdapter(tmp_path)
+    service = SchedulerService(store)
+    task = service.create_task(title="original", due_at="2020-01-01T12:00:00")
+    with patch.object(store, "save_tasks", side_effect=OSError("full")):
+        with pytest.raises(OSError):
+            service.create_task(title="lost")
+        with pytest.raises(OSError):
+            service.complete_task(task.task_id)
+        with pytest.raises(OSError):
+            service.delete_task(task.task_id)
+        with pytest.raises(OSError):
+            service.poll_due_tasks()
+    assert service.list_tasks() == store.load_tasks() == [task]
+    assert len(service.poll_due_tasks()) == 1
+
+
+def test_notepad_conflict_and_failed_close(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = AppSettings()
+    settings.notepad.auto_save = True
+    mod = NotepadModule(
+        translator=Translator("en"),
+        settings=settings,
+        settings_service=SettingsService(tmp_path / "settings.json"),
+        session_dir=tmp_path / "sessions",
+    )
+    qtbot.addWidget(mod)
+    view = mod.workspace_view
+    path = tmp_path / "note.md"
+    path.write_text("original", encoding="utf8")
+    view.open_files([path])
+    editor = view.current_editor()
+    assert editor is not None
+    editor.setPlainText("local")
+    path.write_text("external", encoding="utf8")
+    with patch.object(QMessageBox, "warning") as warning:
+        assert view.run_auto_save() == 0
+        assert not mod.can_close()
+        assert path.read_text(encoding="utf8") == "external"
+        view.keep_active_buffer()
+        with patch.object(view._doc_svc, "save_document", side_effect=DocumentStorageError("full")):
+            assert not mod.can_close()
+        assert warning.call_count == 2
+    assert editor.toPlainText() == "local"
+    assert mod.can_close()
+    assert path.read_text(encoding="utf8") == "local"
+
+
+def test_partial_scheduler_reload_blocks_writes_until_recovery(tmp_path: Path) -> None:
+    store = JsonTaskStoreAdapter(tmp_path)
+    service = SchedulerService(store)
+    original = service.create_task(title="first")
+    raw = store.file_path.read_bytes()
+    store.save_tasks([original, original])
+    service.reload()
+    assert service.load_failed
+    with pytest.raises(OSError):
+        service.delete_task(original.task_id)
+    assert service.list_tasks() == [original]
+    store.file_path.write_bytes(raw)
+    service.reload()
+    assert service.delete_task(original.task_id)

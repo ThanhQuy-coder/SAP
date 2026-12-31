@@ -30,7 +30,7 @@
 | App & Shortcut | What It Does | Security & Design Boundary |
 | :--- | :--- | :--- |
 | **1. SAP Notepad (`Ctrl+1`)** | Multi-tab `.txt` & **Markdown** editor with Dark/Light syntax highlighting, **VS Code-style Auto-Formatter (`Shift+Alt+F`)**, **Paper reading mode**, **collapsible Quick Access Toolbar** (`show_format_toolbar`), **customizable Line Spacing (`1.0×–2.0×`)** synced across Editor & Preview, Word-like `Tab` indentation, **Synchronized Zoom (`50%–250%`)**, **Local Screenshot Paste (`Ctrl+V` → `./assets/*.png`)**, **Split Live Preview**, File Explorer sidebar (`F2`/`Delete`/`Alt+Up`), Document Outline, parallel Find in Files, `3–5s` autosave, quiet save on exit, **ultra-compact mini-window mode (`< 350×300 px`)**, and HTML/PDF export. | Starts immediately without a Vault password. Preview blocks remote `http`/`https` loads and XSS while safely rendering local assets. |
-| **2. SAP Vault (`Ctrl+2`)** | Offline password manager backed by `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305` envelope encryption (`DEK`/`KEK`) and self-contained `.vault` SQLite Blind Storage. Includes custom categories, accent-insensitive search, CSPRNG/Diceware generator, `zxcvbn` meter, Health Audit, **Keyfile 2FA UI**, Google Drive Sync adapter, encrypted `.vault` backup only, per-action Master Password re-auth, and zero-reveal UI Copy (`Win+V` exclusion + `20s` auto-clear). | Strictly **Zero-Bridge** isolated from Notepad, Scratchpad, and Scheduler. Locking Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, idle) wipes RAM `DEK` immediately without touching other apps. |
+| **2. SAP Vault (`Ctrl+2`)** | Offline password manager backed by `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305` envelope encryption (`DEK`/`KEK`) and self-contained `.vault` SQLite Blind Storage. Includes custom categories, accent-insensitive search, CSPRNG/Diceware generator, `zxcvbn` meter, Health Audit, **Keyfile 2FA UI**, Google Drive Sync adapter, encrypted `.vault` backup only, per-action Master Password re-auth, and zero-reveal UI Copy (`Win+V` exclusion + `10–60s` (default `20s`) auto-clear). | Strictly **Zero-Bridge** isolated from Notepad, Scratchpad, and Scheduler. Locking Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, idle) wipes RAM `DEK` immediately without touching other apps. |
 | **3. Dev Scratchpad (`Ctrl+3`)** | Offline developer Swiss-army knife inside SAP: **Quick Transforms** (JSON format/minify, Base64 UTF-8, URL encode/decode, UUID v4, Unix timestamp, SHA-256/512), **Offline JWT Decoder** (pretty Header/Payload JSON, local `iat`/`exp`/`nbf` timestamps, red expired alert), and **Text Diff** (Side-by-Side & Unified Diff with change counters, ignore-whitespace, ignore-case). | 100% offline stateless workspace; zero telemetry and zero Vault coupling. |
 | **4. Work Scheduler (`Ctrl+4`)** | Local work reminder & **To-do** manager linked directly to your Markdown notes. Create **unscheduled To-dos** or scheduled tasks (pick/type date, hour, minute), filter by *All / To-do / Today / Upcoming / Overdue / Completed*, **sort by date** (*Default / Oldest → Newest / Newest → Oldest*), auto-expanded task notes when no `.md` is attached, priority & recurrence (`Once / Daily / Weekdays / Weekly`), System Tray alerts & non-blocking Reminder Popups (`Open .md`, `Mark Done`, `Snooze 5/15/30m`), and optional HKCU autostart. | Zero-Bridge atomic JSON storage under `%LOCALAPPDATA%\SAP\scheduler\`; optional HKCU `Run` autostart requires zero Administrator rights. |
 
@@ -84,7 +84,7 @@
 1. **Launch:** Download `SAP-win64-portable.zip`, extract it cleanly (e.g. `D:\Tools\SAP\`), and double-click `SAP.exe` *(no installer or Python required)*. If SmartScreen prompts on an unsigned portable EXE, select **More info → Run anyway** only from trusted official releases.
 2. **Switch Workspace:** Use the left **Activity Rail** (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), switch `VI` / `EN` via the globe button or Dark / Light themes live, or press `F1` / `Ctrl+Shift+P`.
 3. **Notepad & Scheduler Day-to-Day:** Write `.txt`/`.md` notes with `Ctrl+\` Split Preview, format with `Shift+Alt+F`, switch on **Paper reading mode** from **More**, paste screenshots with `Ctrl+V` into saved `.md` files (`./assets/`), zoom cleanly with `Ctrl+=`/`-`/`0`, and manage **To-dos** or scheduled reminders (sorted by date) in **Scheduler (`Ctrl+4`)**.
-4. **Password Vault Safety:** Create a `.vault` with a strong **12+ character Master Password**, immediately back up your one-time **32-character Crockford Base32 Recovery Key** offline, optionally enable **Keyfile 2FA** in Settings, and use Vault's **UI Copy buttons** (*Copy Password / Username / Notes*) for protected `Win+V`-free copying with `20s` Smart Auto-Clear. Because SAP is 100% local zero-knowledge, losing both Master Password and Recovery Key makes vault recovery impossible.
+4. **Password Vault Safety:** Create a `.vault` with a strong **12+ character Master Password**, immediately back up your one-time **32-character Crockford Base32 Recovery Key** offline, optionally enable **Keyfile 2FA** in Settings, and use Vault's **UI Copy buttons** (*Copy Password / Username / Notes*) for protected `Win+V`-free copying with `10–60s` (default `20s`) Smart Auto-Clear. Because SAP is 100% local zero-knowledge, losing both Master Password and Recovery Key makes vault recovery impossible.
 
 <a id="en-shortcuts"></a>
 
@@ -94,7 +94,7 @@
 | :--- | :--- | :--- |
 | **Shell** | `Ctrl+1` / `2` / `3` / `4` | Switch between **Notepad** / **Vault** / **Scratchpad** / **Scheduler** |
 | **Shell** | `Ctrl+Shift+P` / `F1` / `Ctrl+,` | Open **Command Palette** / **Help Guide** / **Settings** |
-| **Shell** | `Ctrl+Alt+L` | Emergency-lock **Vault** from any app (leaves Notepad & Scheduler untouched) |
+| **Shell** | `Ctrl+Alt+L` | Emergency-lock **Vault** while the SAP workspace window is active (leaves Notepad & Scheduler untouched) |
 | **Notepad** | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+W` | New tab / Open file / Save / Close tab (`Ctrl+Shift+T` reopens closed tab) |
 | **Notepad** | `Ctrl+\` / `Shift+Alt+F` | Cycle `Edit → Split → Preview` / Format Markdown (VS Code-style) |
 | **Notepad** | `Ctrl+=` (`Ctrl++`) / `Ctrl+-` / `Ctrl+0` / `Ctrl+Wheel` | Synchronized zoom in / out / reset `100%` (`50%–250%`) |
@@ -142,6 +142,10 @@ docker compose --profile gui up
 
 ### Documentation Hub
 
+[Refactoring plan](docs/REFACTORING.md) · [Save conflicts and recovery](docs/NOTEPAD_SPEC.md#recovery)
+
+On lock, SAP revokes the session before clipboard cleanup. While the app runs it retries failed clipboard operations and rechecks the content. If a save fails or a file changes externally, resolve the conflict or use Save As before exiting. If Scheduler cannot load its store, check and back up `tasks.json` before repairing it and restarting SAP.
+
 | Document | Audience & Focus |
 | :--- | :--- |
 | **[Vault Technical Spec (`docs/SPEC.md`)](docs/SPEC.md)** | Deep cryptographic & security specification: Threat model, Envelope Encryption (`DEK`/`KEK`), `Argon2id` bounds, `AEAD` AAD builders, SQLite Blind Storage DDL, re-auth matrix, Keyfile 2FA & security hardening. |
@@ -172,7 +176,7 @@ docker compose --profile gui up
 | Ứng dụng & Phím tắt | Vai trò chính | Ranh giới bảo mật & Thiết kế |
 | :--- | :--- | :--- |
 | **1. SAP Notepad (`Ctrl+1`)** | Trình soạn thảo `.txt` & **Markdown** đa tab: tô sáng cú pháp Dark/Light, **tự căn chỉnh Markdown (`Shift+Alt+F`)**, **Nền giấy khi đọc**, **thanh Quick Access thu gọn** (tự nhớ trạng thái), **tùy chỉnh khoảng cách dòng (`1.0×–2.0×`)** đồng bộ Editor & Preview, thụt lề `Tab` kiểu Word, **Phóng to / Thu nhỏ đồng bộ (`50%–250%`)**, **Dán ảnh chụp màn hình cục bộ (`Ctrl+V` → `./assets/*.png`)**, **Split Live Preview**, Sidebar File Explorer (`F2`/`Delete`/`Alt+Up`), Document Outline, tìm kiếm đa tệp, tự lưu `3–5s`, lưu âm thầm khi thoát, **chế độ cửa sổ siêu gọn (`< 350×300 px`)**, và Export HTML/PDF. | Dùng ngay không cần mật khẩu Vault. Preview chặn tải tài nguyên mạng `http`/`https` và lọc XSS nhưng vẫn hiển thị ảnh local tương đối an toàn. |
-| **2. SAP Vault (`Ctrl+2`)** | Trình quản lý mật khẩu ngoại tuyến chuẩn `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305` (Envelope `DEK`/`KEK`) và SQLite Blind Storage `.vault`. Hỗ trợ Multi-Vault, phân loại tùy chỉnh, tìm kiếm không dấu, sinh mật khẩu/Diceware, `zxcvbn`, Security Audit, **giao diện Keyfile 2FA**, adapter Google Drive Sync, chỉ sao lưu `.vault` mã hóa, xác thực lại Master Password theo từng thao tác và nút UI Copy (`Win+V` exclusion + tự xóa `20s`). | **Tách biệt 100%** khỏi Notepad, Scratchpad và Scheduler. Khi khóa Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, idle), `DEK` bị xóa khỏi RAM lập tức mà không ảnh hưởng các ứng dụng khác. |
+| **2. SAP Vault (`Ctrl+2`)** | Trình quản lý mật khẩu ngoại tuyến chuẩn `Argon2id` + `AES-256-GCM` / `ChaCha20-Poly1305` (Envelope `DEK`/`KEK`) và SQLite Blind Storage `.vault`. Hỗ trợ Multi-Vault, phân loại tùy chỉnh, tìm kiếm không dấu, sinh mật khẩu/Diceware, `zxcvbn`, Security Audit, **giao diện Keyfile 2FA**, adapter Google Drive Sync, chỉ sao lưu `.vault` mã hóa, xác thực lại Master Password theo từng thao tác và nút UI Copy (`Win+V` exclusion + tự xóa `10–60s` (mặc định `20s`)). | **Tách biệt 100%** khỏi Notepad, Scratchpad và Scheduler. Khi khóa Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, idle), `DEK` bị xóa khỏi RAM lập tức mà không ảnh hưởng các ứng dụng khác. |
 | **3. Dev Scratchpad (`Ctrl+3`)** | Bộ công cụ lập trình ngoại tuyến hoàn toàn: **Chuyển đổi nhanh** (JSON format/minify, Base64 UTF-8, URL encode/decode, UUID v4, Unix timestamp, SHA-256/512), **Offline JWT Decoder** (tách Header/Payload định dạng JSON, dịch `iat`/`exp`/`nbf` sang giờ local và báo đỏ nếu hết hạn) và **Text Diff** (Side-by-Side & Unified Diff kèm bộ đếm, bỏ qua khoảng trắng / hoa-thường). | Hoạt động 100% offline, phi trạng thái, không chạm vào dữ liệu mật khẩu. |
 | **4. Hẹn giờ công việc — Work Scheduler (`Ctrl+4`)** | Công cụ quản lý **Việc cần làm (To-do)** & lịch công việc trên Windows gắn trực tiếp với tệp `.md`. Tạo nhanh **To-do không hẹn giờ** hoặc đặt lịch (chọn/nhập ngày, giờ, phút), lọc theo *Tất cả / Cần làm / Hôm nay / Sắp tới / Quá hạn / Hoàn thành*, **sắp xếp theo ngày** (*Mặc định / Cũ → Mới / Mới → Cũ*), tự mở rộng khung mô tả khi chưa có file `.md`, đặt độ ưu tiên & lặp lại (`Một lần / Hàng ngày / Ngày làm việc / Hàng tuần`), thông báo System Tray & Reminder Popup (`Mở tệp .md`, `Hoàn thành`, `Hoãn 5/15/30 phút`) và tùy chọn chạy cùng Windows. | Lưu JSON ghi atomic độc lập tại `%LOCALAPPDATA%\SAP\scheduler\`; tùy chọn tự khởi động HKCU `Run` không cần quyền Administrator. |
 
@@ -226,7 +230,7 @@ docker compose --profile gui up
 1. **Khởi chạy:** Tải `SAP-win64-portable.zip`, giải nén vào thư mục cố định (ví dụ `D:\Tools\SAP\`) rồi nhấp đúp **`SAP.exe`** *(không cần cài đặt hay cài Python)*. Nếu SmartScreen cảnh báo app chưa ký số thương mại, chỉ chọn **More info → Run anyway** khi tải đúng nguồn chính thức.
 2. **Chuyển ứng dụng:** Dùng thanh **Activity Rail** bên trái (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), đổi `VI` / `EN` qua nút biểu tượng quả địa cầu hoặc Dark / Light trực tiếp, hoặc bấm `F1` / `Ctrl+Shift+P`.
 3. **Dùng Notepad & Hẹn giờ hàng ngày:** Soạn `.txt`/`.md` với Split Preview (`Ctrl+\`), căn chỉnh nhanh `Shift+Alt+F`, bật **Nền giấy khi đọc** trong menu **Khác**, dán ảnh chụp màn hình (`Ctrl+V`) tự lưu vào `./assets/`, phóng to/thu nhỏ qua `Ctrl+=`/`-`/`0`, và quản lý **To-do** hay lịch nhắc việc (sắp xếp theo ngày) trên **Hẹn giờ công việc (`Ctrl+4`)**.
-4. **Dùng SAP Vault an toàn:** Tạo `.vault` bằng **Master Password tối thiểu 12 ký tự**, cất kỹ **Recovery Key 32 ký tự** ngoại tuyến *(hiện duy nhất một lần)*, tùy chọn bật **Keyfile 2FA** trong Cài đặt, và sử dụng các nút **UI Copy** (*Copy Mật khẩu / Username / Ghi chú*) để ẩn khỏi `Win+V` kèm tự xóa sau `20s`. Do SAP chạy cục bộ Zero-Knowledge hoàn toàn, mất cả Master Password lẫn Recovery Key sẽ không thể khôi phục.
+4. **Dùng SAP Vault an toàn:** Tạo `.vault` bằng **Master Password tối thiểu 12 ký tự**, cất kỹ **Recovery Key 32 ký tự** ngoại tuyến *(hiện duy nhất một lần)*, tùy chọn bật **Keyfile 2FA** trong Cài đặt, và sử dụng các nút **UI Copy** (*Copy Mật khẩu / Username / Ghi chú*) để ẩn khỏi `Win+V` kèm tự xóa sau `10–60s` (mặc định `20s`). Do SAP chạy cục bộ Zero-Knowledge hoàn toàn, mất cả Master Password lẫn Recovery Key sẽ không thể khôi phục.
 
 <a id="vi-phim-tat"></a>
 
@@ -236,7 +240,7 @@ docker compose --profile gui up
 | :--- | :--- | :--- |
 | **Shell** | `Ctrl+1` / `2` / `3` / `4` | Chuyển nhanh **Notepad** / **Vault** / **Scratchpad** / **Scheduler** |
 | **Shell** | `Ctrl+Shift+P` / `F1` / `Ctrl+,` | Mở **Command Palette** / **Hướng dẫn sử dụng** / **Cài đặt** |
-| **Shell** | `Ctrl+Alt+L` | Khóa khẩn cấp **Vault** từ mọi màn hình (giữ nguyên Notepad & Scheduler) |
+| **Shell** | `Ctrl+Alt+L` | Khóa khẩn cấp **Vault** khi cửa sổ làm việc SAP đang hoạt động (giữ nguyên Notepad & Scheduler) |
 | **Notepad** | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+W` | Tab mới / Mở tệp / Lưu / Đóng tab (`Ctrl+Shift+T` mở lại tab vừa đóng) |
 | **Notepad** | `Ctrl+\` / `Shift+Alt+F` | Chuyển vòng `Soạn thảo → Chia đôi → Xem trước` / Tự căn chỉnh Markdown |
 | **Notepad** | `Ctrl+=` (`Ctrl++`) / `Ctrl+-` / `Ctrl+0` / `Ctrl+Wheel` | Phóng to / Thu nhỏ / Đặt lại `100%` đồng bộ (`50%–250%`) |
@@ -283,6 +287,10 @@ docker compose --profile gui up
 <a id="vi-tai-lieu"></a>
 
 ### Trung Tâm Tài Liệu Dự Án
+
+[Kế hoạch tái cấu trúc](docs/REFACTORING.md) · [Xử lý xung đột và phục hồi](docs/NOTEPAD_SPEC.md#recovery)
+
+Khi khóa Vault, SAP thu hồi phiên trước khi dọn Clipboard. Nếu hệ điều hành báo lỗi, SAP kiểm tra lại nội dung và thử lại khi ứng dụng còn chạy. Nếu lưu thất bại hoặc tệp thay đổi bên ngoài, hãy xử lý xung đột hoặc dùng Lưu thành trước khi thoát. Khi Scheduler không tải được dữ liệu, hãy sao lưu và kiểm tra `tasks.json` trước khi sửa tệp và khởi động lại SAP.
 
 | Tài liệu | Nội dung chi tiết |
 | :--- | :--- |

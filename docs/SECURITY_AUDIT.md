@@ -1,5 +1,7 @@
 # SAP Vault — Báo Cáo Kiểm Toán & Gia Cố Bảo Mật (`SECURITY_AUDIT`)
 
+> Báo cáo lịch sử V1.2.0. Excel và DPAPI Quick Unlock đã được gỡ trong V1.3.0. Xem [đặc tả hiện hành](SPEC.md) và [luồng khóa Vault](ARCHITECTURE.md).
+
 * **Phiên bản áp dụng:** `V1.2.0`
 * **Ngày kiểm toán:** `18/12/2026`
 * **Phạm vi kiểm tra:** Toàn bộ lõi mật mã, lưu trữ SQLite Blind Storage, xử lý RAM/Clipboard/DPAPI, dịch vụ ứng dụng Vault, Export/Cloud Sync, IPC và giao diện nhập liệu nhạy cảm (`src/sap/core/`, `src/sap/application/`, `src/sap/infrastructure/`, `src/sap/presentation/views/`, `src/sap/platform/ipc.py`).

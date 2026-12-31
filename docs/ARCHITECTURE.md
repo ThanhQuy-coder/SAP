@@ -278,15 +278,15 @@ sequenceDiagram
     participant UI as "MainVaultView"
     participant ClipSvc as "ClipboardService"
     participant WinClip as "Win32ClipboardAdapter"
-    participant Timer as "QTimer (20s)"
+    participant Timer as "QTimer (10–60s, default 20s)"
 
     User->>UI: "Bam nut UI Copy (Copy Mat khau / Ghi chu; Ctrl+C thu cong bi chan)"
     UI->>ClipSvc: "copy_secret(secret)"
     ClipSvc->>ClipSvc: "sha256_digest = sha256(secret)"
     ClipSvc->>WinClip: "set_secret_text(secret)"
     WinClip->>WinClip: "OpenClipboard + SetUnicodeText + CanIncludeInClipboardHistory=0"
-    ClipSvc-->>UI: "bat dau dem nguoc 20s"
-    Timer-->>ClipSvc: "timeout 20s"
+    ClipSvc-->>UI: "bat dau dem nguoc theo cau hinh"
+    Timer-->>ClipSvc: "timeout"
     ClipSvc->>WinClip: "read_text()"
     WinClip-->>ClipSvc: "current_text"
     ClipSvc->>ClipSvc: "hmac.compare_digest(sha256(current_text), sha256_digest)"
@@ -302,12 +302,14 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    Trigger["Trigger: Ctrl+L / Idle 5m / Win+L / Sleep / Exit"] --> ClearUI["1. Xoa model bang & o nhap lieu tren UI"]
-    ClearUI --> ClearClip["2. Kiem tra SHA-256 & xoa Clipboard neu khop"]
-    ClearClip --> WipeEntries["3. Clear cache VaultEntry trong SessionState"]
-    WipeEntries --> WipeDEK["4. Ghi de 0x00 DEK bytearray qua ctypes.memset"]
-    WipeDEK --> Checkpoint["5. PRAGMA wal_checkpoint(TRUNCATE) & close SQLite"]
-    Checkpoint --> ShowUnlock["6. Quay ve UnlockView"]
+    Trigger["Khóa Vault"] --> Stop["Dừng timer và tách phiên"]
+    Stop --> Lock["Khóa phiên, xóa DEK và cache"]
+    Lock --> Close["Checkpoint và đóng SQLite"]
+    Close --> UI["Xóa dữ liệu giao diện và hiện UnlockView"]
+    UI --> Clip["Đối chiếu Clipboard và xóa nếu khớp"]
+    Clip --> Dialog["Dọn hộp thoại và cập nhật trạng thái"]
+    Clip -->|ClipboardError| Retry["Thử lại sau 1 giây nếu SAP còn chạy"]
+    Retry --> Clip
 ```
 
 ### 3.4. Luồng Xác Thực Lại Khi Thực Hiện Thao Tác Nhạy Cảm

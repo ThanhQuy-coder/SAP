@@ -127,12 +127,13 @@ class DocumentService:
     def has_external_change(self, doc_id: str) -> bool:
         """Return True if the file on disk has changed outside the editor."""
         doc = self._documents.get(doc_id)
-        if doc is None or doc.file_path is None or not doc.file_path.is_file():
+        if doc is None or doc.file_path is None:
             return False
         try:
             current_sha = compute_sha256_hex(doc.file_path.read_bytes())
         except OSError:
-            return False
+            # A missing or unreadable baseline cannot authorize an overwrite.
+            return True
         return bool(doc.disk_sha256) and current_sha != doc.disk_sha256
 
     def acknowledge_external_change(self, doc_id: str) -> None:

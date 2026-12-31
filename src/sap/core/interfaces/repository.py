@@ -100,6 +100,10 @@ class VaultRepository(Protocol):
         """Write a self-contained encrypted backup using SQLite online backup API."""
         ...
 
+    def snapshot_external_vault(self, source: Path, destination: Path) -> None:
+        """Include committed WAL frames without changing the active repository."""
+        ...
+
     def validate_vault_file(self, path: Path) -> bool:
         """Verify SQLite header, schema tables, and presence of a password slot."""
         ...

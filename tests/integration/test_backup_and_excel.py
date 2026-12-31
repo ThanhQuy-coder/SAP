@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sap.application import AuthService, BackupService, EntryService
-from sap.core.exceptions import VaultAlreadyExistsError, VaultCorruptedError
+from sap.core.exceptions import StorageError, VaultAlreadyExistsError, VaultCorruptedError
 from sap.core.models import EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.security import CtypesMemoryWiper
@@ -45,6 +45,15 @@ def test_vault_export_and_import_roundtrip(tmp_path: Path) -> None:
     entries_svc.soft_delete_entry(session, trashed_entry.entry_id)
 
     try:
+        # Import before export checkpoints the live source.
+        assert Path(str(vault_path) + "-wal").stat().st_size > 0
+        live = backup_svc.import_encrypted_vault(vault_path, tmp_path / "live_copy")
+        other = AuthService(SqliteVaultRepository(), wiper=CtypesMemoryWiper())
+        snapshot = other.unlock_with_password(live, master_pw)
+        try:
+            assert active_entry.entry_id in {e.entry_id for e in snapshot.list_entries()}
+        finally:
+            other.lock(snapshot)
         exported_vault = backup_svc.export_encrypted_vault(tmp_path / "exports" / "backup.vault")
         assert exported_vault.is_file()
         assert repo.validate_vault_file(exported_vault) is True
@@ -76,3 +85,10 @@ def test_vault_export_and_import_roundtrip(tmp_path: Path) -> None:
         assert loaded.notes == "Keep private"
     finally:
         auth.lock(reopened)
+
+
+def test_import_source_disappears_before_snapshot(tmp_path: Path) -> None:
+    destination = tmp_path / "copy.vault"
+    with pytest.raises(StorageError):
+        SqliteVaultRepository().snapshot_external_vault(tmp_path / "missing.vault", destination)
+    assert not destination.exists()

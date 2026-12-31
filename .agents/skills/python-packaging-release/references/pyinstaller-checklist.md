@@ -42,5 +42,5 @@ def resource_path(relative_path: str) -> Path:
 2. Chạy `SAP.exe` — kiểm tra khởi động `< 2 giây`, hiển thị đúng font/icon SVG và Dark/Light theme.
 3. Tạo Vault mới -> kiểm tra hiển thị Recovery Key -> lưu lại Recovery Key.
 4. Thêm 2 tài khoản -> kiểm tra copy password (`Win + V` không lưu lịch sử) -> đợi 20s xác nhận clipboard tự xóa.
-5. Export `.xlsx` (xác nhận mật khẩu + mở thử bằng Excel/LibreOffice) và Export `.vault` -> kiểm tra `%TEMP%` không còn file `.xlsx` sót lại.
+5. Xuất bản sao mã hóa `.vault`, nhập sang thư mục riêng và kiểm tra dữ liệu sau khi mở lại.
 6. Khóa Vault (`Ctrl + L`), mở lại bằng Master Password và thử khôi phục bằng Recovery Key trên bản copy Vault test.

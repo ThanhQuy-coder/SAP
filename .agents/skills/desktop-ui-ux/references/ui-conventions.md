@@ -27,4 +27,4 @@
 ## 4. Quy Ước QSS & Resource Loading
 
 * Tải file QSS và icon SVG thông qua `resource_path("presentation/themes/dark.qss")` và `resource_path("assets/icons/...")`.
-* Giữ tách biệt token màu sắc trong `tokens.py` để đồng bộ cả Dark và Light mode (đặc biệt màu cảnh báo đỏ cho Export Excel / Xóa vĩnh viễn và màu thanh `StrengthMeter` score 0–4).
+* Giữ tách biệt token màu sắc trong `tokens.py` để đồng bộ cả Dark và Light mode (đặc biệt màu cảnh báo đỏ cho Xóa vĩnh viễn và màu thanh `StrengthMeter` score 0–4).

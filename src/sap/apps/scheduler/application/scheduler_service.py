@@ -45,14 +45,26 @@ class SchedulerService:
     ) -> None:
         self._store = store
         self._now_fn = now_fn
-        self._tasks: dict[str, ScheduledTask] = {task.task_id: task for task in store.load_tasks()}
+        self._tasks: dict[str, ScheduledTask] = {}
+        self.load_failed = False
+        self.reload()
 
     def reload(self) -> None:
         """Reload persisted tasks from storage."""
-        self._tasks = {task.task_id: task for task in self._store.load_tasks()}
+        try:
+            tasks = self._store.load_tasks()
+        except (OSError, ValueError, TypeError, OverflowError):
+            self.load_failed = True
+            return
+        self._tasks = {task.task_id: task for task in tasks}
+        self.load_failed = False
 
-    def _persist(self) -> None:
-        self._store.save_tasks(list(self._tasks.values()))
+    def _commit(self, candidate: dict[str, ScheduledTask]) -> None:
+        if self.load_failed:
+            raise OSError("Refusing to overwrite unreadable task storage")
+        # Publish the new snapshot only after the atomic replace succeeds.
+        self._store.save_tasks(list(candidate.values()))
+        self._tasks = candidate
 
     def list_tasks(self) -> list[ScheduledTask]:
         """Return shallow copies of all scheduled tasks."""
@@ -94,8 +106,7 @@ class SchedulerService:
             created_at=now_iso,
             updated_at=now_iso,
         )
-        self._tasks[task.task_id] = task
-        self._persist()
+        self._commit({**self._tasks, task.task_id: task})
         return replace(task)
 
     def update_task(
@@ -136,16 +147,16 @@ class SchedulerService:
             last_notified_at=None if due_changed else existing.last_notified_at,
             updated_at=format_iso_datetime(self._now_fn()),
         )
-        self._tasks[task_id] = updated
-        self._persist()
+        self._commit({**self._tasks, task_id: updated})
         return replace(updated)
 
     def delete_task(self, task_id: str) -> bool:
         """Delete a task permanently and persist immediately."""
-        removed = self._tasks.pop(task_id, None)
+        candidate = self._tasks.copy()
+        removed = candidate.pop(task_id, None)
         if removed is None:
             return False
-        self._persist()
+        self._commit(candidate)
         return True
 
     def complete_task(self, task_id: str) -> ScheduledTask:
@@ -181,8 +192,7 @@ class SchedulerService:
                 snoozed_until=None,
                 updated_at=now_iso,
             )
-        self._tasks[task_id] = updated
-        self._persist()
+        self._commit({**self._tasks, task_id: updated})
         return replace(updated)
 
     def reopen_task(self, task_id: str) -> ScheduledTask:
@@ -198,8 +208,7 @@ class SchedulerService:
             last_notified_at=None,
             updated_at=now_iso,
         )
-        self._tasks[task_id] = updated
-        self._persist()
+        self._commit({**self._tasks, task_id: updated})
         return replace(updated)
 
     def snooze_task(self, task_id: str, minutes: int = 15) -> ScheduledTask:
@@ -219,8 +228,7 @@ class SchedulerService:
             last_notified_at=None,
             updated_at=format_iso_datetime(now),
         )
-        self._tasks[task_id] = updated
-        self._persist()
+        self._commit({**self._tasks, task_id: updated})
         return replace(updated)
 
     def poll_due_tasks(self) -> list[ScheduledTask]:
@@ -228,17 +236,16 @@ class SchedulerService:
         now = self._now_fn()
         now_iso = format_iso_datetime(now)
         due_list: list[ScheduledTask] = []
-        changed = False
+        candidate = self._tasks.copy()
 
         for task_id, task in list(self._tasks.items()):
             if is_task_due_for_notification(task, now=now):
                 marked = replace(task, last_notified_at=now_iso)
-                self._tasks[task_id] = marked
+                candidate[task_id] = marked
                 due_list.append(replace(marked))
-                changed = True
 
-        if changed:
-            self._persist()
+        if due_list:
+            self._commit(candidate)
         return due_list
 
     def dashboard_counts(self) -> DashboardCounts:

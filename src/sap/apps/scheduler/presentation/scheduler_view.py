@@ -48,6 +48,7 @@ class SchedulerDashboardView(QWidget):
     """Dashboard for managing scheduled Windows work tasks and linked Markdown guides."""
 
     open_note_requested = Signal(object)  # Path
+    storage_failed = Signal()
     tasks_changed = Signal()
 
     def __init__(
@@ -516,14 +517,18 @@ class SchedulerDashboardView(QWidget):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.form_data is not None:
             data = dlg.form_data
-            created = self._service.create_task(
-                title=data.title,
-                due_at=data.due_at,
-                notes=data.notes,
-                priority=data.priority,
-                recurrence=data.recurrence,
-                linked_md_path=data.linked_md_path,
-            )
+            try:
+                created = self._service.create_task(
+                    title=data.title,
+                    due_at=data.due_at,
+                    notes=data.notes,
+                    priority=data.priority,
+                    recurrence=data.recurrence,
+                    linked_md_path=data.linked_md_path,
+                )
+            except OSError:
+                self.storage_failed.emit()
+                return
             if not created.due_at or self._active_bucket == "todo":
                 self.set_bucket("all" if created.due_at else "todo")
             self.refresh_tasks(select_task_id=created.task_id)
@@ -542,15 +547,19 @@ class SchedulerDashboardView(QWidget):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.form_data is not None:
             data = dlg.form_data
-            updated = self._service.update_task(
-                task.task_id,
-                title=data.title,
-                due_at=data.due_at,
-                notes=data.notes,
-                priority=data.priority,
-                recurrence=data.recurrence,
-                linked_md_path=data.linked_md_path,
-            )
+            try:
+                updated = self._service.update_task(
+                    task.task_id,
+                    title=data.title,
+                    due_at=data.due_at,
+                    notes=data.notes,
+                    priority=data.priority,
+                    recurrence=data.recurrence,
+                    linked_md_path=data.linked_md_path,
+                )
+            except OSError:
+                self.storage_failed.emit()
+                return
             if bool(task.due_at) != bool(updated.due_at) and not updated.completed:
                 self.set_bucket("all" if updated.due_at else "todo")
             self.refresh_tasks(select_task_id=task.task_id)
@@ -560,10 +569,14 @@ class SchedulerDashboardView(QWidget):
         task = self._selected_task()
         if task is None:
             return
-        if task.completed:
-            self._service.reopen_task(task.task_id)
-        else:
-            self._service.complete_task(task.task_id)
+        try:
+            if task.completed:
+                self._service.reopen_task(task.task_id)
+            else:
+                self._service.complete_task(task.task_id)
+        except OSError:
+            self.storage_failed.emit()
+            return
         self.refresh_tasks(select_task_id=task.task_id)
         self.tasks_changed.emit()
 
@@ -571,7 +584,11 @@ class SchedulerDashboardView(QWidget):
         task = self._selected_task()
         if task is None:
             return
-        self._service.snooze_task(task.task_id, minutes=15)
+        try:
+            self._service.snooze_task(task.task_id, minutes=15)
+        except OSError:
+            self.storage_failed.emit()
+            return
         self.refresh_tasks(select_task_id=task.task_id)
         self.tasks_changed.emit()
 
@@ -587,7 +604,11 @@ class SchedulerDashboardView(QWidget):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        self._service.delete_task(task.task_id)
+        try:
+            self._service.delete_task(task.task_id)
+        except OSError:
+            self.storage_failed.emit()
+            return
         self._selected_task_id = None
         self.refresh_tasks()
         self.tasks_changed.emit()

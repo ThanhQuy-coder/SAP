@@ -422,6 +422,18 @@ class SqliteVaultRepository:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             backup_connection_atomic(conn, dest_path.resolve())
 
+    def snapshot_external_vault(self, source: Path, destination: Path) -> None:
+        """Include committed WAL frames without changing the active repository."""
+        with self._lock:
+            try:
+                conn = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)
+                try:
+                    backup_connection_atomic(conn, destination)
+                finally:
+                    conn.close()
+            except sqlite3.Error as exc:
+                raise StorageError("Cannot read source vault") from exc
+
     def validate_vault_file(self, path: Path) -> bool:
         """Check SQLite magic header, required Blind Storage tables, and password slot."""
         resolved = path.resolve()

@@ -28,7 +28,7 @@
 * Không đưa mật khẩu, recovery key, salt, nonce, hay nội dung entry vào `raise SapError(...)` hoặc `logger.*`.
 * Khi ghi file mới/backup/export: tạo file tạm ở **cùng thư mục đích**, `flush()` + `os.fsync()`, sau đó `os.replace(tmp_path, target_path)`.
 
-## 4. Win32 Clipboard & Excel Export
+## 4. Win32 Clipboard & Vault Backup
 
 * Win32 Clipboard formats cần đăng ký qua `RegisterClipboardFormatW`:
   * `ExcludeClipboardContentFromMonitorProcessing` (bất kỳ global block non-null hợp lệ, đặt `DWORD(1)`).
@@ -36,4 +36,4 @@
   * `CanUploadToCloudClipboard` (đặt `DWORD(0)`).
   * Kiểm chứng bằng `pytest` mock / integration trên Windows 10/11 trong M2.
 * Smart Auto-Clear chỉ giữ `hashlib.sha256(secret.encode("utf-8")).digest()` trong memory.
-* Excel Export: dùng `openpyxl.Workbook.save(bio)` với `bio = io.BytesIO()`, reset `bio.seek(0)`, gọi `OOXMLFile(bio).encrypt(export_password, out_file)`.
+* Chỉ hỗ trợ sao lưu Vault mã hóa `.vault`. Không thêm lại chức năng xuất Excel.

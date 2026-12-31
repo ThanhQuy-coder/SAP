@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from sap.application import AppSettings, SettingsService, default_notepad_dir
 from sap.apps.notepad.application import (
@@ -16,6 +16,7 @@ from sap.apps.notepad.application import (
     SessionService,
     WorkspaceService,
 )
+from sap.apps.notepad.core import DocumentStorageError
 from sap.apps.notepad.infrastructure import JsonSessionStoreAdapter, LocalFileStorageAdapter
 from sap.apps.notepad.presentation.notepad_view import NotepadWorkspaceView
 from sap.platform.app_module import CommandAction, ModuleBadge
@@ -269,7 +270,15 @@ class NotepadModule(QWidget):
 
     def can_close(self) -> bool:
         """Auto-save all unsaved disk files and persist drafts cleanly without prompting."""
-        self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        self._saved_on_close = False
+        try:
+            self.workspace_view.save_all_before_close(autosave_dir=self._autosave_dir)
+        except (DocumentStorageError, OSError) as exc:
+            message = self._translator.t("notepad.close_failed")
+            if isinstance(exc, DocumentStorageError):
+                message += "\n" + str(exc)
+            QMessageBox.warning(self, self._translator.t("errors.title"), message)
+            return False
         self._saved_on_close = True
         return True
 

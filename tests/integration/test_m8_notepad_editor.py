@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
@@ -19,6 +20,7 @@ from sap.application import (
 )
 from sap.apps.notepad.core import EncodingKind, LineEnding
 from sap.apps.notepad.presentation import NotepadModule
+from sap.core.exceptions import ClipboardError
 from sap.core.models import EntryCategory
 from sap.infrastructure.database import SqliteVaultRepository
 from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
@@ -198,7 +200,17 @@ def test_shell_with_real_notepad_and_vault_isolates_lock_and_shortcuts(
         qtbot.waitUntil(lambda: vault_mod.is_unlocked, timeout=5000)
 
         shell.activate_module("notepad")
-        shell.lock_vault_emergency()
+        session = vault_mod.session
+        assert session is not None
+        clipboard_svc.copy_secret("test-only")
+        with patch.object(clipboard_svc._clipboard, "clear", side_effect=ClipboardError("busy")):
+            shell.lock_vault_emergency()
+        assert session.is_locked
+        assert clipboard_svc.has_pending_secret
+        assert vault_mod._clipboard_timer.isActive()
+        vault_mod._on_clipboard_tick()
+        assert not clipboard_svc.has_pending_secret
+        assert clipboard_svc._clipboard.read_text() == ""
 
         assert vault_mod.is_unlocked is False
         assert shell.active_module_id == "notepad"

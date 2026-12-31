@@ -1,0 +1,59 @@
+# Kế hoạch tái cấu trúc SAP
+
+Đây là cấu trúc đề xuất sau đợt sửa lỗi, chưa phải sơ đồ mã đang chạy. Xem [kiến trúc hiện tại](ARCHITECTURE.md). Mục tiêu là để từng thay đổi nghiệp vụ có thể kiểm thử độc lập với widget, hệ điều hành và dữ liệu thật.
+
+## Cấu trúc đích
+
+```text
+src/sap/
+  main.py                       # Khởi tạo và kết nối các thành phần
+  platform/                     # Shell, IPC, đăng ký ứng dụng, tray
+  apps/
+    notepad/
+      core/                     # Tài liệu, quy tắc định dạng, cổng lưu trữ
+      application/              # Mở, lưu, xử lý xung đột và phiên
+      infrastructure/           # Hệ thống tệp, JSON, xuất tài liệu
+      presentation/
+        controllers/            # Điều phối tab, theo dõi tệp và timer Qt
+        widgets/                # Editor, preview, sidebar
+        notepad_view.py         # Ghép bố cục và nối tín hiệu
+    scheduler/                  # Giữ bốn tầng hiện có
+    scratchpad/                 # Giữ core và presentation khi còn đủ
+    vault/                      # Chỉ chuyển sau khi bóc tách phụ thuộc dùng chung
+      core/
+      application/
+      infrastructure/
+      presentation/
+  presentation/                 # i18n, theme và widget chung không giữ bí mật
+  assets/
+tests/
+  unit/
+  integration/
+  security/
+```
+
+## Trình tự thực hiện
+
+Mỗi bước nên có một hoặc nhiều PR độc lập. Tách hành vi trước khi đổi đường dẫn import. Số dòng là mốc khảo sát, không dùng làm giới hạn cứng.
+
+| Bước | Điểm xuất phát | Phần tách và điều kiện nghiệm thu |
+|---|---|---|
+| 1 | `notepad_view.py` (2.490 dòng) | Tách chính sách lưu vào `application/save_service.py`. Trả kết quả theo tab gồm đã lưu, xung đột, lỗi. Để Qt quản lý timer và cảnh báo. Kiểm tra lưu tay, tự lưu, thoát, tệp bị xóa, bản nháp và Lưu thành. |
+| 2 | `editor_widget.py` (1.066), `workspace_sidebar.py` (1.045) | Tách lệnh chỉnh sửa thuần Python, bộ điều phối tìm kiếm và cây thư mục. Giữ phím tắt, undo/redo, vị trí con trỏ, ảnh và preview hoạt động khi đổi tab. |
+| 3 | `settings_dialog.py` (976), `main_vault_view.py` (970) | Tách từng trang thiết lập, bảng danh sách, chi tiết và lệnh người dùng. Giữ một nơi quản lý phiên. Kiểm thử khóa khi hộp thoại đang mở, Clipboard bận và worker trả kết quả muộn. |
+| 4 | `shell_window.py` (808), `scratchpad_module.py` (800), `scheduler_view.py` (628) | Tách tray, đăng ký phím tắt, công cụ JWT/diff và biểu mẫu công việc. Xác nhận luồng chuyển module, nhắc việc và giao diện hai ngôn ngữ. |
+| 5 | Các package Vault ở gốc và `auth_service.py` (721) | Lập bản đồ import, chuyển cấu hình chung về platform trước. Chuyển từng tầng Vault sang `apps/vault`, duy trì import cũ bằng re-export có thời hạn. Kiểm tra chống import vòng, mở Vault cũ, backup, recovery và bản đóng gói. |
+
+## Quy ước cho người phát triển
+
+- **SRP và DIP** — dịch vụ điều phối quy tắc, adapter thực hiện I/O, widget hiển thị. Tận dụng các Protocol sẵn có. Không đưa Qt hoặc SQLite vào core.
+- **KISS và DRY** — dùng chung một quy tắc kiểm tra xung đột, một điểm ghi trạng thái Scheduler và một luồng đối chiếu Clipboard. Chỉ tách thư viện dùng chung khi các nơi gọi có cùng quy tắc và vòng đời.
+- **Cô lập dữ liệu** — giữ nguyên vị trí tệp, schema, định dạng Vault, khóa i18n và ID lệnh trong PR di chuyển. Không chia sẻ session hoặc DEK qua shell. Kiểm thử bằng thư mục tạm.
+- **Bình luận mã** — ghi lý do của thứ tự xử lý, trạng thái phải giữ khi lỗi và chủ thể sở hữu tài nguyên. Đặt kiểm thử tên theo hành vi bên cạnh bộ kiểm thử cùng module.
+- **Điều kiện hợp nhất** — chạy Ruff, mypy và pytest offscreen theo [CI](CI_CD.md), giữ độ phủ crypto và database từ 95%. Kiểm tra smoke khi di chuyển package. Khi có hồi quy, hoàn tác riêng PR liên quan, giữ nguyên dữ liệu người dùng.
+
+## Kiểm thử hồi quy làm mốc
+
+- Khóa và thử xóa Clipboard lại — `tests/integration/test_m8_notepad_editor.py`, `tests/security/test_clipboard_and_ram_hygiene.py`.
+- Xung đột, lỗi ghi, Scheduler đọc thiếu dữ liệu và phục hồi — `tests/integration/test_persistence_failures.py`.
+- Snapshot nguồn còn WAL, mất nguồn và nhập lại — `tests/integration/test_backup_and_excel.py` (tên lịch sử).

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import shutil
-import uuid
 from pathlib import Path
 
 from sap.core.exceptions import VaultAlreadyExistsError, VaultCorruptedError
@@ -42,11 +39,5 @@ class BackupService:
         if dest_path.exists():
             raise VaultAlreadyExistsError("A vault with this filename already exists")
 
-        tmp_path = target_dir / f".{resolved_src.name}.{uuid.uuid4().hex}.tmp"
-        try:
-            shutil.copyfile(resolved_src, tmp_path)
-            os.replace(tmp_path, dest_path)
-            return dest_path
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+        self._repo.snapshot_external_vault(resolved_src, dest_path)
+        return dest_path

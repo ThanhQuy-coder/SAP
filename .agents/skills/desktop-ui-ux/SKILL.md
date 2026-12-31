@@ -19,11 +19,11 @@ description: >-
    * Mọi chuỗi hiển thị (label, nút, tooltip, thông báo lỗi, tiêu đề bảng, dialog cảnh báo) phải gọi `i18n.t("key")`.
    * Cập nhật đồng bộ cả `vi.json` và `en.json` mỗi khi thêm key mới; không để sót text hardcode hoặc key thiếu bản dịch.
 3. **Không bao giờ chặn GUI Thread:**
-   * Các tác vụ `Argon2id` (Unlock, Create Vault, Recovery, Change Password, Re-auth), `Re-encrypt All`, `Rotate DEK`, và `Export Excel` **bắt buộc** chạy qua `QThreadPool` / `WorkerRunnable` kèm trạng thái loading/disable nút tránh double-submit.
+   * Các tác vụ `Argon2id` (Unlock, Create Vault, Recovery, Change Password, Re-auth), `Re-encrypt All`, `Rotate DEK`, và sao lưu `.vault` **bắt buộc** chạy qua `QThreadPool` / `WorkerRunnable` kèm trạng thái loading/disable nút tránh double-submit.
 4. **An toàn hiển thị & Vòng đời Lock:**
    * Ô nhập/hiển thị mật khẩu dùng `PasswordField` (mặc định `EchoMode.Password` kèm nút eye-toggle).
    * Kết nối tín hiệu `locked` để xóa sạch `QAbstractTableModel`, đóng mọi dialog mở dở (`EntryDialog`, `GeneratorDialog`, `SettingsDialog`) và xóa `QLineEdit` ngay khi Vault khóa.
-   * Luôn hiển thị **hộp thoại cảnh báo đỏ + xác thực lại Master Password** trước khi Export Excel `.xlsx`.
+   * Chỉ hỗ trợ sao lưu Vault mã hóa `.vault`. Không thêm lại chức năng xuất Excel.
 5. **Xác minh bắt buộc (Validation):**
    * `uv run ruff check src/sap/presentation tests`
    * `uv run mypy src tests`

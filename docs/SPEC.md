@@ -33,9 +33,9 @@
 | **Kẻ tấn công đánh cắp file `.vault` từ ổ cứng / USB / Cloud** | Toàn bộ payload tài khoản mã hóa AEAD bằng DEK 256-bit; DEK được bọc bởi KEK từ `Argon2id` (64 MiB, `t=3`, `p=4`), chống brute-force GPU offline. |
 | **Phân tích cấu trúc DB hoặc phục hồi bản ghi đã xóa bằng hex editor** | Strict Blind Storage (chỉ lưu UUID, version, cipher_id, nonce, blob); bật `PRAGMA secure_delete=ON` ghi đè `0x00` các trang SQLite đã xóa. |
 | **Tráo đổi, chèn hoặc rollback bản ghi trong file `.vault`** | Mỗi key slot và entry blob đều gắn `AAD` chứa `vault_id`, `entry_id`/`slot_id`, `record_version`, `cipher_id`. Mọi sửa đổi trái phép làm hỏng AEAD tag. |
-| **Lộ mật khẩu qua Windows Clipboard History (`Win + V`) / Cloud Clipboard** | Gắn Win32 clipboard exclusion flags (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`) + Smart Auto-Clear 20s kèm kiểm tra SHA-256 (áp dụng đồng nhất cho cả nút Copy trong MainVaultView, RecoveryDialog, GeneratorDialog). |
+| **Lộ mật khẩu qua Windows Clipboard History (`Win + V`) / Cloud Clipboard** | Gắn Win32 clipboard exclusion flags (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`) + Smart Auto-Clear mặc định 20s kèm kiểm tra SHA-256 (áp dụng đồng nhất cho cả nút Copy trong MainVaultView, RecoveryDialog, GeneratorDialog). |
 | **Quên khóa Vault khi rời máy / ngủ máy** | Auto-Lock theo thời gian rảnh (mặc định 5 phút), tự khóa khi Windows Lock (`Win + L`) / Sleep, phím tắt khẩn cấp `Ctrl + L` / `Ctrl + Alt + L`; xóa sạch DEK `bytearray` trong RAM. |
-| **Sao lưu & di chuyển kho mật khẩu** | Chỉ xuất/nhập tệp `.vault` mã hóa tự chứa qua `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)`. Tính năng Xuất Excel (`.xlsx`) đã bị loại bỏ hoàn toàn để loại trừ rủi ro tạo tệp tạm plaintext trong `%TEMP%`. |
+| **Sao lưu & di chuyển kho mật khẩu** | Chỉ xuất/nhập tệp `.vault` mã hóa tự chứa qua `sqlite3.Connection.backup()`. Tính năng Xuất Excel (`.xlsx`) đã bị loại bỏ hoàn toàn để loại trừ rủi ro tạo tệp tạm plaintext trong `%TEMP%`. |
 | **Xác thực khi thao tác ghi/xóa nhạy cảm** | Dù đang ở phiên mở khóa hợp lệ, mọi thao tác sửa mật khẩu tài khoản, chuyển vào Thùng rác, xóa vĩnh viễn và dọn sạch Thùng rác đều bắt buộc xác thực lại Master Password (+ Keyfile 2FA nếu bật) qua `SensitiveAuthDialog`. |
 
 ### 2.2. Giới hạn ngoài phạm vi (Out-of-Scope)
@@ -208,26 +208,26 @@ Payload UTF-8 JSON bên trong `encrypted_blob`:
 | :--- | :--- | :--- |
 | Xem danh sách `title`, `category`, `username`, `url`, `notes` | Cho phép ngay sau khi mở khóa | Chỉ mục `_search_index` lưu RAM và tự hủy khi Lock |
 | Hiển thị lại mật khẩu đã lưu | **CẤM hoàn toàn** | Cả ở `MainVaultView` lẫn `EntryDialog` (chỉ có mắt xem mật khẩu *mới* đang gõ) |
-| Bôi đen chữ / Menu chuột phải / `Ctrl+C` thủ công | **Chặn hoàn toàn** | Bắt buộc dùng nút **UI Copy** qua `ClipboardService` (`Win+V` exclusion + `20s`) |
+| Bôi đen chữ / Menu chuột phải / `Ctrl+C` thủ công | **Chặn hoàn toàn** | Bắt buộc dùng nút **UI Copy** qua `ClipboardService` (`Win+V` exclusion + mặc định `20s`) |
 | Sửa **Mật khẩu đã lưu** khi lưu `EntryDialog` | **Re-auth mỗi lần** | Dùng `SensitiveAuthDialog` xác thực Master Password (+ Keyfile nếu bật 2FA) |
 | **Chuyển vào Thùng rác**, **Xóa vĩnh viễn**, **Dọn sạch Thùng rác** | **Re-auth mỗi lần** | Kiểm tra `require_master_password` (+ Keyfile 2FA) ngay trước khi ghi DB |
 | **Hoàn tác (~10s)** / **Khôi phục từ Thùng rác** | Không cần Re-auth | Khôi phục tức thì trạng thái hoạt động trước đó |
 
 ### 5.4. Bộ Sinh Mật Khẩu & Chính Sách Độ Mạnh
 
-* **Password Generator (`secrets` CSPRNG):** Sinh ngẫu nhiên `8–128` ký tự (tối thiểu 1 ký tự mỗi tập đã bật, xáo trộn Fisher-Yates bằng `secrets.randbelow`) hoặc Diceware Passphrase (`4–10` từ trong `2,048` từ tiếng Anh). Từ **`V1.2.0`**, nút Copy trên `GeneratorDialog` luôn đi qua callback `ClipboardService` (gắn cờ chống `Win+V` + Smart Auto-Clear `20s`), và nút đóng/Cancel gọi `clear_sensitive_ui()`.
+* **Password Generator (`secrets` CSPRNG):** Sinh ngẫu nhiên `8–128` ký tự (tối thiểu 1 ký tự mỗi tập đã bật, xáo trộn Fisher-Yates bằng `secrets.randbelow`) hoặc Diceware Passphrase (`4–10` từ trong `2,048` từ tiếng Anh). Từ **`V1.2.0`**, nút Copy trên `GeneratorDialog` luôn đi qua callback `ClipboardService` (gắn cờ chống `Win+V` + Smart Auto-Clear mặc định `20s`), và nút đóng/Cancel gọi `clear_sensitive_ui()`.
 * **Master Password Policy (`zxcvbn`):** Tối thiểu `12` ký tự; điểm `< 2` bị chặn; điểm `== 2` yêu cầu xác nhận rủi ro; điểm `>= 3` đạt chuẩn.
 
 ### 5.5. Bảo Mật Clipboard, RAM Hygiene & Auto-Lock
 
 * **Windows Clipboard Protection (`win32_clipboard.py`):** Thiết lập `ExcludeClipboardContentFromMonitorProcessing = 1`, `CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`.
-* **Smart Auto-Clear (`10–60s`, mặc định `20s`):** Chỉ giữ **`SHA-256` digest** trong timer; khi hết giờ hoặc Lock Vault, đối chiếu bằng `hmac.compare_digest` trước khi gọi `EmptyClipboard()`.
+* **Smart Auto-Clear (`10–60s`, mặc định `20s`):** Chỉ giữ **`SHA-256` digest** trong timer; khi hết giờ hoặc Lock Vault, đối chiếu bằng `hmac.compare_digest` trước khi gọi `EmptyClipboard()`. Nếu gặp `ClipboardError`, giữ digest và kiểm tra lại sau mỗi giây khi SAP còn chạy. Khi nội dung thay đổi, bỏ digest và giữ nội dung mới. Phím `Ctrl+Alt+L` có phạm vi cửa sổ SAP.
 * **Auto-Lock:** Rảnh `5` phút (cấu hình `1–30` phút), khóa ngay trên Windows Lock (`WM_WTSSESSION_CHANGE`) / Sleep (`WM_POWERBROADCAST`), hoặc `Ctrl+L` / `Ctrl+Alt+L` / Minimize (tùy chọn).
 * **Hủy phiên hộp thoại (`V1.2.0`):** `SettingsDialog` xóa sạch các ô mật khẩu khi `reject()`/`accept()`; `CreateVaultDialog` và `RecoveryDialog` khóa và xóa trắng `DEK` (`ctypes.memset`) ngay nếu bị đóng trước khi hoàn tất.
 
 ### 5.6. Sao Lưu `.vault` & Google Drive Sync (Adapter Lõi)
 
-* **Export / Import `.vault`:** `sqlite3.Connection.backup()` + `wal_checkpoint(TRUNCATE)`. **Tính năng Export Excel (`.xlsx`) đã bị loại bỏ hoàn toàn** sau đánh giá bảo mật ngày `20/12/2026` (`FINDING-01`).
+* **Export / Import `.vault`:** Export checkpoint nguồn đang mở. Import vào thư mục đích mở nguồn ở chế độ chỉ đọc. Cả hai dùng SQLite Backup API để lấy cả giao dịch đã commit trong WAL, checkpoint tệp tạm rồi thay thế nguyên tử. Nếu không truyền thư mục đích, Import chỉ kiểm tra và trả đường dẫn. Khi chuyển máy hãy dùng Export, vì sao chép riêng tệp chính đang mở có thể bỏ sót WAL. **Tính năng Export Excel (`.xlsx`) đã bị loại bỏ hoàn toàn** sau đánh giá bảo mật ngày `20/12/2026` (`FINDING-01`).
 * **Google Drive Sync (`gdrive_sync.py`):** *Trạng thái: Core/Adapter sẵn sàng, chưa nối giao diện người dùng (UI Pending).* OAuth 2.0 PKCE + scope tối thiểu `drive.file`, xoay vòng 5 bản backup, escape dấu `\` và `'`, URL-encode `file_id`, ép whitelist URL (`https://` hoặc loopback `http://127.0.0.1|localhost|::1`), và `flush()` + `os.fsync()` khi tải `.vault`.
 * **Logging & IPC:** `SecretRedactionFilter` chặn cả các khóa nhạy cảm (giữ cả khóa cũ phòng thủ chiều sâu); `SingleInstanceBridge` kiểm tra giới hạn cổng TCP `1..65535` và trần `50` tệp mỗi lần gửi IPC.
 

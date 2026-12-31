@@ -280,3 +280,12 @@ Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridg
 * **Module Qt loại trừ giữ nguyên:** Tiếp tục giữ `QtWebEngine*`, `QtQuick*`, `QtQml*`, `QtMultimedia*`, `Qt3D*`, `QtPdf*`, `QtSql`, `QtNetwork` và DLL `qdirect2d` trong `excludes` / bộ lọc binary của [pyinstaller.spec](../packaging/pyinstaller.spec).
 * **Mục tiêu kích thước:** `dist/SAP-win64-portable.zip` hiện đạt **`~32.06 MB`** (`dist/SAP` giải nén **`~76.75 MB`**) dù đã tích hợp đầy đủ nền tảng Shell + Notepad + Dev Scratchpad — thấp hơn rất nhiều so với trần `< 60 MB`.
 * **Kiểm thử tự động trên GitHub Actions:** Mọi PR và push nhánh chính phải pass đầy đủ pipeline 3 tầng (`static-analysis`, `test-suite` với `QT_QPA_PLATFORM=offscreen` + test Zero-Bridge AST + coverage gate, và `packaging-smoke` chạy `packaging/build.py` `--smoke`) theo tiêu chuẩn tại [CI_CD.md](CI_CD.md).
+
+
+<a id="recovery"></a>
+## Xử lý xung đột và phục hồi
+
+- Notepad đối chiếu hash trên đĩa trước khi lưu vào đường dẫn cũ, kể cả khi bộ theo dõi tệp chưa thông báo. Tab có xung đột được bỏ qua khi tự lưu. Tải lại để dùng bản trên đĩa, giữ bản đang sửa để cho phép lưu tiếp hoặc lưu thành tệp khác để giữ cả hai. Nếu tệp biến mất hoặc không đọc được, hãy dùng Lưu thành ở đường dẫn khác. Việc kiểm tra hash không khóa các ứng dụng khác.
+- Khi đóng, SAP thử lưu từng tab. Nếu bật khôi phục phiên, bản nháp chưa đặt tên được giữ trong snapshot. Nếu tắt, SAP ghi nháp vào thư mục autosave. Lỗi lưu hoặc xung đột chưa xử lý sẽ chặn thoát và giữ nội dung trong trình soạn thảo.
+- Scheduler chỉ coi tệp không tồn tại là kho mới. Lỗi đọc, JSON sai, phiên bản không hỗ trợ, thiếu trường bắt buộc hoặc ID trùng sẽ tạm dừng nhắc việc và vô hiệu hóa chỉnh sửa. Sao lưu tệp gốc, kiểm tra quyền đọc và phục hồi bản hợp lệ trước khi khởi động lại SAP.
+- Khi tạo, sửa, xóa, hoàn thành, hoãn hoặc đánh dấu đã nhắc, Scheduler chỉ cập nhật RAM sau khi ghi thành công. Nếu ghi thất bại, kiểm tra quyền ghi và dung lượng rồi thực hiện lại thao tác. Các nhắc việc đến hạn sẽ được thử lại trong lần kiểm tra tiếp theo.

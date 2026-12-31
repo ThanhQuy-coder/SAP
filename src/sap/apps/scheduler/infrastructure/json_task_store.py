@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from sap.apps.scheduler.core import ScheduledTask
+from sap.apps.scheduler.core.models import parse_iso_datetime
 
 
 class JsonTaskStoreAdapter:
@@ -24,26 +25,38 @@ class JsonTaskStoreAdapter:
         return self._file_path
 
     def load_tasks(self) -> list[ScheduledTask]:
-        """Load tasks safely, ignoring missing or corrupted entries."""
-        if not self._file_path.is_file():
-            return []
+        """Only a missing file represents a new store. Reject partial snapshots."""
         try:
             raw = json.loads(self._file_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except FileNotFoundError:
             return []
-        if not isinstance(raw, dict):
-            return []
+        if not isinstance(raw, dict) or raw.get("schema_version", 1) != 1:
+            raise ValueError("Unsupported task store")
         items = raw.get("tasks")
         if not isinstance(items, list):
-            return []
+            raise ValueError("Invalid task list")
+        seen: set[str] = set()
         loaded: list[ScheduledTask] = []
         for entry in items:
             if not isinstance(entry, dict):
-                continue
-            try:
-                loaded.append(ScheduledTask.from_dict({str(k): v for k, v in entry.items()}))
-            except (ValueError, TypeError):
-                continue
+                raise ValueError("Invalid task record")
+            # Validate persisted types before the domain parser normalizes input.
+            if not all(isinstance(entry.get(k), str) for k in ("task_id", "title", "due_at")):
+                raise ValueError("Invalid task fields")
+            if not isinstance(entry.get("completed", False), bool):
+                raise ValueError("Invalid task status")
+            for key in ("completed_at", "snoozed_until", "last_notified_at"):
+                value = entry.get(key)
+                if value is not None:
+                    if not isinstance(value, str):
+                        raise ValueError("Invalid task timestamp")
+                    if value:
+                        parse_iso_datetime(value)
+            task = ScheduledTask.from_dict(entry)
+            if task.task_id in seen:
+                raise ValueError("Duplicate task ID")
+            seen.add(task.task_id)
+            loaded.append(task)
         return loaded
 
     def save_tasks(self, tasks: Sequence[ScheduledTask]) -> None:

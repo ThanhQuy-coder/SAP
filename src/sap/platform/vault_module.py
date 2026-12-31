@@ -19,6 +19,7 @@ from sap.application import (
     SettingsService,
     UnlockedSession,
 )
+from sap.core.exceptions import ClipboardError
 from sap.core.interfaces import SessionMonitorPort
 from sap.core.models import VaultEntry
 from sap.platform.app_module import CommandAction, ModuleBadge
@@ -290,7 +291,13 @@ class VaultModule(QWidget):
         """Close Vault modals, clear UI/clipboard, zero DEK, and show UnlockView."""
         self._idle_timer.stop()
         self._clipboard_timer.stop()
-        self._clipboard.clear_if_matches()
+        # Revoke the session before any fallible OS or dialog cleanup.
+        session, self._session = self._session, None
+        if session is not None:
+            self._auth.lock(session)
+        self.vault_view.set_session(None)
+        self.stack.setCurrentWidget(self.unlock_view)
+        self._clear_clipboard_or_retry()
         self._audit_running = False
         self._audit_worker = None
         self.vault_view.audit_btn.setEnabled(True)
@@ -301,13 +308,7 @@ class VaultModule(QWidget):
             dlg.reject()
         self._open_dialogs.clear()
 
-        self.vault_view.set_session(None)
-        if self._session is not None:
-            self._auth.lock(self._session)
-            self._session = None
-
         self.unlock_view.clear_sensitive_ui()
-        self.stack.setCurrentWidget(self.unlock_view)
         self.badge_changed.emit()
 
     def _on_vault_unlocked(self, session: object) -> None:
@@ -334,7 +335,16 @@ class VaultModule(QWidget):
             self.vault_view.copy_toast.show_countdown(self._clip_remaining_s)
             return
         self._clipboard_timer.stop()
-        cleared = self._clipboard.clear_if_matches()
+        self._clear_clipboard_or_retry()
+
+    def _clear_clipboard_or_retry(self) -> None:
+        try:
+            cleared = self._clipboard.clear_if_matches()
+        except ClipboardError:
+            # Retry on the next tick, even while locked. Never cache plaintext.
+            self._clip_remaining_s = 0
+            self._clipboard_timer.start()
+            return
         if cleared:
             self.vault_view.copy_toast.show_cleared()
         else:

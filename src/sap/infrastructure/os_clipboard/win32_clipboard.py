@@ -114,10 +114,10 @@ class Win32ClipboardAdapter:
                 return ""
             handle = self._user32.GetClipboardData(CF_UNICODETEXT)
             if not handle:
-                return ""
+                raise ClipboardError("GetClipboardData failed")
             ptr = self._kernel32.GlobalLock(handle)
             if not ptr:
-                return ""
+                raise ClipboardError("GlobalLock failed for clipboard read")
             try:
                 return ctypes.wstring_at(ptr)
             finally:
