@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sap.application import AppSettings
 from sap.apps.scratchpad.core import (
     ScratchpadTransformError,
     compute_sha256_sha512,
@@ -36,6 +35,7 @@ from sap.apps.scratchpad.core import (
 from sap.apps.scratchpad.presentation.diff_tab import DiffTab
 from sap.apps.scratchpad.presentation.jwt_tab import JwtTab
 from sap.platform.app_module import CommandAction, ModuleBadge
+from sap.platform.settings_service import AppSettings
 from sap.presentation.i18n import Translator
 
 

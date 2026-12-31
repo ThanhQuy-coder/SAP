@@ -125,7 +125,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests packaging\build.py
-uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
+uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
 uv run pytest tests/integration -v
 
 # 3. Portable Windows build (< 60 MB ZIP + SAP.exe --smoke)
@@ -271,7 +271,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src tests packaging\build.py
-uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
+uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
 uv run pytest tests/integration -v
 
 # 3. Đóng gói bản portable Windows (< 60 MB ZIP + SAP.exe --smoke)

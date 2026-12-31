@@ -72,7 +72,7 @@ Chuyển dịch **SAP** từ một ứng dụng đơn nhiệm (*Password Manager
   2. Xây dựng `ModuleRegistry` và `MainShellWindow`:
      * **Activity Rail** bên trái hiển thị nút chuyển giữa các module (`Notepad`, `Vault`), kèm trạng thái khóa/mở của Vault.
      * Header tiện ích hoặc Command Palette (`Ctrl+Shift+P`) cho phép chuyển module, đổi `vi`/`en`, đổi `Dark`/`Light`, mở Settings.
-  3. Nâng cấp `SettingsService` (`src/sap/application/settings_service.py`):
+  3. Nâng cấp `SettingsService` (`src/sap/platform/settings_service.py`):
      * Hỗ trợ schema v2 phân theo `platform`, `vault`, `notepad`.
      * Tự động migrate không mất dữ liệu từ `settings.json` v1 cũ.
   4. Tạo `VaultModule` adapter bọc `UnlockView`, `MainVaultView` và bộ timer `auto_lock` / `sensitive_reauth` / `clipboard_clear`:

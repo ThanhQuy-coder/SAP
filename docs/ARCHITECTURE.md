@@ -9,7 +9,7 @@ Tài liệu này quy định cấu trúc mã nguồn, ranh giới phụ thuộc 
 SAP tiến hóa từ một ứng dụng đơn lẻ sang mô hình **Modular Hybrid Multi-App Platform** dựa trên Clean Architecture (Ports & Adapters):
 
 * **Lớp `platform/` (Hạ tầng Nền tảng dùng chung):** Điều phối cửa sổ chính (`MainShellWindow`), thanh điều hướng `ActivityRail`, `ModuleRegistry` (`AppModulePort`), `CommandPalette` (`Ctrl+Shift+P`), Single-Instance IPC thuần Python, chia sẻ `ThemePalette` (`dark.qss`/`light.qss`), `Translator` (`vi`/`en`) và `Settings` (schema v2).
-* **Module `Vault` (Password Manager):** Giữ nguyên vị trí `core/`, `application/`, `infrastructure/`, `presentation/views/` để bảo toàn 100% tương thích với bộ kiểm định bảo mật M0–M6, đồng thời đăng ký vào Shell qua `VaultModule` adapter với vòng đời Lock / RAM Wipe độc lập.
+* **Module `Vault` (Password Manager)** nằm trong `apps/vault/`. `main.py` tạo dịch vụ và adapter rồi đăng ký `VaultModule` vào Shell. `platform/settings_service.py` và `platform/logging_config.py` phục vụ toàn hệ thống. Xem [bản đồ import và thời hạn tương thích](REFACTORING.md#vault-imports).
 * **Các App Công Việc (`apps/notepad/`, `apps/scratchpad/`, `apps/scheduler/`):** Mỗi ứng dụng nghiệp vụ mới tổ chức khép kín theo các tầng tách biệt (`core/`, `application/`, `infrastructure/`, `presentation/`) và **tuyệt đối tách biệt** khỏi dữ liệu/RAM/khóa của `Vault`.
 
 ```mermaid
@@ -17,8 +17,8 @@ flowchart TD
     Main["main.py (Composition Root, CLI, Tray & Single-Instance IPC)"]
     Shell["platform (MainShellWindow, SystemTray, ActivityRail, ModuleRegistry, CommandPalette)"]
 
-    subgraph VaultMod["Vault Module (Password Manager — Isolated DEK Lifecycle)"]
-        Pres["presentation (Views, Account Details, Undo, QSS, i18n)"]
+    subgraph VaultMod["apps/vault (Password Manager — Isolated DEK Lifecycle)"]
+        Pres["presentation (VaultModule, Views, Account Details, Undo)"]
         App["application (Auth, Entry, Clipboard, Backup, Audit, Sync)"]
         Core["core (Pure Python: Crypto, Envelope, Password, Models, Ports)"]
         Infra["infrastructure (SQLite Blind Repo, Win32 Clipboard/Session, Cloud Sync)"]
@@ -83,8 +83,8 @@ flowchart TD
 4. **`platform/` & `presentation/` (PySide6 Shell, Shared UI & Module Views):**
    * Quản lý giao diện Qt6, QSS themes (`dark.qss`, `light.qss`), i18n (`vi.json`, `en.json`), keyboard shortcuts theo phạm vi widget (`WidgetWithChildrenShortcut`), và `QThreadPool` workers để không bao giờ chặn GUI thread.
 5. **Luật Chống Giao Tiếp Chéo (Strict Zero-Bridge Rule):**
-   * `apps/notepad/`, `apps/scratchpad/` và `apps/scheduler/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.core.crypto`, `sap.core.password`, `sap.core.models`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hay `sap.platform.vault_module`.
-   * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi dữ liệu của `apps/` hay phụ thuộc vào trạng thái của `Notepad` / `Scratchpad` / `Scheduler`. Giao tiếp giữa `SchedulerModule` và `NotepadModule` (mở tệp `.md` liên kết từ nhắc việc) được tiêm gián tiếp qua callback `open_note_cb` / `open_md_paths_cb` tại Composition Root (`main.py`).
+   * `apps/notepad/`, `apps/scratchpad/` và `apps/scheduler/` **CẤM TUYỆT ĐỐI** import bất kỳ symbol nào từ `sap.apps.vault`, `sap.application`, `sap.core.crypto`, `sap.core.password`, `sap.core.models`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hay `sap.platform.vault_module`.
+   * Ngược lại, các dịch vụ của `Vault` **CẤM** đọc/ghi dữ liệu của các ứng dụng khác hay phụ thuộc vào trạng thái của `Notepad` / `Scratchpad` / `Scheduler`. Giao tiếp giữa `SchedulerModule` và `NotepadModule` (mở tệp `.md` liên kết từ nhắc việc) được tiêm gián tiếp qua callback `open_note_cb` / `open_md_paths_cb` tại Composition Root (`main.py`).
 6. **Thành phần đã loại bỏ để tinh gọn bề mặt bảo mật (`20/12/2026`):**
    * Export Excel (`.xlsx` / `openpyxl` / `msoffcrypto-tool`), TOTP (`totp.py`), Face Auth Plugin (`plugins/face_auth/`), và Windows DPAPI Quick Unlock (`win32_dpapi.py`).
 7. **`main.py` (Composition Root & CLI Bootstrap):**
@@ -132,7 +132,9 @@ SAP/
 │       │   ├── shell_shortcuts.py        # Đăng ký phím tắt cấp cửa sổ
 │       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
 │       │   ├── help_dialog.py            # Hướng dẫn sử dụng song ngữ ngoại tuyến (F1)
-│       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
+│       │   ├── settings_service.py       # Cấu hình và đường dẫn chung
+│       │   ├── logging_config.py         # Ghi nhật ký và lọc dữ liệu nhạy cảm
+│       │   └── vault_module.py           # Đường dẫn tương thích 1.x
 │       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt Zero-Bridge
 │       │   ├── notepad/
 │       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, MarkdownFormatter, editor_commands.py, Ports
@@ -144,57 +146,75 @@ SAP/
 │       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)
 │       │   │   ├── core/                 # Pure Python: transforms.py, jwt_decoder.py, text_diff.py
 │       │   │   └── presentation/         # ScratchpadModule, JwtTab, DiffTab
-│       │   └── scheduler/                # [V1.2.0+] Hẹn giờ công việc, To-do, TaskSortOrder & Reminder Popup
-│       │       ├── core/                 # Pure Python: ScheduledTask, TaskSortOrder, Rules, Ports
-│       │       ├── application/          # SchedulerService (CRUD, Snooze, Recurrence, Poll Due)
-│       │       ├── infrastructure/       # JsonTaskStoreAdapter (atomic), .md template/snippet reader
-│       │       └── presentation/         # SchedulerModule, SchedulerDashboardView, TaskFormController, TaskEditorDialog, TaskDetails, ReminderPopupDialog
-│       ├── core/
-│       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
-│       │   ├── models/
-│       │   │   ├── vault.py              # VaultMeta, KeySlot, CipherAlgorithm, KdfParams
-│       │   │   └── entry.py              # VaultEntry, EntryCategory | str, normalize_category, EntrySummary
-│       │   ├── crypto/
-│       │   │   ├── kdf.py                # Argon2id KDF wrapper
-│       │   │   ├── ciphers.py            # AES-256-GCM, ChaCha20-Poly1305 AEAD registry
-│       │   │   ├── envelope.py           # DEK/KEK wrap/unwrap, AAD canonical builder
-│       │   │   ├── recovery.py           # Crockford Base32 32-char Recovery Key & normalizer
-│       │   │   ├── keyfile.py            # Keyfile 2FA generator & composite secret
-│       │   │   └── memory.py             # Pure-Python slice zeroing + MemoryWiperPort hook
-│       │   ├── password/
-│       │   │   ├── generator.py          # CSPRNG password & Diceware passphrase
-│       │   │   ├── strength.py           # zxcvbn analyzer + localized suggestion codes
-│       │   │   └── wordlist.py           # Diceware wordlist parser & validator
-│       │   └── interfaces/
-│       │       ├── repository.py         # VaultRepository Protocol
-│       │       ├── clipboard.py          # ClipboardPort Protocol
-│       │       ├── session.py            # SessionMonitorPort Protocol
-│       │       ├── memory.py             # MemoryWiperPort Protocol
-│       │       └── cloud.py              # CloudSyncPort (adapter lõi, chưa nối UI)
-│       ├── application/
-│       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & entry cache
-│       │   ├── auth_service.py           # Create, Unlock, Keyfile 2FA helpers, Re-auth, Lock
-│       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
-│       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
-│       │   ├── backup_service.py         # Export/Import .vault mã hóa tự chứa
-│       │   ├── audit_service.py          # Weak / reused / stale password health audit
-│       │   ├── sync_service.py           # Encrypted .vault sync & 5-version rotation
-│       │   └── settings_service.py       # Đọc/ghi settings.json (non-sensitive)
-│       ├── infrastructure/
-│       │   ├── resources.py              # resource_path() hỗ trợ dev & PyInstaller _MEIPASS
-│       │   ├── database/
-│       │   │   ├── sqlite_repo.py        # SqliteVaultRepository (WAL, secure_delete, RLock)
-│       │   │   └── migrations.py         # user_version migrations + .vault.bak
-│       │   ├── os_clipboard/
-│       │   │   ├── win32_clipboard.py    # Win32 ctypes + Exclude/CanIncludeInHistory flags
-│       │   │   ├── posix_clipboard.py    # Dự phòng cho tương lai (đa nền tảng chưa kích hoạt)
-│       │   │   └── fallback_clipboard.py # InMemoryClipboardAdapter cho test & headless
-│       │   ├── security/
-│       │   │   ├── ctypes_memory.py      # ctypes.memset RAM zeroing
-│       │   │   ├── logging_config.py     # RotatingFileHandler + SecretRedactionFilter
-│       │   │   └── win32_session.py      # WM_WTSSESSION_CHANGE & WM_POWERBROADCAST hook
-│       │   └── cloud/
-│       │       └── gdrive_sync.py        # Google Drive OAuth 2.0 PKCE + drive.file adapter (chưa nối UI)
+│       │   ├── scheduler/                # [V1.2.0+] Hẹn giờ công việc, To-do, TaskSortOrder & Reminder Popup
+│       │   │   ├── core/                 # Pure Python: ScheduledTask, TaskSortOrder, Rules, Ports
+│       │   │   ├── application/          # SchedulerService (CRUD, Snooze, Recurrence, Poll Due)
+│       │   │   ├── infrastructure/       # JsonTaskStoreAdapter (atomic), .md template/snippet reader
+│       │   │   └── presentation/         # SchedulerModule, SchedulerDashboardView, TaskFormController, TaskEditorDialog, TaskDetails, ReminderPopupDialog
+│       │   └── vault/
+│       │       ├── core/
+│       │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
+│       │       │   ├── models/
+│       │       │   │   ├── vault.py              # VaultMeta, KeySlot, CipherAlgorithm, KdfParams
+│       │       │   │   └── entry.py              # VaultEntry, EntryCategory | str, normalize_category, EntrySummary
+│       │       │   ├── crypto/
+│       │       │   │   ├── kdf.py                # Argon2id KDF wrapper
+│       │       │   │   ├── ciphers.py            # AES-256-GCM, ChaCha20-Poly1305 AEAD registry
+│       │       │   │   ├── envelope.py           # DEK/KEK wrap/unwrap, AAD canonical builder
+│       │       │   │   ├── recovery.py           # Crockford Base32 32-char Recovery Key & normalizer
+│       │       │   │   ├── keyfile.py            # Keyfile 2FA generator & composite secret
+│       │       │   │   └── memory.py             # Pure-Python slice zeroing + MemoryWiperPort hook
+│       │       │   ├── password/
+│       │       │   │   ├── generator.py          # CSPRNG password & Diceware passphrase
+│       │       │   │   ├── strength.py           # zxcvbn analyzer + localized suggestion codes
+│       │       │   │   └── wordlist.py           # Diceware wordlist parser & validator
+│       │       │   └── interfaces/
+│       │       │       ├── repository.py         # VaultRepository Protocol
+│       │       │       ├── clipboard.py          # ClipboardPort Protocol
+│       │       │       ├── session.py            # SessionMonitorPort Protocol
+│       │       │       ├── memory.py             # MemoryWiperPort Protocol
+│       │       │       └── cloud.py              # CloudSyncPort (adapter lõi, chưa nối UI)
+│       │       ├── application/
+│       │       │   ├── session_state.py          # Giữ DEK bytearray, custom categories & entry cache
+│       │       │   ├── auth_service.py           # Create, Unlock, Keyfile 2FA helpers, Re-auth, Lock
+│       │       │   ├── entry_service.py          # CRUD, soft-delete/restore, in-memory search/filter
+│       │       │   ├── clipboard_service.py      # Copy secret + SHA-256 Smart Auto-Clear state
+│       │       │   ├── backup_service.py         # Export/Import .vault mã hóa tự chứa
+│       │       │   ├── audit_service.py          # Weak / reused / stale password health audit
+│       │       │   ├── sync_service.py           # Encrypted .vault sync & 5-version rotation
+│       │       │   └── keyfile_service.py        # Đọc và ghi tệp khóa
+│       │       ├── infrastructure/
+│       │       │   ├── database/
+│       │       │   │   ├── sqlite_repo.py        # SqliteVaultRepository (WAL, secure_delete, RLock)
+│       │       │   │   └── migrations.py         # user_version migrations + .vault.bak
+│       │       │   ├── os_clipboard/
+│       │       │   │   ├── win32_clipboard.py    # Win32 ctypes + Exclude/CanIncludeInHistory flags
+│       │       │   │   ├── posix_clipboard.py    # Dự phòng cho tương lai (đa nền tảng chưa kích hoạt)
+│       │       │   │   └── fallback_clipboard.py # InMemoryClipboardAdapter cho test & headless
+│       │       │   ├── security/
+│       │       │   │   ├── ctypes_memory.py      # ctypes.memset RAM zeroing
+│       │       │   │   └── win32_session.py      # WM_WTSSESSION_CHANGE & WM_POWERBROADCAST hook
+│       │       │   └── cloud/
+│       │       │       └── gdrive_sync.py        # Google Drive OAuth 2.0 PKCE + drive.file adapter (chưa nối UI)
+│       │       └── presentation/
+│       │           ├── vault_module.py   # Vòng đời phiên và khóa độc lập
+│       │           └── views/
+│       │               ├── category_helpers.py   # Chuẩn hóa & hộp thoại tạo phân loại tùy chỉnh
+│       │               ├── main_window.py
+│       │               ├── unlock_view.py
+│       │               ├── create_vault_dialog.py
+│       │               ├── recovery_dialog.py
+│       │               ├── sensitive_auth_dialog.py # Xác thực lại Master Password (+ Keyfile) cho thao tác nhạy cảm
+│       │               ├── main_vault_view.py    # Điều phối bộ lọc, lựa chọn và tín hiệu Vault
+│       │               ├── vault/                # EntryTable, EntryDetails, VaultCommands và định dạng hiển thị
+│       │               ├── entry_dialog.py
+│       │               ├── generator_dialog.py
+│       │               ├── audit_dialog.py
+│       │               ├── settings_pages/       # GeneralPage, SecurityPage, NotepadPage
+│       │               └── settings_dialog.py     # Lưu cấu hình và điều phối tác vụ nền
+│       ├── core/                         # Import tương thích 1.x
+│       ├── application/                  # Import tương thích 1.x
+│       ├── infrastructure/               # resources.py và import tương thích 1.x
 │       ├── presentation/
 │       │   ├── i18n/
 │       │   │   ├── translator.py         # Translator.t(key, **kwargs) + live language switch
@@ -216,20 +236,7 @@ SAP/
 │       │   │   ├── strength_meter.py     # Thanh đo độ mạnh zxcvbn + gợi ý i18n
 │       │   │   ├── workspace_splitter.py # Splitter thích ứng Danh sách / Chi tiết
 │       │   │   └── copy_toast.py         # Toast đếm ngược Smart Auto-Clear
-│       │   └── views/
-│       │       ├── category_helpers.py   # Chuẩn hóa & hộp thoại tạo phân loại tùy chỉnh
-│       │       ├── main_window.py
-│       │       ├── unlock_view.py
-│       │       ├── create_vault_dialog.py
-│       │       ├── recovery_dialog.py
-│       │       ├── sensitive_auth_dialog.py # Xác thực lại Master Password (+ Keyfile) cho thao tác nhạy cảm
-│       │       ├── main_vault_view.py    # Điều phối bộ lọc, lựa chọn và tín hiệu Vault
-│       │       ├── vault/                # EntryTable, EntryDetails, VaultCommands và định dạng hiển thị
-│       │       ├── entry_dialog.py
-│       │       ├── generator_dialog.py
-│       │       ├── audit_dialog.py
-│       │       ├── settings_pages/       # GeneralPage, SecurityPage, NotepadPage
-│       │       └── settings_dialog.py     # Lưu cấu hình và điều phối tác vụ nền
+│       │   └── views/                    # Import tương thích 1.x
 │       └── assets/
 │           ├── icons/                    # Bộ SVG icons (sap_shield, eye, lock, copy, plus, ...)
 │           └── wordlists/

@@ -1,6 +1,6 @@
 """Cryptographic core exports."""
 
-from sap.core.crypto.ciphers import (
+from sap.apps.vault.core.crypto.ciphers import (
     KEY_SIZE,
     NONCE_SIZE,
     TAG_SIZE,
@@ -11,7 +11,7 @@ from sap.core.crypto.ciphers import (
     generate_dek,
     generate_nonce,
 )
-from sap.core.crypto.envelope import (
+from sap.apps.vault.core.crypto.envelope import (
     build_entry_aad,
     build_keyslot_aad,
     decrypt_entry,
@@ -19,15 +19,15 @@ from sap.core.crypto.envelope import (
     unwrap_dek,
     wrap_dek,
 )
-from sap.core.crypto.kdf import DEFAULT_KDF_PARAMS, SALT_LEN, derive_kek, generate_salt
-from sap.core.crypto.keyfile import (
+from sap.apps.vault.core.crypto.kdf import DEFAULT_KDF_PARAMS, SALT_LEN, derive_kek, generate_salt
+from sap.apps.vault.core.crypto.keyfile import (
     KEYFILE_SIZE,
     MAX_KEYFILE_BYTES,
     combine_password_and_keyfile,
     generate_keyfile_bytes,
 )
-from sap.core.crypto.memory import SecretBuffer, zero_bytearray
-from sap.core.crypto.recovery import (
+from sap.apps.vault.core.crypto.memory import SecretBuffer, zero_bytearray
+from sap.apps.vault.core.crypto.recovery import (
     CROCKFORD_ALPHABET,
     RECOVERY_CHAR_LENGTH,
     RECOVERY_ENTROPY_BYTES,

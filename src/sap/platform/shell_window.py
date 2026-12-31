@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sap.application import AppSettings, SettingsService
 from sap.infrastructure.resources import resource_path
 from sap.platform.app_module import AppModulePort, CommandAction
 from sap.platform.command_palette import CommandPaletteDialog
 from sap.platform.help_dialog import HelpDialog
 from sap.platform.module_registry import ModuleRegistry
+from sap.platform.settings_service import AppSettings, SettingsService
 from sap.platform.shell_shortcuts import register_shell_shortcuts
 from sap.platform.shell_tray import ShellTray
 from sap.presentation.i18n import Translator

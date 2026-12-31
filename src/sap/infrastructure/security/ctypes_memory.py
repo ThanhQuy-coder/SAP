@@ -1,17 +1,11 @@
-"""OS-level RAM zeroing via ctypes.memset."""
+"""Legacy alias for sap.apps.vault.infrastructure.security.ctypes_memory (1.x)."""
 
-from __future__ import annotations
+import sys
+from typing import TYPE_CHECKING
 
-import ctypes
+if TYPE_CHECKING:
+    from sap.apps.vault.infrastructure.security.ctypes_memory import *  # noqa: F403
+else:
+    from sap.apps.vault.infrastructure.security import ctypes_memory as _implementation
 
-
-class CtypesMemoryWiper:
-    """Overwrites mutable bytearray buffers in RAM using ``ctypes.memset``."""
-
-    def wipe(self, buffer: bytearray) -> None:
-        """Fill the C-level backing buffer of ``buffer`` with ``0x00`` bytes."""
-        length = len(buffer)
-        if length == 0:
-            return
-        raw_array = (ctypes.c_char * length).from_buffer(buffer)
-        ctypes.memset(ctypes.addressof(raw_array), 0, length)
+    sys.modules[__name__] = _implementation

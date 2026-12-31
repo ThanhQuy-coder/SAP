@@ -9,13 +9,13 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from sap.application import AppSettings, default_scheduler_dir
 from sap.apps.scheduler.application import SchedulerService
 from sap.apps.scheduler.core import ScheduledTask
 from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
 from sap.apps.scheduler.presentation.reminder_dialog import ReminderPopupDialog
 from sap.apps.scheduler.presentation.scheduler_view import SchedulerDashboardView
 from sap.platform.app_module import CommandAction, ModuleBadge
+from sap.platform.settings_service import AppSettings, default_scheduler_dir
 from sap.presentation.i18n import Translator
 
 

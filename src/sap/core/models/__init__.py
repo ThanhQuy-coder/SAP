@@ -1,6 +1,6 @@
 """Export core domain models."""
 
-from sap.core.models.entry import (
+from sap.apps.vault.core.models.entry import (
     EntryCategory,
     EntrySummary,
     VaultEntry,
@@ -8,7 +8,7 @@ from sap.core.models.entry import (
     normalize_category,
     utc_now_iso,
 )
-from sap.core.models.vault import (
+from sap.apps.vault.core.models.vault import (
     CipherAlgorithm,
     EncryptedEntryRecord,
     KdfParams,

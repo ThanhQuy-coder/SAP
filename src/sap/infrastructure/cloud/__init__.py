@@ -1,6 +1,6 @@
 """Cloud synchronization adapters."""
 
-from sap.infrastructure.cloud.gdrive_sync import (
+from sap.apps.vault.infrastructure.cloud.gdrive_sync import (
     DRIVE_FILE_SCOPE,
     GoogleDriveSyncAdapter,
     OAuthPkceRequest,

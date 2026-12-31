@@ -8,7 +8,7 @@ from typing import Protocol, runtime_checkable
 
 from PySide6.QtWidgets import QWidget
 
-from sap.application import AppSettings
+from sap.platform.settings_service import AppSettings
 
 
 @dataclass(frozen=True, slots=True)

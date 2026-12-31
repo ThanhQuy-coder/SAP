@@ -1,27 +1,11 @@
-"""Pure-Python parser and validator for Diceware wordlists."""
+"""Legacy alias for sap.apps.vault.core.password.wordlist (1.x)."""
 
-from __future__ import annotations
+import sys
+from typing import TYPE_CHECKING
 
-from sap.core.exceptions import CryptoError
+if TYPE_CHECKING:
+    from sap.apps.vault.core.password.wordlist import *  # noqa: F403
+else:
+    from sap.apps.vault.core.password import wordlist as _implementation
 
-MIN_WORDLIST_SIZE = 256
-
-
-def parse_wordlist(raw_text: str) -> tuple[str, ...]:
-    """Parse newline-delimited words (supporting plain or ``code\\tword`` lines)."""
-    words: list[str] = []
-    seen: set[str] = set()
-    for raw_line in raw_text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        word = parts[-1].strip().lower()
-        if word.isalpha() and word not in seen:
-            seen.add(word)
-            words.append(word)
-    if len(words) < MIN_WORDLIST_SIZE:
-        raise CryptoError(
-            f"Wordlist must contain at least {MIN_WORDLIST_SIZE} unique words, got {len(words)}"
-        )
-    return tuple(words)
+    sys.modules[__name__] = _implementation

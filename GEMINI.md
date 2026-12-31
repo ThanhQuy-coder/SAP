@@ -32,7 +32,7 @@ Cấu trúc mã nguồn nằm tại `src/sap/`:
 
 ```text
 platform (Shell, Registry, CommandPalette, IPC) ──▶ AppModulePort
-        ├── Vault Module: presentation ──▶ application ──▶ core ◀── infrastructure
+        ├── apps/vault: presentation ──▶ application ──▶ core ◀── infrastructure
         └── apps/notepad: presentation ──▶ application ──▶ core ◀── infrastructure
                                      ▲
                      main.py (Composition Root / DI)
@@ -43,7 +43,7 @@ platform (Shell, Registry, CommandPalette, IPC) ──▶ AppModulePort
 3. **Tầng `infrastructure/` và `apps/<app>/infrastructure/`** cài đặt các adapter gắn OS/thư viện (`database/`, `os_clipboard/`, `security/`, `cloud/`, hoặc atomic local filesystem/session store/markdown renderer cho Notepad).
 4. **Tầng `platform/` & `presentation/`** chỉ xử lý Shell đa ứng dụng, hiển thị, i18n, theme, scoped shortcuts (`WidgetWithChildrenShortcut`) và điều phối tác vụ nặng sang worker thread.
 5. **Luật Tách Biệt Tuyệt Đối (Strict Zero-Bridge Isolation):**
-   * `apps/notepad/`, `apps/scheduler/` và `apps/scratchpad/` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
+   * `apps/notepad/`, `apps/scheduler/` và `apps/scratchpad/` **CẤM TUYỆT ĐỐI** import `sap.apps.vault`, `sap.application`, `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, hay `sap.infrastructure.os_clipboard`.
    * Không tạo cầu nối chuyển dữ liệu giữa `Notepad` và `Vault`; hai module chỉ dùng chung `platform/`, `Theme`, `i18n`, và `Settings` (phân tách namespace trong `settings.json`).
    * Vòng đời khóa Vault (`Win+L`, Sleep, `Ctrl+L`, `Ctrl+Alt+L`, Vault idle) **chỉ** xóa dữ liệu RAM và giao diện thuộc `VaultModule`, tuyệt đối không đóng tab hoặc xóa draft của `Notepad`.
 
@@ -102,7 +102,7 @@ Mọi thay đổi mã nguồn không được báo cáo "hoàn thành" nếu ch�
 
 1. `uv run ruff check .` và `uv run ruff format --check .` pass không lỗi.
 2. `uv run mypy src tests packaging/build.py` pass với `0` errors.
-3. `uv run pytest` (tương thích `QT_QPA_PLATFORM=offscreen`) pass **100%**. Mọi thay đổi trong `src/sap/core/crypto/` hoặc `src/sap/infrastructure/database/` bắt buộc có test tương ứng (unit/integration/security) đi kèm và đạt độ phủ tối thiểu `>= 95%` theo `docs/ROADMAP.md` (và tuân thủ kiểm tra tách biệt module theo `docs/ROADMAP_NOTEPAD.md`).
+3. `uv run pytest` (tương thích `QT_QPA_PLATFORM=offscreen`) pass **100%**. Mọi thay đổi trong `src/sap/apps/vault/core/crypto/` hoặc `src/sap/apps/vault/infrastructure/database/` bắt buộc có test tương ứng (unit/integration/security) đi kèm và đạt độ phủ tối thiểu `>= 95%` theo `docs/ROADMAP.md` (và tuân thủ kiểm tra tách biệt module theo `docs/ROADMAP_NOTEPAD.md`).
 4. Khi chỉnh sửa đóng gói hoặc dependency, bắt buộc chạy `uv run python packaging/build.py` xác minh `< 60 MB` và `--smoke` pass.
 
 ---

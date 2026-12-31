@@ -8,7 +8,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
-from sap.core.exceptions import (
+from sap.apps.vault.core.exceptions import (
     ClipboardError,
     InvalidCredentialsError,
     StorageError,

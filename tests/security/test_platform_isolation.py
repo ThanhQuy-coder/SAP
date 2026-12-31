@@ -19,6 +19,9 @@ FORBIDDEN_NOTEPAD_CORE_IMPORTS = frozenset(
 )
 
 FORBIDDEN_VAULT_BRIDGE_PREFIXES = (
+    "sap.apps.vault",
+    "sap.application",
+    "sap.presentation.views",
     "sap.core.crypto",
     "sap.core.password",
     "sap.core.models",
@@ -132,8 +135,9 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
                 f"Platform purity violation: {mod} imported in {py_file}"
             )
 
-    # Vault core/application/infrastructure/views must never import any app under sap.apps
+    # Include the new implementation and legacy import paths in reverse-bridge checks.
     vault_dirs = (
+        src_root / "apps" / "vault",
         src_root / "core",
         src_root / "application",
         src_root / "infrastructure",
@@ -142,6 +146,6 @@ def test_strict_zero_bridge_between_notepad_and_vault() -> None:
     for vault_dir in vault_dirs:
         for py_file in vault_dir.rglob("*.py"):
             for mod in _iter_imports(py_file):
-                assert not mod.startswith("sap.apps"), (
+                assert not mod.startswith("sap.apps.") or mod.startswith("sap.apps.vault."), (
                     f"Reverse bridge violation: {mod} imported in {py_file}"
                 )

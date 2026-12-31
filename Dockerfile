@@ -52,7 +52,7 @@ RUN uv sync --frozen && chown -R sap:sap /app
 
 FROM base AS ci
 USER sap
-CMD ["sh", "-c", "uv run ruff check . && uv run ruff format --check . && uv run mypy src tests packaging/build.py && uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing && uv run pytest tests/integration -v && uv run sap --smoke"]
+CMD ["sh", "-c", "uv run ruff check . && uv run ruff format --check . && uv run mypy src tests packaging/build.py && uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing && uv run pytest tests/integration -v && uv run sap --smoke"]
 
 FROM base AS gui
 USER sap

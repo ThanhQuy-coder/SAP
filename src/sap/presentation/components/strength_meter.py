@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
 
-from sap.core.password import PasswordStrengthReport, analyze_password_strength
+from sap.apps.vault.core.password import PasswordStrengthReport, analyze_password_strength
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import ThemePalette, get_palette
 

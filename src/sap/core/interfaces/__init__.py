@@ -1,10 +1,10 @@
 """Export core port interfaces."""
 
-from sap.core.interfaces.clipboard import ClipboardPort
-from sap.core.interfaces.cloud import CloudSyncPort, RemoteVaultVersion
-from sap.core.interfaces.memory import MemoryWiperPort
-from sap.core.interfaces.repository import VaultRepository
-from sap.core.interfaces.session import SessionMonitorPort
+from sap.apps.vault.core.interfaces.clipboard import ClipboardPort
+from sap.apps.vault.core.interfaces.cloud import CloudSyncPort, RemoteVaultVersion
+from sap.apps.vault.core.interfaces.memory import MemoryWiperPort
+from sap.apps.vault.core.interfaces.repository import VaultRepository
+from sap.apps.vault.core.interfaces.session import SessionMonitorPort
 
 __all__ = [
     "ClipboardPort",

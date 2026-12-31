@@ -1,18 +1,11 @@
-"""Port protocol for OS lock/sleep session monitoring."""
+"""Legacy alias for sap.apps.vault.core.interfaces.session (1.x)."""
 
-from __future__ import annotations
+import sys
+from typing import TYPE_CHECKING
 
-from collections.abc import Callable
-from typing import Protocol
+if TYPE_CHECKING:
+    from sap.apps.vault.core.interfaces.session import *  # noqa: F403
+else:
+    from sap.apps.vault.core.interfaces import session as _implementation
 
-
-class SessionMonitorPort(Protocol):
-    """Monitors OS lock/sleep events and notifies the application to lock."""
-
-    def start(self, on_lock_requested: Callable[[], None]) -> None:
-        """Start listening for OS session lock or power suspend notifications."""
-        ...
-
-    def stop(self) -> None:
-        """Stop monitoring OS session events and release native resources."""
-        ...
+    sys.modules[__name__] = _implementation

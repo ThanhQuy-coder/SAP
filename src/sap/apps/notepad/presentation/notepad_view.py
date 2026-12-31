@@ -49,13 +49,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sap.application import (
-    VALID_NOTEPAD_LINE_SPACINGS,
-    AppSettings,
-    NotepadSettings,
-    SettingsService,
-    default_notepad_dir,
-)
 from sap.apps.notepad.application import (
     DocumentService,
     SaveService,
@@ -97,6 +90,13 @@ from sap.apps.notepad.presentation.notepad_theme import (
 )
 from sap.apps.notepad.presentation.status_bar import NotepadStatusBar
 from sap.apps.notepad.presentation.workspace_sidebar import WorkspaceSidebar
+from sap.platform.settings_service import (
+    VALID_NOTEPAD_LINE_SPACINGS,
+    AppSettings,
+    NotepadSettings,
+    SettingsService,
+    default_notepad_dir,
+)
 from sap.presentation.components import (
     FloatingToast,
     FlowLayout,

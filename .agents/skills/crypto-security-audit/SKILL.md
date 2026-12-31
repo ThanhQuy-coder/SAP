@@ -14,7 +14,7 @@ description: >-
 ## Quy trình bắt buộc khi thay đổi code bảo mật
 
 1. **Kiểm tra ranh giới tầng `core/`:**
-   * Đảm bảo `src/sap/core/` không import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, hay `msoffcrypto`.
+   * Đảm bảo `src/sap/apps/vault/core/` không import `PySide6`, `sqlite3`, `ctypes`, `openpyxl`, hay `msoffcrypto`.
    * Mọi thao tác ghi đè RAM mức OS (`ctypes.memset`, `VirtualLock`) đi qua `MemoryWiperPort`.
 2. **Kiểm tra thuật toán & tham số chuẩn:**
    * Chỉ sử dụng AEAD trong whitelist: `aes-256-gcm` và `chacha20-poly1305`.
@@ -32,5 +32,5 @@ description: >-
    * Chạy bộ kiểm định:
      * `uv run ruff check src tests`
      * `uv run mypy src tests`
-     * `uv run pytest tests/unit tests/security --cov=src/sap/core/crypto --cov-fail-under=95`
+     * `uv run pytest tests/unit tests/security --cov=src/sap/apps/vault/core/crypto --cov-fail-under=95`
    * Kiểm thử xuất và nhập lại Vault, bao gồm giao dịch đã commit trong WAL.

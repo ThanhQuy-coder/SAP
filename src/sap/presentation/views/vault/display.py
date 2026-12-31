@@ -1,7 +1,11 @@
-"""Shared presentation formatting for Vault entries."""
+"""Legacy alias for sap.apps.vault.presentation.views.vault.display (1.x)."""
 
+import sys
+from typing import TYPE_CHECKING
 
-def format_display_timestamp(raw: str) -> str:
-    if len(raw) >= 16 and "T" in raw:
-        return raw[:16].replace("T", " ")
-    return raw
+if TYPE_CHECKING:
+    from sap.apps.vault.presentation.views.vault.display import *  # noqa: F403
+else:
+    from sap.apps.vault.presentation.views.vault import display as _implementation
+
+    sys.modules[__name__] = _implementation

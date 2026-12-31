@@ -62,7 +62,7 @@ flowchart LR
 * **Phạm vi kiểm thử:**
   1. **Unit, Security & SQLite Repository Tests + Coverage Gate:**
      ```powershell
-     uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing --cov-report=xml:coverage.xml
+     uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing --cov-report=xml:coverage.xml
      ```
      *(Từ mốc M8+, bổ sung thêm `--cov=src/sap/apps/notepad/core` đạt ngưỡng tối thiểu `>= 90%`.)*
   2. **Integration & UI Tests (`pytest-qt`):**
@@ -167,8 +167,8 @@ jobs:
       - name: Unit, Security & Coverage Gates (>=95% crypto & db)
         run: |
           uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v `
-            --cov=src/sap/core/crypto `
-            --cov=src/sap/infrastructure/database `
+            --cov=src/sap/apps/vault/core/crypto `
+            --cov=src/sap/apps/vault/infrastructure/database `
             --cov-fail-under=95 `
             --cov-report=term-missing `
             --cov-report=xml:coverage.xml
@@ -227,7 +227,7 @@ jobs:
   1. Khai báo quyền tối thiểu `permissions: contents: write` và sử dụng sẵn `secrets.GITHUB_TOKEN` mặc định của GitHub Actions (tuyệt đối không hardcode token/secret).
   2. Kiểm tra nghiêm ngặt định dạng SemVer `vMAJOR.MINOR.PATCH[-prerelease]` và **bắt buộc khớp chính xác** `MAJOR.MINOR.PATCH` với cả `__version__` trong `src/sap/__init__.py` lẫn `project.version` trong `pyproject.toml` (fail ngay nếu sai định dạng hoặc lệch phiên bản).
   3. Chạy trên `windows-latest` với `QT_QPA_PLATFORM: offscreen` (macOS/Linux đưa vào kế hoạch phát triển thêm).
-  4. Chạy đủ cổng chất lượng trước khi đóng gói: `ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest` kèm coverage gate `>= 95%` cho `src/sap/core/crypto` & `src/sap/infrastructure/database`, và `tests/integration`.
+  4. Chạy đủ cổng chất lượng trước khi đóng gói: `ruff check .`, `ruff format --check .`, `mypy src tests packaging/build.py`, `pytest` kèm coverage gate `>= 95%` cho `src/sap/apps/vault/core/crypto` & `src/sap/apps/vault/infrastructure/database`, và `tests/integration`.
   5. Chạy `uv run python packaging/build.py` (không dùng `--skip-smoke`) để đảm bảo kiểm tra `< 60 MB` và `--smoke` sạch.
   6. Sinh checksum `dist/SHA256SUMS.txt` (UTF-8 không BOM) cho `dist/SAP-win64-portable.zip` và lưu backup artifact (`actions/upload-artifact@v4`).
   7. Chuẩn hóa **Release Notes song ngữ** tại `docs/releases/<tag>.md` (**bắt buộc**: dòng đầu `# <Title>` hoàn toàn bằng **tiếng Anh**, phần thân **tiếng Anh trước (`## English`) — tiếng Việt sau (`## Tiếng Việt`)**). Workflow tự kiểm tra và truyền `name` + `body_path` vào `softprops/action-gh-release@v2` với `generate_release_notes: true`, `draft: false`, `prerelease: ${{ contains(github.ref_name, '-') }}`, `fail_on_unmatched_files: true`, đính kèm `dist/SAP-win64-portable.zip` và `dist/SHA256SUMS.txt`.
@@ -256,6 +256,6 @@ Thiết lập quy tắc bảo vệ cho nhánh `main` / `master`:
    uv run ruff check .
    uv run ruff format --check .
    uv run mypy src tests packaging/build.py
-   uv run pytest tests/unit tests/security --cov=src/sap/core/crypto --cov=src/sap/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
+   uv run pytest tests/unit tests/security --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing
    uv run pytest tests/integration -v
    ```

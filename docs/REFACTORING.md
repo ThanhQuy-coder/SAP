@@ -19,9 +19,9 @@ Giai đoạn 2 đã tách lệnh chỉnh sửa, điều phối tìm kiếm và c
 
 Giai đoạn 3 đã tách ba trang thiết lập và các thành phần của màn hình Vault. Các điểm khởi tạo `SettingsDialog`, `MainVaultView` và các tham chiếu điều khiển hiện có được giữ để tương thích với mã gọi.
 
-- [GeneralPage](../src/sap/presentation/views/settings_pages/general.py) và [NotepadPage](../src/sap/presentation/views/settings_pages/notepad.py) dựng giao diện và đọc lại giá trị của trang. [SecurityPage](../src/sap/presentation/views/settings_pages/security.py) nhận trạng thái khóa và trạng thái bận, đồng thời xóa các ô mật khẩu khi được yêu cầu. Hộp thoại điều phối lưu cấu hình, đăng ký Windows và tác vụ nền.
-- [EntryTable](../src/sap/presentation/views/vault/entry_table.py) chỉ nhận danh sách `EntrySummary`. [EntryDetails](../src/sap/presentation/views/vault/entry_details.py) cập nhật giao diện từ mục đang chọn, dùng chuỗi che cố định cho mật khẩu và dọn các trường khi khóa.
-- [VaultCommands](../src/sap/presentation/views/vault/commands.py) xử lý lệnh tạo, sửa, sao chép và thùng rác. Lệnh đọc phiên từ màn hình khi thực thi và kiểm tra lại sau khi xác thực. Hộp thoại có thể xử lý sự kiện khóa trong lúc chờ người dùng.
+- [GeneralPage](../src/sap/apps/vault/presentation/views/settings_pages/general.py) và [NotepadPage](../src/sap/apps/vault/presentation/views/settings_pages/notepad.py) dựng giao diện và đọc lại giá trị của trang. [SecurityPage](../src/sap/apps/vault/presentation/views/settings_pages/security.py) nhận trạng thái khóa và trạng thái bận, đồng thời xóa các ô mật khẩu khi được yêu cầu. Hộp thoại điều phối lưu cấu hình, đăng ký Windows và tác vụ nền.
+- [EntryTable](../src/sap/apps/vault/presentation/views/vault/entry_table.py) chỉ nhận danh sách `EntrySummary`. [EntryDetails](../src/sap/apps/vault/presentation/views/vault/entry_details.py) cập nhật giao diện từ mục đang chọn, dùng chuỗi che cố định cho mật khẩu và dọn các trường khi khóa.
+- [VaultCommands](../src/sap/apps/vault/presentation/views/vault/commands.py) xử lý lệnh tạo, sửa, sao chép và thùng rác. Lệnh đọc phiên từ màn hình khi thực thi và kiểm tra lại sau khi xác thực. Hộp thoại có thể xử lý sự kiện khóa trong lúc chờ người dùng.
 - [Kiểm thử vòng đời phiên](../tests/integration/test_vault_phase3.py) kiểm tra khóa khi Settings mở, thử xóa lại Clipboard khi nội dung đã thay đổi, kết quả thành công về muộn và khóa khi xác thực thao tác chuyển vào thùng rác.
 
 Giai đoạn 4 đã tách các thành phần của Shell, Scratchpad và Scheduler.
@@ -31,7 +31,27 @@ Giai đoạn 4 đã tách các thành phần của Shell, Scratchpad và Schedul
 - [TaskFormController](../src/sap/apps/scheduler/presentation/task_form.py) dùng chung luồng tạo và sửa qua `TaskEditorDialog`. [TaskDetails](../src/sap/apps/scheduler/presentation/task_details.py) hiển thị thông tin và xem trước ghi chú. Dashboard giữ bộ lọc và lựa chọn. SchedulerModule tiếp tục kiểm tra lịch nhắc.
 - [Kiểm thử giai đoạn 4](../tests/integration/test_workspace_phase4.py) dùng menu Qt thật với biểu tượng khay giả lập, kiểm tra phím tắt, giao diện VI/EN, trạng thái tab, tạo, sửa, hủy và phát lời nhắc. Cần kiểm tra riêng thông báo gốc trên Windows khi phát hành.
 
-Giai đoạn 5 vẫn thuộc kế hoạch.
+<a id="vault-imports"></a>
+### Giai đoạn 5 — Bản đồ import Vault
+
+`main.py` kết nối nền tảng với `sap.apps.vault.presentation.vault_module.VaultModule`. Các ứng dụng công việc đọc cấu hình trực tiếp từ nền tảng. Việc import cấu hình không cần nạp Qt hoặc Vault.
+
+| Đường dẫn 1.x | Đường dẫn dùng cho mã mới |
+|---|---|
+| `sap.application.settings_service` | `sap.platform.settings_service` |
+| `sap.infrastructure.security.logging_config` | `sap.platform.logging_config` |
+| `sap.core.*` | `sap.apps.vault.core.*` |
+| Dịch vụ Vault trong `sap.application` | `sap.apps.vault.application` |
+| `read_keyfile_bytes`, `write_generated_keyfile` | `sap.apps.vault.application.keyfile_service` |
+| `sap.infrastructure` cho database, cloud, os_clipboard và adapter bảo mật | `sap.apps.vault.infrastructure` |
+| `sap.presentation.views.*` | `sap.apps.vault.presentation.views.*` |
+| `sap.platform.vault_module` | `sap.apps.vault.presentation.vault_module` |
+
+Giữ `sap.infrastructure.resources`, theme, bản dịch, thành phần Qt và worker dùng chung ở vị trí hiện tại. Đường dẫn lưu dữ liệu, lược đồ SQLite và định dạng Vault không đổi.
+
+**Thời hạn đề xuất** — Duy trì import cũ trong dòng 1.x. Trước khi bỏ ở phiên bản lớn tiếp theo, kiểm tra bên sử dụng và cập nhật hướng dẫn nâng cấp. Package cũ tái xuất các tên công khai. Module con dùng cùng đối tượng Python với đường dẫn mới để tránh tạo hai bản lớp, enum hoặc trạng thái migration.
+
+[Kiểm thử tương thích](../tests/integration/test_vault_package.py) kiểm tra danh tính đối tượng và thứ tự import trong tiến trình mới. [Kiểm thử phân tầng](../tests/security/test_platform_isolation.py) bao phủ cả hai đường dẫn. Đo độ phủ trực tiếp tại `src/sap/apps/vault/core/crypto` và `src/sap/apps/vault/infrastructure/database`.
 
 ## Cấu trúc đích
 
@@ -50,7 +70,7 @@ src/sap/
         notepad_view.py         # Ghép bố cục và nối tín hiệu
     scheduler/                  # Giữ bốn tầng hiện có
     scratchpad/                 # Giữ core và presentation khi còn đủ
-    vault/                      # Chỉ chuyển sau khi bóc tách phụ thuộc dùng chung
+    vault/                      # Mã Vault và adapter Qt đã chuyển ở bước 5
       core/
       application/
       infrastructure/

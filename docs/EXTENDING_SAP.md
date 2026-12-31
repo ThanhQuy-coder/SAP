@@ -42,10 +42,10 @@ src/sap/apps/<app>/
 ## 3. Các Luật Bất Khả Xâm Phạm Khi Tích Hợp
 
 1. **Strict Zero-Bridge Isolation:**
-   * Các module dưới `src/sap/apps/*` **CẤM TUYỆT ĐỐI** import `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hoặc `sap.platform.vault_module`.
+   * Các module ngoài Vault dưới `src/sap/apps/*` **CẤM TUYỆT ĐỐI** import `sap.apps.vault`, `sap.application`, `sap.core.crypto`, `sap.core.password`, `sap.application.auth_service`, `sap.application.entry_service`, `sap.application.session_state`, `sap.infrastructure.database`, `sap.infrastructure.os_clipboard`, hoặc `sap.platform.vault_module`.
    * Vòng đời khóa Vault (`Win+L`, `Ctrl+L`, `Ctrl+Alt+L`, Vault idle) không được phép xóa trạng thái hay đóng tab của ứng dụng khác.
 2. **Namespace Cấu Hình & Dữ Liệu Riêng:**
-   * Cấu hình không nhạy cảm đặt thành section riêng trong [`SettingsService`](../src/sap/application/settings_service.py); module tùy chọn có thể bật/tắt thông qua `settings.platform.enabled_modules`.
+   * Cấu hình không nhạy cảm đặt thành section riêng trong [`SettingsService`](../src/sap/platform/settings_service.py); module tùy chọn có thể bật/tắt thông qua `settings.platform.enabled_modules`.
    * Dữ liệu bền vững (nếu có) chỉ lưu dưới thư mục con tách biệt tại `default_app_data_dir() / "<app>"`.
 3. **UI Chuẩn `PySide6-Essentials` & i18n Song Ngữ:**
    * Chỉ dùng Qt6 Widgets + QSS (`dark.qss` / `light.qss`), không dùng `QtWebEngine`, `QtPdf`, `QtNetwork` hoặc thư viện GPLv3.

@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sap import __version__
-from sap.application.settings_service import AppSettings, SettingsService
 from sap.infrastructure.resources import resource_path
-from sap.infrastructure.security.logging_config import configure_logging, default_log_dir
 from sap.platform.ipc import SingleInstanceBridge
+from sap.platform.logging_config import configure_logging, default_log_dir
+from sap.platform.settings_service import AppSettings, SettingsService
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QIcon
@@ -80,26 +80,26 @@ def build_main_window(
     settings: AppSettings | None = None,
 ) -> MainShellWindow:
     """Wire all Clean Architecture dependencies and construct MainShellWindow."""
-    from sap.application import (
+    from sap.apps.notepad.presentation import NotepadModule
+    from sap.apps.scheduler.core import ScheduledTask
+    from sap.apps.scheduler.presentation import SchedulerModule
+    from sap.apps.scratchpad.presentation import ScratchpadModule
+    from sap.apps.vault.application import (
         AuthService,
         BackupService,
         ClipboardService,
         EntryService,
     )
-    from sap.apps.notepad.presentation import NotepadModule
-    from sap.apps.scheduler.core import ScheduledTask
-    from sap.apps.scheduler.presentation import SchedulerModule
-    from sap.apps.scratchpad.presentation import ScratchpadModule
-    from sap.core.interfaces import ClipboardPort
-    from sap.infrastructure.database import SqliteVaultRepository
-    from sap.infrastructure.os_clipboard import (
+    from sap.apps.vault.core.interfaces import ClipboardPort
+    from sap.apps.vault.infrastructure.database import SqliteVaultRepository
+    from sap.apps.vault.infrastructure.os_clipboard import (
         InMemoryClipboardAdapter,
         PosixClipboardAdapter,
         Win32ClipboardAdapter,
     )
-    from sap.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
+    from sap.apps.vault.infrastructure.security import CtypesMemoryWiper, Win32SessionMonitor
+    from sap.apps.vault.presentation.vault_module import VaultModule
     from sap.platform.shell_window import MainShellWindow
-    from sap.platform.vault_module import VaultModule
     from sap.presentation.i18n import Translator
 
     repository = SqliteVaultRepository()
@@ -194,7 +194,13 @@ def _run_frozen_smoke_suite() -> int:
     """Verify bundled resources, crypto, Keyfile 2FA, SQLite, Markdown, and GUI initialization."""
     from PySide6.QtWidgets import QApplication
 
-    from sap.application import (
+    from sap.apps.notepad.core import EncodingKind, LineEnding
+    from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
+    from sap.apps.scheduler.application import SchedulerService
+    from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
+    from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
+    from sap.apps.scratchpad.core import compute_text_diff, decode_jwt_offline
+    from sap.apps.vault.application import (
         AuthService,
         BackupService,
         ClipboardService,
@@ -202,17 +208,11 @@ def _run_frozen_smoke_suite() -> int:
         read_keyfile_bytes,
         write_generated_keyfile,
     )
-    from sap.apps.notepad.core import EncodingKind, LineEnding
-    from sap.apps.notepad.infrastructure import LocalFileStorageAdapter, MarkdownItRenderer
-    from sap.apps.scheduler.application import SchedulerService
-    from sap.apps.scheduler.core import TaskPriority, TaskRecurrence
-    from sap.apps.scheduler.infrastructure import JsonTaskStoreAdapter
-    from sap.apps.scratchpad.core import compute_text_diff, decode_jwt_offline
-    from sap.core.models import EntryCategory
-    from sap.core.password import generate_password, parse_wordlist
-    from sap.infrastructure.database import SqliteVaultRepository
-    from sap.infrastructure.os_clipboard import InMemoryClipboardAdapter
-    from sap.infrastructure.security import CtypesMemoryWiper
+    from sap.apps.vault.core.models import EntryCategory
+    from sap.apps.vault.core.password import generate_password, parse_wordlist
+    from sap.apps.vault.infrastructure.database import SqliteVaultRepository
+    from sap.apps.vault.infrastructure.os_clipboard import InMemoryClipboardAdapter
+    from sap.apps.vault.infrastructure.security import CtypesMemoryWiper
 
     for rel in (
         "presentation/i18n/locales/vi.json",

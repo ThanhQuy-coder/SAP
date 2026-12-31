@@ -106,7 +106,7 @@
 | **Định dạng dữ liệu** | `.vault` (SQLite Blind Storage mã hóa AEAD + DEK/KEK) | Tệp văn bản thuần `.txt`, `.md` trên ổ đĩa người dùng |
 | **Chế độ mở** | Bắt buộc xác thực Master Password (+ Keyfile 2FA nếu bật) / Recovery Key | Mở trực tiếp ngay lập tức, không yêu cầu mật khẩu |
 | **Khóa khi Auto-Lock / `Win+L` / Sleep** | Xóa UI table, hủy entry cache, wipe `DEK` bằng `ctypes.memset`, checkpoint SQLite | **Không bị xóa/đóng**, giữ nguyên toàn bộ tab, nội dung đang gõ và draft cục bộ |
-| **Truy cập chéo dữ liệu** | Cấm import `sap.apps.notepad` | Cấm tuyệt đối import `sap.core.crypto`, `auth_service`, `entry_service`, `session_state`, `win32_clipboard` |
+| **Truy cập chéo dữ liệu** | Cấm import `sap.apps.notepad` | Cấm tuyệt đối import `sap.apps.vault`, `sap.application`, `sap.core.crypto`, `auth_service`, `entry_service`, `session_state`, `win32_clipboard` |
 | **Thư mục dữ liệu cục bộ** | `%LOCALAPPDATA%\SAP\vaults\` | `%LOCALAPPDATA%\SAP\notepad\sessions\` (chỉ lưu draft/session của Notepad) |
 | **Chính sách Clipboard** | Chặn `Win+V`, Smart Auto-Clear 20s bằng SHA-256 | Dùng clipboard văn bản chuẩn của Qt (`Ctrl+C`/`X`/`V`) để copy/dán tài liệu công việc tự nhiên |
 

@@ -9,7 +9,6 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
-from sap.application import AppSettings, SettingsService, default_notepad_dir
 from sap.apps.notepad.application import (
     DocumentService,
     SearchService,
@@ -20,6 +19,7 @@ from sap.apps.notepad.core import DocumentStorageError
 from sap.apps.notepad.infrastructure import JsonSessionStoreAdapter, LocalFileStorageAdapter
 from sap.apps.notepad.presentation.notepad_view import NotepadWorkspaceView
 from sap.platform.app_module import CommandAction, ModuleBadge
+from sap.platform.settings_service import AppSettings, SettingsService, default_notepad_dir
 from sap.presentation.i18n import Translator
 
 

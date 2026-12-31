@@ -123,10 +123,10 @@ def test_secret_redaction_filter_args() -> None:
 
 
 def test_core_layer_has_no_forbidden_imports() -> None:
-    """src/sap/core must stay pure Python and decoupled from UI/DB/OS/outer layers."""
-    core_dir = Path(__file__).resolve().parents[2] / "src" / "sap" / "core"
+    """src/sap/apps/vault/core must stay pure Python and decoupled from UI/DB/OS/outer layers."""
+    core_dir = Path(__file__).resolve().parents[2] / "src" / "sap" / "apps" / "vault" / "core"
     py_files = list(core_dir.rglob("*.py"))
-    assert py_files, "Expected Python modules in src/sap/core"
+    assert py_files, "Expected Python modules in src/sap/apps/vault/core"
 
     for file_path in py_files:
         tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
@@ -138,7 +138,15 @@ def test_core_layer_has_no_forbidden_imports() -> None:
                         f"Forbidden import {alias.name} in {file_path}"
                     )
                     assert not alias.name.startswith(
-                        ("sap.presentation", "sap.infrastructure", "sap.application")
+                        (
+                            "sap.presentation",
+                            "sap.infrastructure",
+                            "sap.application",
+                            "sap.platform",
+                            "sap.apps.vault.presentation",
+                            "sap.apps.vault.infrastructure",
+                            "sap.apps.vault.application",
+                        )
                     )
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top_pkg = node.module.split(".")[0]
@@ -146,13 +154,21 @@ def test_core_layer_has_no_forbidden_imports() -> None:
                     f"Forbidden import {node.module} in {file_path}"
                 )
                 assert not node.module.startswith(
-                    ("sap.presentation", "sap.infrastructure", "sap.application")
+                    (
+                        "sap.presentation",
+                        "sap.infrastructure",
+                        "sap.application",
+                        "sap.platform",
+                        "sap.apps.vault.presentation",
+                        "sap.apps.vault.infrastructure",
+                        "sap.apps.vault.application",
+                    )
                 )
 
 
 def test_application_layer_has_no_ui_or_sqlite_imports() -> None:
-    """src/sap/application must never import QtWidgets or sqlite3 directly."""
-    app_dir = Path(__file__).resolve().parents[2] / "src" / "sap" / "application"
+    """src/sap/apps/vault/application must never import QtWidgets or sqlite3 directly."""
+    app_dir = Path(__file__).resolve().parents[2] / "src" / "sap" / "apps" / "vault" / "application"
     py_files = list(app_dir.rglob("*.py"))
     assert py_files
 

@@ -1,13 +1,11 @@
-"""Port protocol for OS-level RAM zeroing."""
+"""Legacy alias for sap.apps.vault.core.interfaces.memory (1.x)."""
 
-from __future__ import annotations
+import sys
+from typing import TYPE_CHECKING
 
-from typing import Protocol
+if TYPE_CHECKING:
+    from sap.apps.vault.core.interfaces.memory import *  # noqa: F403
+else:
+    from sap.apps.vault.core.interfaces import memory as _implementation
 
-
-class MemoryWiperPort(Protocol):
-    """Overwrites mutable secret buffers in memory."""
-
-    def wipe(self, buffer: bytearray) -> None:
-        """Overwrite the backing memory of ``buffer`` with zeros."""
-        ...
+    sys.modules[__name__] = _implementation

@@ -1,6 +1,6 @@
 """Password generation and strength evaluation exports."""
 
-from sap.core.password.generator import (
+from sap.apps.vault.core.password.generator import (
     AMBIGUOUS_CHARS,
     DIGITS,
     LOWERCASE,
@@ -11,13 +11,13 @@ from sap.core.password.generator import (
     generate_passphrase,
     generate_password,
 )
-from sap.core.password.strength import (
+from sap.apps.vault.core.password.strength import (
     MASTER_PASSWORD_MIN_LENGTH,
     PasswordStrengthReport,
     analyze_password_strength,
     validate_master_password_policy,
 )
-from sap.core.password.wordlist import MIN_WORDLIST_SIZE, parse_wordlist
+from sap.apps.vault.core.password.wordlist import MIN_WORDLIST_SIZE, parse_wordlist
 
 __all__ = [
     "AMBIGUOUS_CHARS",

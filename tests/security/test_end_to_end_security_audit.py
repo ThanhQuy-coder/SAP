@@ -22,6 +22,9 @@ _BANNED_CRYPTO_IMPORTS = frozenset(
 )
 _BANNED_HASHLIB_CALLS = frozenset({"md5", "sha1"})
 _BANNED_REMOVED_INTERNAL_PREFIXES = (
+    "sap.apps.vault.infrastructure.excel",
+    "sap.apps.vault.infrastructure.os_security",
+    "sap.apps.vault.core.password.totp",
     "sap.infrastructure.excel",
     "sap.infrastructure.os_security",
     "sap.plugins.face_auth",

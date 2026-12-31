@@ -1,40 +1,11 @@
-"""Security-safe exception hierarchy for SAP.
+"""Legacy alias for sap.apps.vault.core.exceptions (1.x)."""
 
-Exceptions must never carry plaintext secrets, keys, salts, nonces, or entry fields.
-"""
+import sys
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from sap.apps.vault.core.exceptions import *  # noqa: F403
+else:
+    from sap.apps.vault.core import exceptions as _implementation
 
-class SapError(Exception):
-    """Base exception for all domain, storage, and infrastructure errors in SAP."""
-
-
-class CryptoError(SapError):
-    """Raised when a low-level cryptographic primitive or memory operation fails."""
-
-
-class InvalidCredentialsError(SapError):
-    """Raised when a Master Password or Recovery Key fails verification."""
-
-
-class VaultCorruptedError(SapError):
-    """Raised when AEAD authentication fails or vault structure is tampered/corrupted."""
-
-
-class UnsupportedCipherError(SapError):
-    """Raised when an unsupported cipher_id or kdf_id is encountered."""
-
-
-class VaultAlreadyExistsError(SapError):
-    """Raised when creating a vault at a path that already exists."""
-
-
-class WeakPasswordPolicyError(SapError):
-    """Raised when a Master Password violates minimum strength requirements."""
-
-
-class StorageError(SapError):
-    """Raised when SQLite storage, migration, checkpoint, or backup fails."""
-
-
-class ClipboardError(SapError):
-    """Raised when OS clipboard operations fail."""
+    sys.modules[__name__] = _implementation

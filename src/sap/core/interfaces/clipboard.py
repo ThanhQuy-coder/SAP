@@ -1,21 +1,11 @@
-"""Port protocol for OS clipboard operations."""
+"""Legacy alias for sap.apps.vault.core.interfaces.clipboard (1.x)."""
 
-from __future__ import annotations
+import sys
+from typing import TYPE_CHECKING
 
-from typing import Protocol
+if TYPE_CHECKING:
+    from sap.apps.vault.core.interfaces.clipboard import *  # noqa: F403
+else:
+    from sap.apps.vault.core.interfaces import clipboard as _implementation
 
-
-class ClipboardPort(Protocol):
-    """Abstracts OS clipboard reading, secret writing, and clearing."""
-
-    def set_secret_text(self, text: str) -> None:
-        """Place secret text onto the clipboard with OS history/cloud exclusions."""
-        ...
-
-    def read_text(self) -> str:
-        """Return the current Unicode text on the clipboard, or empty string."""
-        ...
-
-    def clear(self) -> None:
-        """Clear the OS clipboard contents."""
-        ...
+    sys.modules[__name__] = _implementation
