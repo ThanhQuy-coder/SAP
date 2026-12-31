@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import (
-    QAction,
     QCloseEvent,
     QIcon,
-    QKeySequence,
     QResizeEvent,
-    QShortcut,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
@@ -23,12 +19,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
-    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -39,6 +33,8 @@ from sap.platform.app_module import AppModulePort, CommandAction
 from sap.platform.command_palette import CommandPaletteDialog
 from sap.platform.help_dialog import HelpDialog
 from sap.platform.module_registry import ModuleRegistry
+from sap.platform.shell_shortcuts import register_shell_shortcuts
+from sap.platform.shell_tray import ShellTray
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import load_stylesheet, themed_icon
 
@@ -66,14 +62,6 @@ class MainShellWindow(QMainWindow):
         self._settings_callback: Callable[[], None] | None = None
         self._force_quit = False
         self._tray_hint_shown = False
-        self._tray_icon: QSystemTrayIcon | None = None
-        self._tray_menu: QMenu | None = None
-        self._tray_open_act: QAction | None = None
-        self._tray_scheduler_act: QAction | None = None
-        self._tray_notepad_act: QAction | None = None
-        self._tray_lock_act: QAction | None = None
-        self._tray_quit_act: QAction | None = None
-        self._tray_notify_cb: Callable[[], None] | None = None
         self._compact_shell = False
         self._compact_rail_pinned = False
 
@@ -190,17 +178,7 @@ class MainShellWindow(QMainWindow):
         shell_row.addWidget(self.activity_rail)
         shell_row.addWidget(self.module_stack, stretch=1)
 
-        # Global Shell Shortcuts
-        self._sc_palette = QShortcut(QKeySequence("Ctrl+Shift+P"), self, self.open_command_palette)
-        self._sc_mod1 = QShortcut(QKeySequence("Ctrl+1"), self, lambda: self._activate_by_index(0))
-        self._sc_mod2 = QShortcut(QKeySequence("Ctrl+2"), self, lambda: self._activate_by_index(1))
-        self._sc_mod3 = QShortcut(QKeySequence("Ctrl+3"), self, lambda: self._activate_by_index(2))
-        self._sc_mod4 = QShortcut(QKeySequence("Ctrl+4"), self, lambda: self._activate_by_index(3))
-        self._sc_emergency_lock = QShortcut(
-            QKeySequence("Ctrl+Alt+L"), self, self.lock_vault_emergency
-        )
-        self._sc_help = QShortcut(QKeySequence("F1"), self, self.open_help)
-        self._sc_settings = QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
+        self._shortcuts = register_shell_shortcuts(self, self._activate_by_index)
 
         self.compact_rail_btn.clicked.connect(self._toggle_compact_rail)
         self.palette_btn.clicked.connect(self.open_command_palette)
@@ -209,7 +187,7 @@ class MainShellWindow(QMainWindow):
         self.help_rail_btn.clicked.connect(self.open_help)
         self.settings_rail_btn.clicked.connect(self.open_settings)
 
-        self._init_system_tray(app_icon)
+        self._tray = ShellTray(self, app_icon, self._settings.theme)
         self._translator.language_changed.connect(self._retranslate_shell)
         self._retranslate_shell()
         self._refresh_shell_icons()
@@ -218,46 +196,10 @@ class MainShellWindow(QMainWindow):
         if app is not None:
             app.installEventFilter(self)
 
-    def _init_system_tray(self, app_icon: QIcon) -> None:
-        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
-            return
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            return
-        tray_icon = app_icon
-        if tray_icon.isNull():
-            app_inst = QApplication.instance()
-            if isinstance(app_inst, QApplication) and not app_inst.windowIcon().isNull():
-                tray_icon = app_inst.windowIcon()
-            else:
-                tray_icon = themed_icon("sap_shield", self._settings.theme, size=24)
-        tray = QSystemTrayIcon(tray_icon, self)
-        menu = QMenu(self)
-        self._tray_open_act = menu.addAction("")
-        self._tray_scheduler_act = menu.addAction("")
-        self._tray_notepad_act = menu.addAction("")
-        menu.addSeparator()
-        self._tray_lock_act = menu.addAction("")
-        self._tray_quit_act = menu.addAction("")
-
-        self._tray_open_act.triggered.connect(self.restore_from_tray)
-        self._tray_scheduler_act.triggered.connect(
-            partial(self._open_module_from_tray, "scheduler")
-        )
-        self._tray_notepad_act.triggered.connect(partial(self._open_module_from_tray, "notepad"))
-        self._tray_lock_act.triggered.connect(self.lock_vault_emergency)
-        self._tray_quit_act.triggered.connect(self.quit_application)
-
-        tray.setContextMenu(menu)
-        tray.activated.connect(self._on_tray_activated)
-        tray.messageClicked.connect(self._on_tray_message_clicked)
-        tray.show()
-        self._tray_menu = menu
-        self._tray_icon = tray
-
     @property
     def has_system_tray(self) -> bool:
         """Return True if a live system tray icon is visible."""
-        return self._tray_icon is not None and self._tray_icon.isVisible()
+        return self._tray.visible
 
     def restore_from_tray(self) -> None:
         """Show and focus the main SAP shell window from System Tray."""
@@ -266,10 +208,6 @@ class MainShellWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
-
-    def _open_module_from_tray(self, module_id: str) -> None:
-        self.restore_from_tray()
-        self.activate_module(module_id)
 
     def quit_application(self) -> None:
         """Bypass minimize-to-tray and terminate SAP cleanly."""
@@ -284,28 +222,7 @@ class MainShellWindow(QMainWindow):
         on_clicked: Callable[[], None] | None = None,
     ) -> None:
         """Display a native Windows tray toast notification when System Tray is active."""
-        self._tray_notify_cb = on_clicked
-        if self._tray_icon is not None and self._tray_icon.isVisible():
-            self._tray_icon.showMessage(
-                title,
-                message,
-                QSystemTrayIcon.MessageIcon.Information,
-                8_000,
-            )
-
-    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger,
-            QSystemTrayIcon.ActivationReason.DoubleClick,
-        ):
-            self.restore_from_tray()
-
-    def _on_tray_message_clicked(self) -> None:
-        self.restore_from_tray()
-        if self._tray_notify_cb is not None:
-            cb = self._tray_notify_cb
-            self._tray_notify_cb = None
-            cb()
+        self._tray.notify(title, message, on_clicked)
 
     @property
     def registry(self) -> ModuleRegistry:
@@ -404,10 +321,9 @@ class MainShellWindow(QMainWindow):
             slot = self._rail_slots.get(mod.module_id)
             if slot is not None:
                 slot.setVisible(self._is_module_enabled(mod.module_id))
-        if self._tray_scheduler_act is not None:
-            self._tray_scheduler_act.setVisible(
-                self._registry.get("scheduler") is not None and self._is_module_enabled("scheduler")
-            )
+        self._tray.set_scheduler_visible(
+            self._registry.get("scheduler") is not None and self._is_module_enabled("scheduler")
+        )
         if self._active_module_id is not None and not self._is_module_enabled(
             self._active_module_id
         ):
@@ -569,18 +485,7 @@ class MainShellWindow(QMainWindow):
         self._brand.setText(t("app.name"))
         self.compact_rail_btn.setToolTip(t("platform.toggle_rail_tooltip"))
         self.compact_rail_btn.setAccessibleName(t("platform.toggle_rail_tooltip"))
-        if self._tray_icon is not None:
-            self._tray_icon.setToolTip(t("app.name"))
-        if self._tray_open_act is not None:
-            self._tray_open_act.setText(t("platform.tray_open"))
-        if self._tray_scheduler_act is not None:
-            self._tray_scheduler_act.setText(t("platform.module_scheduler"))
-        if self._tray_notepad_act is not None:
-            self._tray_notepad_act.setText(t("platform.module_notepad"))
-        if self._tray_lock_act is not None:
-            self._tray_lock_act.setText(t("platform.cmd_lock_vault"))
-        if self._tray_quit_act is not None:
-            self._tray_quit_act.setText(t("platform.tray_quit"))
+        self._tray.retranslate(self._translator)
 
         for mod in self._registry.list_modules():
             self._retranslate_module_button(mod)
@@ -771,8 +676,7 @@ class MainShellWindow(QMainWindow):
         if (
             not self._force_quit
             and self._settings.platform.minimize_to_tray_on_close
-            and self._tray_icon is not None
-            and self._tray_icon.isVisible()
+            and self.has_system_tray
         ):
             for mod in self._registry.list_modules():
                 min_fn = getattr(mod, "on_window_minimized", None)
@@ -799,8 +703,7 @@ class MainShellWindow(QMainWindow):
         for mod in self._registry.list_modules():
             mod.shutdown()
 
-        if self._tray_icon is not None:
-            self._tray_icon.hide()
+        self._tray.hide()
 
         app = QApplication.instance()
         if app is not None:

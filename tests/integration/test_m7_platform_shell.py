@@ -103,6 +103,7 @@ class _DummyWorkModule(QWidget):
         pass
 
 
+@pytest.mark.usefixtures("qapp")
 def test_module_registry_enforces_unique_ids() -> None:
     """ModuleRegistry preserves registration order and rejects duplicate module IDs."""
     registry = ModuleRegistry()

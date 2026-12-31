@@ -24,7 +24,14 @@ Giai đoạn 3 đã tách ba trang thiết lập và các thành phần của m�
 - [VaultCommands](../src/sap/presentation/views/vault/commands.py) xử lý lệnh tạo, sửa, sao chép và thùng rác. Lệnh đọc phiên từ màn hình khi thực thi và kiểm tra lại sau khi xác thực. Hộp thoại có thể xử lý sự kiện khóa trong lúc chờ người dùng.
 - [Kiểm thử vòng đời phiên](../tests/integration/test_vault_phase3.py) kiểm tra khóa khi Settings mở, thử xóa lại Clipboard khi nội dung đã thay đổi, kết quả thành công về muộn và khóa khi xác thực thao tác chuyển vào thùng rác.
 
-Các bước 4–5 vẫn thuộc kế hoạch.
+Giai đoạn 4 đã tách các thành phần của Shell, Scratchpad và Scheduler.
+
+- [ShellTray](../src/sap/platform/shell_tray.py) quản lý biểu tượng, menu và thông báo. Khi người dùng nhấn thông báo, Shell được khôi phục trước khi chạy callback một lần. [shell_shortcuts.py](../src/sap/platform/shell_shortcuts.py) đăng ký phím tắt cấp cửa sổ. Shell xác định module đang hiển thị tại thời điểm nhấn phím.
+- [JwtTab](../src/sap/apps/scratchpad/presentation/jwt_tab.py) quản lý đầu vào, giải mã ngoại tuyến và trình bày các trường JWT. [DiffTab](../src/sap/apps/scratchpad/presentation/diff_tab.py) quản lý hai văn bản, tùy chọn so sánh và bộ đếm 120 ms. Scratchpad chuyển tiếp sự kiện đổi giao diện, ngôn ngữ và dừng bộ đếm lúc thoát.
+- [TaskFormController](../src/sap/apps/scheduler/presentation/task_form.py) dùng chung luồng tạo và sửa qua `TaskEditorDialog`. [TaskDetails](../src/sap/apps/scheduler/presentation/task_details.py) hiển thị thông tin và xem trước ghi chú. Dashboard giữ bộ lọc và lựa chọn. SchedulerModule tiếp tục kiểm tra lịch nhắc.
+- [Kiểm thử giai đoạn 4](../tests/integration/test_workspace_phase4.py) dùng menu Qt thật với biểu tượng khay giả lập, kiểm tra phím tắt, giao diện VI/EN, trạng thái tab, tạo, sửa, hủy và phát lời nhắc. Cần kiểm tra riêng thông báo gốc trên Windows khi phát hành.
+
+Giai đoạn 5 vẫn thuộc kế hoạch.
 
 ## Cấu trúc đích
 

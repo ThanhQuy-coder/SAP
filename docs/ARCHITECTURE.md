@@ -33,11 +33,11 @@ flowchart TD
 
     subgraph ScratchMod["apps/scratchpad (Offline Utilities — Zero-Bridge Isolation)"]
         SCore["apps/scratchpad/core (Transforms, JWT Decoder, Text Diff)"]
-        SPres["apps/scratchpad/presentation (ScratchpadModule 3 Tabs)"]
+        SPres["apps/scratchpad/presentation (ScratchpadModule, JwtTab, DiffTab)"]
     end
 
     subgraph SchedMod["apps/scheduler (Work Scheduler — Zero-Bridge Isolation)"]
-        WPres["apps/scheduler/presentation (Dashboard, TaskDialog, ReminderPopup)"]
+        WPres["apps/scheduler/presentation (Dashboard, TaskFormController, TaskDetails, ReminderPopup)"]
         WApp["apps/scheduler/application (SchedulerService, Recurrence & Polling)"]
         WCore["apps/scheduler/core (Pure Python: ScheduledTask, Rules, Ports)"]
         WInfra["apps/scheduler/infrastructure (Atomic JSON Store, .md Template/Preview)"]
@@ -127,7 +127,9 @@ SAP/
 │       │   ├── module_registry.py        # Đăng ký/truy xuất các module app
 │       │   ├── ipc.py                    # Single-Instance IPC thuần Python (zero QtNetwork)
 │       │   ├── win32_assoc.py            # [M11/V1.2.0] HKCU "Open with SAP" & HKCU Windows Auto-Start
-│       │   ├── shell_window.py           # MainShellWindow + QSystemTrayIcon + ActivityRail + Stack
+│       │   ├── shell_window.py           # MainShellWindow + ActivityRail + Stack
+│       │   ├── shell_tray.py             # ShellTray, menu và thông báo hệ thống
+│       │   ├── shell_shortcuts.py        # Đăng ký phím tắt cấp cửa sổ
 │       │   ├── command_palette.py        # Command Palette toàn cục (Ctrl+Shift+P)
 │       │   ├── help_dialog.py            # Hướng dẫn sử dụng song ngữ ngoại tuyến (F1)
 │       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
@@ -141,12 +143,12 @@ SAP/
 │       │   │       └── widgets/          # WorkspaceTree hiển thị, lọc và chọn đường dẫn
 │       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)
 │       │   │   ├── core/                 # Pure Python: transforms.py, jwt_decoder.py, text_diff.py
-│       │   │   └── presentation/         # ScratchpadModule (3-Tab AppModulePort)
+│       │   │   └── presentation/         # ScratchpadModule, JwtTab, DiffTab
 │       │   └── scheduler/                # [V1.2.0+] Hẹn giờ công việc, To-do, TaskSortOrder & Reminder Popup
 │       │       ├── core/                 # Pure Python: ScheduledTask, TaskSortOrder, Rules, Ports
 │       │       ├── application/          # SchedulerService (CRUD, Snooze, Recurrence, Poll Due)
 │       │       ├── infrastructure/       # JsonTaskStoreAdapter (atomic), .md template/snippet reader
-│       │       └── presentation/         # SchedulerModule, DashboardView, TaskDialog, ReminderPopupDialog
+│       │       └── presentation/         # SchedulerModule, SchedulerDashboardView, TaskFormController, TaskEditorDialog, TaskDetails, ReminderPopupDialog
 │       ├── core/
 │       │   ├── exceptions.py             # Hierarchy lỗi bảo mật (không chứa secret)
 │       │   ├── models/
