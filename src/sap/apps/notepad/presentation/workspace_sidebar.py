@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Sequence
-from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -31,7 +29,6 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTabWidget,
-    QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -43,15 +40,15 @@ from sap.apps.notepad.core import (
     FindQuery,
     InvalidSearchRegexError,
     NotepadDocument,
-    WorkspaceFileNode,
     WorkspaceSearchMatch,
     is_supported_text_extension,
     validate_workspace_query,
 )
+from sap.apps.notepad.presentation.controllers.workspace_search import WorkspaceSearchController
+from sap.apps.notepad.presentation.widgets.workspace_tree import WorkspaceTree
 from sap.presentation.components import open_with_default_app
 from sap.presentation.i18n import Translator
 from sap.presentation.themes import get_palette, themed_icon
-from sap.presentation.workers import WorkerRunnable, run_in_background
 
 _ROLE_DOC_ID = Qt.ItemDataRole.UserRole
 _ROLE_SNIPPET = Qt.ItemDataRole.UserRole + 1
@@ -201,9 +198,8 @@ class WorkspaceSidebar(QWidget):
         self._tree_renaming = False
         self._tree_dirty = False
         self._root_folder: Path | None = None
-        self._search_cancel: threading.Event | None = None
-        self._search_gen = 0
-        self._search_worker: WorkerRunnable | None = None
+        self._search = WorkspaceSearchController(workspace_service, self)
+        self._search.finished.connect(self._on_search_finished)
         self._cached_docs: list[NotepadDocument] = []
         self._active_doc_id: str | None = None
 
@@ -321,12 +317,7 @@ class WorkspaceSidebar(QWidget):
         self.folder_lbl.setWordWrap(True)
         f_layout.addWidget(self.folder_lbl)
 
-        self.file_tree = QTreeWidget(self.files_tab)
-        self.file_tree.setObjectName("NpFileTree")
-        self.file_tree.setHeaderHidden(True)
-        self.file_tree.setIconSize(QSize(15, 15))
-        self.file_tree.setExpandsOnDoubleClick(False)
-        self.file_tree.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
+        self.file_tree = WorkspaceTree(translator, theme_name, self.files_tab)
         f_layout.addWidget(self.file_tree, stretch=1)
         self.tabs.addTab(self.files_tab, "")
 
@@ -386,7 +377,7 @@ class WorkspaceSidebar(QWidget):
         self.notes_list.itemClicked.connect(self._on_note_item_activated)
         self.notes_list.itemActivated.connect(self._on_note_item_activated)
 
-        self.tree_filter_edit.textChanged.connect(self._apply_tree_filter)
+        self.tree_filter_edit.textChanged.connect(self.file_tree.apply_filter)
         self.up_folder_btn.clicked.connect(self.navigate_up_folder)
         self.open_folder_btn.clicked.connect(self.prompt_open_folder)
         self.locate_current_btn.clicked.connect(self.locate_current_requested.emit)
@@ -461,25 +452,7 @@ class WorkspaceSidebar(QWidget):
         self._note_delegate.set_theme(theme_name)
         self.notes_list.viewport().update()
         self._apply_icons()
-        self._refresh_tree_icons(self.file_tree.invisibleRootItem())
-
-    def _refresh_tree_icons(self, parent_item: QTreeWidgetItem) -> None:
-        theme = self._theme_name
-        for idx in range(parent_item.childCount()):
-            child = parent_item.child(idx)
-            if child is None:
-                continue
-            raw_path = child.data(0, Qt.ItemDataRole.UserRole)
-            is_dir = bool(child.data(0, Qt.ItemDataRole.UserRole + 1))
-            if is_dir:
-                icon_key = "folder"
-            elif raw_path and is_supported_text_extension(Path(str(raw_path))):
-                icon_key = "file_text"
-            else:
-                icon_key = "external_link"
-            child.setIcon(0, themed_icon(icon_key, theme, size=14))
-            if child.childCount() > 0:
-                self._refresh_tree_icons(child)
+        self.file_tree.set_theme(theme_name)
 
     def _on_sidebar_tab_changed(self, _index: int) -> None:
         if self.tabs.currentWidget() is self.files_tab:
@@ -576,31 +549,7 @@ class WorkspaceSidebar(QWidget):
     def select_path_in_tree(self, target_path: Path) -> bool:
         """Select and scroll to ``target_path`` inside the workspace file tree if present."""
         self.ensure_tree_loaded()
-        resolved = target_path.resolve()
-        root_item = self.file_tree.invisibleRootItem()
-        found = self._find_tree_item(root_item, resolved)
-        if found is None:
-            return False
-        parent = found.parent()
-        while parent is not None:
-            parent.setExpanded(True)
-            parent = parent.parent()
-        self.file_tree.setCurrentItem(found)
-        self.file_tree.scrollToItem(found)
-        return True
-
-    def _find_tree_item(self, parent: QTreeWidgetItem, target: Path) -> QTreeWidgetItem | None:
-        for idx in range(parent.childCount()):
-            child = parent.child(idx)
-            if child is None:
-                continue
-            raw = child.data(0, Qt.ItemDataRole.UserRole)
-            if raw and Path(str(raw)).resolve() == target:
-                return child
-            nested = self._find_tree_item(child, target)
-            if nested is not None:
-                return nested
-        return None
+        return self.file_tree.select_path(target_path)
 
     def _on_jump_to_folder_path(self) -> None:
         raw = self.folder_path_edit.text().strip().strip('"')
@@ -627,17 +576,8 @@ class WorkspaceSidebar(QWidget):
     def refresh_tree(self) -> None:
         """Rescan the active workspace folder and rebuild QTreeWidget items."""
         self._tree_dirty = False
-        self.file_tree.blockSignals(True)
-        try:
-            self.file_tree.clear()
-            self._sync_up_folder_state()
-            if self._root_folder is None or not self._root_folder.is_dir():
-                return
-            nodes = self._ws_svc.load_tree(self._root_folder)
-            self._populate_tree(self.file_tree.invisibleRootItem(), nodes)
-            self._apply_tree_filter(self.tree_filter_edit.text())
-        finally:
-            self.file_tree.blockSignals(False)
+        self._sync_up_folder_state()
+        self.file_tree.rebuild(self._root_folder, self._ws_svc, self.tree_filter_edit.text())
 
     def update_outline(self, headings: list[tuple[int, int, str]]) -> None:
         """Populate Outline list from ``(line_1based, level, title)`` tuples."""
@@ -682,22 +622,9 @@ class WorkspaceSidebar(QWidget):
             self.find_files_status_lbl.setText(self._translator.t("notepad.regex_error"))
             return
 
-        if self._search_cancel is not None:
-            self._search_cancel.set()
-        cancel_ev = threading.Event()
-        self._search_cancel = cancel_ev
-        self._search_gen += 1
-        gen = self._search_gen
-
         self.search_results_list.clear()
         self.find_files_status_lbl.setText(self._translator.t("notepad.find_files_searching"))
-        self._search_worker = run_in_background(
-            self._ws_svc.search_in_files,
-            self._root_folder,
-            query,
-            cancel_event=cancel_ev,
-            on_success=partial(self._on_search_finished, gen),
-        )
+        self._search.start(self._root_folder, query)
 
     def retranslate_ui(self) -> None:
         """Update localized tab titles, buttons, and placeholders."""
@@ -791,68 +718,6 @@ class WorkspaceSidebar(QWidget):
             if cleaned:
                 return cleaned[:96]
         return ""
-
-    def _apply_tree_filter(self, pattern: str) -> None:
-        needle = pattern.strip().lower()
-        root_item = self.file_tree.invisibleRootItem()
-        for idx in range(root_item.childCount()):
-            child = root_item.child(idx)
-            if child is not None:
-                self._filter_tree_node(child, needle)
-
-    def _filter_tree_node(
-        self,
-        item: QTreeWidgetItem,
-        needle: str,
-        *,
-        ancestor_matched: bool = False,
-    ) -> bool:
-        if not needle:
-            item.setHidden(False)
-            for idx in range(item.childCount()):
-                child = item.child(idx)
-                if child is not None:
-                    self._filter_tree_node(child, "", ancestor_matched=False)
-            return True
-
-        self_matches = ancestor_matched or (needle in item.text(0).lower())
-        any_child_visible = False
-        for idx in range(item.childCount()):
-            child = item.child(idx)
-            if child is not None and self._filter_tree_node(
-                child,
-                needle,
-                ancestor_matched=self_matches and bool(item.data(0, Qt.ItemDataRole.UserRole + 1)),
-            ):
-                any_child_visible = True
-        visible = self_matches or any_child_visible
-        item.setHidden(not visible)
-        if any_child_visible or (self_matches and item.childCount() > 0):
-            item.setExpanded(True)
-        return visible
-
-    def _populate_tree(self, parent_item: QTreeWidgetItem, nodes: list[WorkspaceFileNode]) -> None:
-        theme = self._theme_name
-        for node in nodes:
-            item = QTreeWidgetItem(parent_item, [node.name])
-            item.setData(0, Qt.ItemDataRole.UserRole, str(node.path))
-            item.setData(0, Qt.ItemDataRole.UserRole + 1, node.is_dir)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
-            if node.is_dir:
-                icon_key = "folder"
-                item.setToolTip(0, str(node.path))
-            elif is_supported_text_extension(node.path):
-                icon_key = "file_text"
-                item.setToolTip(0, str(node.path))
-            else:
-                icon_key = "external_link"
-                item.setToolTip(
-                    0,
-                    f"{node.path}\n{self._translator.t('notepad.open_external_tooltip')}",
-                )
-            item.setIcon(0, themed_icon(icon_key, theme, size=14))
-            if node.children:
-                self._populate_tree(item, list(node.children))
 
     def _selected_target_dir(self) -> Path | None:
         if self._root_folder is None:
@@ -1026,8 +891,8 @@ class WorkspaceSidebar(QWidget):
         line_no = int(item.data(Qt.ItemDataRole.UserRole) or 1)
         self.heading_jump_requested.emit(line_no)
 
-    def _on_search_finished(self, gen: int, matches_obj: object) -> None:
-        if gen != self._search_gen or not isinstance(matches_obj, list):
+    def _on_search_finished(self, matches_obj: object) -> None:
+        if not isinstance(matches_obj, list):
             return
         matches: list[WorkspaceSearchMatch] = matches_obj
         self.search_results_list.clear()

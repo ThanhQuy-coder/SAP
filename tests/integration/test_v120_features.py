@@ -194,6 +194,13 @@ def test_notepad_local_image_paste_and_offline_security(
     saved_assets = list((md_path.parent / "assets").glob("img_*.png"))
     assert len(saved_assets) == 1
 
+    # A tab switch must preserve both the image reference and preview base directory.
+    original_index = view.tabs.currentIndex()
+    view.new_tab()
+    view.tabs.setCurrentIndex(original_index)
+    assert view.current_pane() is pane
+    assert pane.editor.toPlainText() == text
+    pane.refresh_preview_now()
     # Preview pane renders safe local asset while blocking https:// and traversal ../
     rel_url = QUrl(f"assets/{saved_assets[0].name}")
     loaded = pane.preview.loadResource(int(QTextDocument.ResourceType.ImageResource), rel_url)

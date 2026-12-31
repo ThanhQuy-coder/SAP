@@ -27,7 +27,7 @@ flowchart TD
     subgraph NotepadMod["apps/notepad (Smart Markdown Notepad — Zero-Bridge Isolation)"]
         NPres["apps/notepad/presentation (Tabs, Zoom, Image Paste, Split Preview)"]
         NApp["apps/notepad/application (DocumentService, SaveService, SessionService, SearchService)"]
-        NCore["apps/notepad/core (Pure Python: TextDoc, ImageAssets, Stats, Ports)"]
+        NCore["apps/notepad/core (Pure Python: TextDoc, ImageAssets, Editor Commands, Stats, Ports)"]
         NInfra["apps/notepad/infrastructure (Atomic FS, Draft Store, markdown-it-py)"]
     end
 
@@ -133,10 +133,12 @@ SAP/
 │       │   └── vault_module.py           # Adapter bọc UnlockView/MainVaultView + Lock Isolation
 │       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt Zero-Bridge
 │       │   ├── notepad/
-│       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, MarkdownFormatter, Ports
-│       │   │   ├── application/          # DocumentService, SaveService, SessionService, SearchService, Workspace
+│       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, MarkdownFormatter, editor_commands.py, Ports
+│       │   │   ├── application/          # DocumentService, SaveService, SessionService, SearchService, WorkspaceService
 │       │   │   ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, Exporters
 │       │   │   └── presentation/         # NotepadModule, Tabs, Zoom, Image Paste, Split Preview
+│       │   │       ├── controllers/      # WorkspaceSearchController điều phối tìm kiếm trong tệp
+│       │   │       └── widgets/          # WorkspaceTree hiển thị, lọc và chọn đường dẫn
 │       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)
 │       │   │   ├── core/                 # Pure Python: transforms.py, jwt_decoder.py, text_diff.py
 │       │   │   └── presentation/         # ScratchpadModule (3-Tab AppModulePort)

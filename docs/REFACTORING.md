@@ -10,7 +10,14 @@ Giai đoạn 1 đã tách [SaveService](../src/sap/apps/notepad/application/save
 - `NotepadWorkspaceView` quản lý timer, thông báo và theo dõi tệp. Phạm vi `write_scope` chỉ được mở sau khi kiểm tra xung đột. Khi kết thúc, Qt theo dõi đường dẫn mới nếu Lưu thành thành công hoặc đường dẫn cũ nếu ghi lỗi.
 - Kiểm thử chính sách trong [test_notepad_save_service.py](../tests/unit/test_notepad_save_service.py) và hành vi Qt trong [test_persistence_failures.py](../tests/integration/test_persistence_failures.py).
 
-Các bước 2–5 vẫn thuộc kế hoạch.
+Giai đoạn 2 đã tách lệnh chỉnh sửa, điều phối tìm kiếm và cây thư mục. Các nơi gọi tiếp tục dùng `PlainCodeEditor` và `WorkspaceSidebar` như trước.
+
+- [editor_commands.py](../src/sap/apps/notepad/core/editor_commands.py) tính nội dung thay thế, vùng chọn, vị trí con trỏ và quy tắc thụt dòng bằng Python thuần. Widget áp dụng kết quả qua `QTextCursor` để giữ lịch sử hoàn tác của từng tab.
+- [WorkspaceSearchController](../src/sap/apps/notepad/presentation/controllers/workspace_search.py) yêu cầu dừng tác vụ trước khi bắt đầu truy vấn mới. Kết quả cũ đã xếp hàng trong Qt được bỏ qua khi mã nhận diện tác vụ không còn khớp.
+- [WorkspaceTree](../src/sap/apps/notepad/presentation/widgets/workspace_tree.py) quản lý hiển thị, lọc, biểu tượng và chọn đường dẫn. Sidebar vẫn xử lý lệnh tạo, đổi tên, xóa và mở tệp.
+- Kiểm thử [lệnh chỉnh sửa](../tests/unit/test_editor_commands.py), [tìm kiếm, cây thư mục và chuyển tab](../tests/integration/test_notepad_phase2.py), [ảnh và preview](../tests/integration/test_v120_features.py).
+
+Các bước 3–5 vẫn thuộc kế hoạch.
 
 ## Cấu trúc đích
 

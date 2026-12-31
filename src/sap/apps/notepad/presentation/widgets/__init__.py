@@ -1,0 +1,1 @@
+"""Notepad presentation widgets."""

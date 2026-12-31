@@ -35,20 +35,18 @@ from sap.apps.notepad.core import (
     toggle_quote_lines,
     toggle_task_lines,
 )
+from sap.apps.notepad.core.editor_commands import (
+    code_template,
+    fenced_selection,
+    indent_at_start,
+    link_template,
+    minimal_edit,
+    outdent_width,
+    pair_edit,
+    table_template,
+)
 from sap.apps.notepad.presentation.markdown_highlighter import MarkdownSyntaxHighlighter
 from sap.presentation.themes import get_palette
-
-_OPEN_TO_CLOSE: dict[str, str] = {
-    "(": ")",
-    "[": "]",
-    "{": "}",
-    '"': '"',
-    "`": "`",
-    "*": "*",
-}
-_CLOSING_CHARS = frozenset(_OPEN_TO_CLOSE.values())
-_SYMMETRIC_PAIRS = frozenset({'"', "`", "*"})
-_LIST_OR_QUOTE_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|>\s*)")
 
 
 class _LineNumberArea(QWidget):
@@ -308,22 +306,11 @@ class PlainCodeEditor(QPlainTextEdit):
             placeholder=placeholder,
         )
         if updated != full_text:
-            # Apply minimal local diff to preserve scroll position and undo clarity
-            p_len = 0
-            max_p = min(len(full_text), len(updated))
-            while p_len < max_p and full_text[p_len] == updated[p_len]:
-                p_len += 1
-            s_len = 0
-            max_s = min(len(full_text) - p_len, len(updated) - p_len)
-            while (
-                s_len < max_s
-                and full_text[len(full_text) - 1 - s_len] == updated[len(updated) - 1 - s_len]
-            ):
-                s_len += 1
+            start, end, replacement = minimal_edit(full_text, updated)
             cursor.beginEditBlock()
-            cursor.setPosition(p_len)
-            cursor.setPosition(len(full_text) - s_len, QTextCursor.MoveMode.KeepAnchor)
-            cursor.insertText(updated[p_len : len(updated) - s_len])
+            cursor.setPosition(start)
+            cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(replacement)
             cursor.endEditBlock()
         next_cursor = self.textCursor()
         next_cursor.setPosition(new_start)
@@ -405,10 +392,7 @@ class PlainCodeEditor(QPlainTextEdit):
             end_cur.setPosition(sel_end)
             before_on_line = start_cur.block().text()[: start_cur.positionInBlock()]
             after_on_line = end_cur.block().text()[end_cur.positionInBlock() :]
-            lead = "\n" if before_on_line.strip() else ""
-            trail = "\n" if after_on_line.strip() else ""
-            inner = selected.strip("\n")
-            snippet = f"{lead}```\n{inner}\n```{trail}"
+            snippet = fenced_selection(selected, before_on_line, after_on_line)
             cursor.beginEditBlock()
             cursor.setPosition(sel_start)
             cursor.setPosition(sel_end, QTextCursor.MoveMode.KeepAnchor)
@@ -451,22 +435,13 @@ class PlainCodeEditor(QPlainTextEdit):
 
         block = cursor.block()
         line_text = block.text()
-        parsed = parse_markdown_line(line_text)
-        prefix = f"{parsed.indent}{parsed.quote_prefix}"
+        snippet, offset = code_template(line_text)
         cursor.beginEditBlock()
-        if line_text.strip():
-            cursor.setPosition(block.position() + len(line_text))
-            block_txt = f"\n{prefix}```\n{prefix}\n{prefix}\n{prefix}```"
-            cursor.insertText(block_txt)
-            cursor.setPosition(
-                block.position() + len(line_text) + 1 + len(prefix) + 4 + len(prefix)
-            )
-        else:
-            cursor.setPosition(block.position())
+        cursor.setPosition(block.position() + (len(line_text) if line_text.strip() else 0))
+        if not line_text.strip():
             cursor.setPosition(block.position() + len(line_text), QTextCursor.MoveMode.KeepAnchor)
-            block_txt = f"{prefix}```\n{prefix}\n{prefix}\n{prefix}```"
-            cursor.insertText(block_txt)
-            cursor.setPosition(block.position() + len(prefix) + 4 + len(prefix))
+        cursor.insertText(snippet)
+        cursor.setPosition(block.position() + offset)
         cursor.endEditBlock()
         self.setTextCursor(cursor)
 
@@ -476,19 +451,10 @@ class PlainCodeEditor(QPlainTextEdit):
         selected = cursor.selectedText().replace("\u2029", "\n")
         pos = cursor.selectionStart()
         cursor.beginEditBlock()
-        if selected and selected.strip().startswith(("http://", "https://", "mailto:")):
-            url_val = selected.strip()
-            snippet = f"[link]({url_val})"
-            cursor.insertText(snippet)
-            cursor.setPosition(pos + 1)
-            cursor.setPosition(pos + 5, QTextCursor.MoveMode.KeepAnchor)
-        else:
-            label = selected or "link"
-            snippet = f"[{label}](https://)"
-            cursor.insertText(snippet)
-            url_start = pos + len(label) + 3
-            cursor.setPosition(url_start)
-            cursor.setPosition(url_start + len("https://"), QTextCursor.MoveMode.KeepAnchor)
+        snippet, start, end = link_template(selected)
+        cursor.insertText(snippet)
+        cursor.setPosition(pos + start)
+        cursor.setPosition(pos + end, QTextCursor.MoveMode.KeepAnchor)
         cursor.endEditBlock()
         self.setTextCursor(cursor)
 
@@ -497,22 +463,12 @@ class PlainCodeEditor(QPlainTextEdit):
         cursor = self.textCursor()
         block = cursor.block()
         line_text = block.text()
-        parsed = parse_markdown_line(line_text)
-        prefix = f"{parsed.indent}{parsed.quote_prefix}"
-        rows = (
-            f"{prefix}| Column 1 | Column 2 |\n"
-            f"{prefix}| :--- | :--- |\n"
-            f"{prefix}| Value 1 | Value 2 |\n"
-        )
-        lead = "\n" if line_text.strip() else ""
-        if lead and block.previous().isValid() and block.previous().text().strip():
-            lead = "\n\n"
-        elif not lead and block.previous().isValid() and block.previous().text().strip():
-            lead = "\n"
+        previous = block.previous()
+        snippet = table_template(line_text, previous.text() if previous.isValid() else "")
         cursor.beginEditBlock()
         if line_text.strip():
             cursor.setPosition(block.position() + len(line_text))
-        cursor.insertText(f"{lead}{rows}")
+        cursor.insertText(snippet)
         cursor.endEditBlock()
         self.setTextCursor(cursor)
 
@@ -805,41 +761,20 @@ class PlainCodeEditor(QPlainTextEdit):
 
     def _try_auto_pair(self, ch: str) -> bool:
         cursor = self.textCursor()
-        if ch in _OPEN_TO_CLOSE and cursor.hasSelection():
-            closing = _OPEN_TO_CLOSE[ch]
-            selected = cursor.selectedText().replace("\u2029", "\n")
-            start = cursor.selectionStart()
-            cursor.insertText(f"{ch}{selected}{closing}")
-            cursor.setPosition(start + 1)
-            cursor.setPosition(start + 1 + len(selected), QTextCursor.MoveMode.KeepAnchor)
-            self.setTextCursor(cursor)
-            return True
-
-        block_text = cursor.block().text()
-        pos_in_blk = cursor.positionInBlock()
-        next_char = block_text[pos_in_blk : pos_in_blk + 1]
-        prev_char = block_text[pos_in_blk - 1 : pos_in_blk] if pos_in_blk > 0 else ""
-
-        # Skip over existing closing delimiter
-        if (
-            ch in _CLOSING_CHARS
-            and next_char == ch
-            and (ch not in _SYMMETRIC_PAIRS or prev_char != ch)
-        ):
+        selected = cursor.selectedText().replace("\u2029", "\n") if cursor.hasSelection() else ""
+        edit = pair_edit(ch, cursor.block().text(), cursor.positionInBlock(), selected)
+        if edit is None:
+            return False
+        if edit.skip:
             cursor.movePosition(QTextCursor.MoveOperation.Right)
-            self.setTextCursor(cursor)
-            return True
-
-        if ch not in _OPEN_TO_CLOSE:
-            return False
-
-        # Avoid pairing symmetric delimiters mid-word (e.g. `don't` or `foo*bar`)
-        if ch in _SYMMETRIC_PAIRS and prev_char.isalnum():
-            return False
-
-        closing = _OPEN_TO_CLOSE[ch]
-        cursor.insertText(f"{ch}{closing}")
-        cursor.movePosition(QTextCursor.MoveOperation.Left)
+        else:
+            start = cursor.selectionStart()
+            cursor.insertText(edit.text)
+            if selected:
+                cursor.setPosition(start + 1)
+                cursor.setPosition(start + 1 + len(selected), QTextCursor.MoveMode.KeepAnchor)
+            else:
+                cursor.movePosition(QTextCursor.MoveOperation.Left)
         self.setTextCursor(cursor)
         return True
 
@@ -930,10 +865,7 @@ class PlainCodeEditor(QPlainTextEdit):
             block = cursor.block()
             line_text = block.text()
             pos_in_block = cursor.positionInBlock()
-            leading_len = len(line_text) - len(line_text.lstrip(" \t"))
-            is_list_line = self._markdown_mode and bool(_LIST_OR_QUOTE_LINE_RE.match(line_text))
-            parsed = parse_markdown_line(line_text)
-            if pos_in_block <= leading_len or is_list_line:
+            if indent_at_start(line_text, pos_in_block, markdown=self._markdown_mode):
                 work = self.textCursor()
                 work.beginEditBlock()
                 work.setPosition(block.position())
@@ -942,7 +874,7 @@ class PlainCodeEditor(QPlainTextEdit):
                 moved = self.textCursor()
                 moved.setPosition(block.position() + pos_in_block + 1)
                 self.setTextCursor(moved)
-                if self._markdown_mode and parsed.list_kind == "ordered":
+                if self._markdown_mode and parse_markdown_line(line_text).list_kind == "ordered":
                     self._apply_ordered_list_renumbering(reset_at_line=block.blockNumber())
                 return
             cursor.insertText("\t")
@@ -973,16 +905,7 @@ class PlainCodeEditor(QPlainTextEdit):
                     reset_line = blk_num
             line_cursor = QTextCursor(block)
             if unindent:
-                text = block.text()
-                remove_n = 0
-                if text.startswith("\t"):
-                    remove_n = 1
-                else:
-                    for ch in text[: self._tab_size]:
-                        if ch == " ":
-                            remove_n += 1
-                        else:
-                            break
+                remove_n = outdent_width(block.text(), self._tab_size)
                 if remove_n > 0:
                     line_cursor.movePosition(
                         QTextCursor.MoveOperation.Right,
