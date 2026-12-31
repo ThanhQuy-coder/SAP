@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -57,6 +58,8 @@ from sap.application import (
 )
 from sap.apps.notepad.application import (
     DocumentService,
+    SaveService,
+    SaveStatus,
     SearchService,
     SessionService,
     WorkspaceService,
@@ -143,7 +146,7 @@ class NotepadWorkspaceView(QWidget):
         self._matches: list[FindMatch] = []
         self._match_idx: int = -1
         self._last_dirty_count: int = -1
-        self._externally_changed_ids: set[str] = set()
+        self._saves = SaveService(document_service)
         self._watcher = QFileSystemWatcher(self)
         self._saving_active = False
         self._cached_stats: dict[str, DocumentStats] = {}
@@ -898,32 +901,28 @@ class NotepadWorkspaceView(QWidget):
             return False
         if doc.file_path is None:
             return self.save_current_tab_as()
-        if self._save_conflicts(doc.doc_id):
-            self._refresh_external_banner()
-            return False
-        if self._settings.notepad.format_on_save and doc.is_markdown:
-            self.format_current_document()
-        self._trigger_saving_pulse()
+        return self._save_manual(doc)
+
+    @contextmanager
+    def _pause_watcher(self, doc: NotepadDocument) -> Iterator[None]:
         self._unwatch_path(doc.file_path)
         try:
-            self._doc_svc.save_document(doc.doc_id)
-        except DocumentStorageError:
-            self._saving_active = False
-            self._refresh_header_meta()
+            yield
+        finally:
+            # Save As rebinds the path only on success. Restore the old watch on error.
             self._watch_path(doc.file_path)
-            QMessageBox.critical(
-                self,
-                self._translator.t("errors.title"),
-                self._translator.t("notepad.storage_error"),
-            )
-            return False
-        self._watch_path(doc.file_path)
-        self._externally_changed_ids.discard(doc.doc_id)
-        self._refresh_external_banner()
-        self._update_tab_title(doc)
-        self._sync_workspace_state()
-        self._schedule_session_save()
-        return True
+
+    @contextmanager
+    def _manual_write(self, doc: NotepadDocument) -> Iterator[None]:
+        if (
+            self._settings.notepad.format_on_save
+            and doc.is_markdown
+            and doc is self.current_document()
+        ):
+            self.format_current_document()
+        self._trigger_saving_pulse()
+        with self._pause_watcher(doc):
+            yield
 
     def save_current_tab_as(self) -> bool:
         """Prompt target path and atomically write active tab to disk."""
@@ -949,47 +948,32 @@ class NotepadWorkspaceView(QWidget):
         )
         if not selected:
             return False
-        old_path = doc.file_path
-        target = Path(selected)
-        if old_path == target.resolve() and self._save_conflicts(doc.doc_id):
-            self._refresh_external_banner()
-            return False
-        if (
-            self._settings.notepad.format_on_save
-            and doc.is_markdown
-            and doc is self.current_document()
-        ):
-            self.format_current_document()
-        self._trigger_saving_pulse()
-        if old_path is not None:
-            self._unwatch_path(old_path)
-        try:
-            self._doc_svc.save_document(doc.doc_id, target_path=target)
-        except DocumentStorageError:
+        return self._save_manual(doc, Path(selected))
+
+    def _save_manual(self, doc: NotepadDocument, target: Path | None = None) -> bool:
+        result = self._saves.save(doc, target, write_scope=self._manual_write)
+        if result.status is SaveStatus.ERROR:
             self._saving_active = False
             self._refresh_header_meta()
-            if old_path is not None:
-                self._watch_path(old_path)
             QMessageBox.critical(
                 self,
-                t("errors.title"),
-                t("notepad.storage_error"),
+                self._translator.t("errors.title"),
+                self._translator.t("notepad.storage_error"),
             )
             return False
-
-        self._watch_path(target)
-        self._externally_changed_ids.discard(doc.doc_id)
         self._refresh_external_banner()
-        pane = self._panes.get(doc.doc_id)
-        if pane is not None:
-            pane.editor.set_markdown_mode(doc.is_markdown)
-            pane.set_base_dir(target.parent)
-            if not doc.is_markdown:
-                pane.set_view_mode(ViewMode.EDIT)
-
-        self._settings.notepad.add_recent_file(target)
-        self._settings_svc.save(self._settings)
-        self._rebuild_recent_menu()
+        if result.status is SaveStatus.CONFLICT:
+            return False
+        if target is not None:
+            pane = self._panes.get(doc.doc_id)
+            if pane is not None:
+                pane.editor.set_markdown_mode(doc.is_markdown)
+                pane.set_base_dir(target.parent)
+                if not doc.is_markdown:
+                    pane.set_view_mode(ViewMode.EDIT)
+            self._settings.notepad.add_recent_file(target)
+            self._settings_svc.save(self._settings)
+            self._rebuild_recent_menu()
         self._update_tab_title(doc)
         self._sync_workspace_state()
         self._schedule_session_save()
@@ -1162,22 +1146,9 @@ class NotepadWorkspaceView(QWidget):
             self.flush_session()
         else:
             draft_dir = autosave_dir or (default_notepad_dir() / "autosave")
-            for doc in self._doc_svc.list_documents():
-                if doc.file_path is None and doc.dirty:
-                    target = self._unique_autosave_path(draft_dir, doc.title)
-                    try:
-                        self._doc_svc.save_document(doc.doc_id, target_path=target)
-                        saved_count += 1
-                    except (DocumentStorageError, OSError):
-                        continue
-        # Untitled tabs are safe after a successful session snapshot.
-        pending = [
-            doc.title
-            for doc in self._doc_svc.list_documents()
-            if doc.dirty and (doc.file_path or not self._settings.notepad.restore_session)
-        ]
-        if pending:
-            raise DocumentStorageError(", ".join(pending))
+            drafts = self._saves.save_drafts(draft_dir)
+            saved_count += sum(result.status is SaveStatus.SAVED for result in drafts)
+        self._saves.ensure_can_close(session_saved=self._settings.notepad.restore_session)
         if not self._settings.notepad.restore_session:
             self._session_svc.clear()
         return saved_count
@@ -1253,34 +1224,18 @@ class NotepadWorkspaceView(QWidget):
             return self._open_explorer_cb(folder, False)
         return self.reveal_current_in_explorer()
 
-    def _save_conflicts(self, doc_id: str) -> bool:
-        # File watcher events may still be queued when the save timer fires.
-        if self._doc_svc.has_external_change(doc_id):
-            self._externally_changed_ids.add(doc_id)
-        return doc_id in self._externally_changed_ids
-
     def _save_dirty_disk_documents(self) -> int:
-        saved = 0
-        dirty_disk_docs = [
-            doc for doc in self._doc_svc.list_documents() if doc.file_path is not None and doc.dirty
-        ]
-        if not dirty_disk_docs:
+        results = self._saves.save_dirty_files(write_scope=self._pause_watcher)
+        if not results:
             return 0
         self._trigger_saving_pulse()
-        for doc in dirty_disk_docs:
-            path = doc.file_path
-            if path is None or self._save_conflicts(doc.doc_id):
-                continue
-            self._unwatch_path(path)
-            try:
-                self._doc_svc.save_document(doc.doc_id)
+        saved = 0
+        for result in results:
+            if result.status is SaveStatus.SAVED:
                 saved += 1
-            except (DocumentStorageError, OSError):
-                self._watch_path(path)
-                continue
-            self._watch_path(path)
-            self._externally_changed_ids.discard(doc.doc_id)
-            self._update_tab_title(doc)
+                doc = self._doc_svc.get_document(result.doc_id)
+                if doc is not None:
+                    self._update_tab_title(doc)
         self._refresh_external_banner()
         self._refresh_header_meta()
         self._refresh_status_bar()
@@ -1288,27 +1243,11 @@ class NotepadWorkspaceView(QWidget):
         self._emit_dirty_count()
         return saved
 
-    @staticmethod
-    def _unique_autosave_path(folder: Path, title: str) -> Path:
-        folder.mkdir(parents=True, exist_ok=True)
-        candidate = folder / title
-        if not candidate.exists():
-            return candidate
-        stem = Path(title).stem
-        suffix = Path(title).suffix or ".md"
-        idx = 1
-        while True:
-            alt = folder / f"{stem}_{idx}{suffix}"
-            if not alt.exists():
-                return alt
-            idx += 1
-
     def check_external_changes(self) -> list[str]:
         """Scan all open disk-backed tabs for external modifications and update banner."""
         changed: list[str] = []
         for doc in self._doc_svc.list_documents():
-            if self._doc_svc.has_external_change(doc.doc_id):
-                self._externally_changed_ids.add(doc.doc_id)
+            if self._saves.check_external_change(doc.doc_id):
                 changed.append(doc.doc_id)
         self._refresh_external_banner()
         return changed
@@ -1324,7 +1263,7 @@ class NotepadWorkspaceView(QWidget):
         pane.editor.setPlainText(doc.content)
         pane.editor.blockSignals(False)
         pane.refresh_preview_now()
-        self._externally_changed_ids.discard(doc.doc_id)
+        self._saves.clear_conflict(doc.doc_id)
         self._refresh_external_banner()
         self._update_tab_title(doc)
         self._sync_workspace_state()
@@ -1335,7 +1274,7 @@ class NotepadWorkspaceView(QWidget):
         if doc is None:
             return
         self._doc_svc.acknowledge_external_change(doc.doc_id)
-        self._externally_changed_ids.discard(doc.doc_id)
+        self._saves.clear_conflict(doc.doc_id)
         self._refresh_external_banner()
 
     def close_current_tab(self) -> bool:
@@ -1791,13 +1730,12 @@ class NotepadWorkspaceView(QWidget):
         if doc is None:
             return
         self._watch_path(target)
-        if self._doc_svc.has_external_change(doc.doc_id):
-            self._externally_changed_ids.add(doc.doc_id)
+        if self._saves.check_external_change(doc.doc_id):
             self._refresh_external_banner()
 
     def _refresh_external_banner(self) -> None:
         doc = self.current_document()
-        if doc is not None and doc.doc_id in self._externally_changed_ids:
+        if doc is not None and self._saves.has_conflict(doc.doc_id):
             was_hidden = not self.external_banner.isVisible()
             self.external_lbl.setText(
                 self._translator.t("notepad.external_changed_msg", name=doc.title)
@@ -2030,7 +1968,7 @@ class NotepadWorkspaceView(QWidget):
         doc = self._doc_svc.get_document(doc_id)
         if doc is not None and doc.file_path is not None:
             self._unwatch_path(doc.file_path)
-        self._externally_changed_ids.discard(doc_id)
+        self._saves.clear_conflict(doc_id)
         self._cached_stats.pop(doc_id, None)
         self._editors.pop(doc_id, None)
         pane = self._panes.pop(doc_id, None)

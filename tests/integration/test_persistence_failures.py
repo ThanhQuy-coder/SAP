@@ -94,3 +94,42 @@ def test_partial_scheduler_reload_blocks_writes_until_recovery(tmp_path: Path) -
     store.file_path.write_bytes(raw)
     service.reload()
     assert service.delete_task(original.task_id)
+
+
+def test_save_as_keeps_original_and_rebinds_file_watcher(qtbot: QtBot, tmp_path: Path) -> None:
+    mod = NotepadModule(
+        translator=Translator("en"),
+        settings=AppSettings(),
+        settings_service=SettingsService(tmp_path / "settings.json"),
+        session_dir=tmp_path / "sessions",
+    )
+    qtbot.addWidget(mod)
+    view = mod.workspace_view
+    original = tmp_path / "original.md"
+    target = tmp_path / "copy.md"
+    original.write_text("old", encoding="utf8")
+    view.open_files([original])
+    editor = view.current_editor()
+    assert editor is not None
+    editor.setPlainText("local")
+    original.write_text("external", encoding="utf8")
+    assert not view.save_current_tab()
+    with patch(
+        "PySide6.QtWidgets.QFileDialog.getSaveFileName",
+        side_effect=[(str(original), ""), (str(target), ""), (str(target), "")],
+    ):
+        assert not view.save_current_tab_as()
+        with (
+            patch.object(view._doc_svc, "save_document", side_effect=DocumentStorageError("full")),
+            patch.object(QMessageBox, "critical"),
+        ):
+            assert not view.save_current_tab_as()
+        assert original in map(Path, view._watcher.files())
+        assert view.save_current_tab_as()
+    assert original.read_text(encoding="utf8") == "external"
+    assert target.read_text(encoding="utf8") == "local"
+    assert target in map(Path, view._watcher.files())
+    assert original not in map(Path, view._watcher.files())
+    editor.setPlainText("new")
+    assert view.save_current_tab()
+    assert target.read_text(encoding="utf8") == "new"

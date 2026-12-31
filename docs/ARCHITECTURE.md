@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph NotepadMod["apps/notepad (Smart Markdown Notepad — Zero-Bridge Isolation)"]
         NPres["apps/notepad/presentation (Tabs, Zoom, Image Paste, Split Preview)"]
-        NApp["apps/notepad/application (DocumentService, SessionService, FindService)"]
+        NApp["apps/notepad/application (DocumentService, SaveService, SessionService, SearchService)"]
         NCore["apps/notepad/core (Pure Python: TextDoc, ImageAssets, Stats, Ports)"]
         NInfra["apps/notepad/infrastructure (Atomic FS, Draft Store, markdown-it-py)"]
     end
@@ -134,7 +134,7 @@ SAP/
 │       ├── apps/                         # [M8+] Các ứng dụng công việc tách biệt Zero-Bridge
 │       │   ├── notepad/
 │       │   │   ├── core/                 # Pure Python: TextDocument, ImageAssets, MarkdownFormatter, Ports
-│       │   │   ├── application/          # DocumentService, SessionService, SearchService, Workspace
+│       │   │   ├── application/          # DocumentService, SaveService, SessionService, SearchService, Workspace
 │       │   │   ├── infrastructure/       # Atomic LocalFS, Draft Store, markdown-it-py, Exporters
 │       │   │   └── presentation/         # NotepadModule, Tabs, Zoom, Image Paste, Split Preview
 │       │   ├── scratchpad/               # [M11/V1.2.0] Tiện ích offline (Transforms, JWT Decoder, Text Diff)

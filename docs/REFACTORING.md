@@ -2,6 +2,16 @@
 
 Đây là cấu trúc đề xuất sau đợt sửa lỗi, chưa phải sơ đồ mã đang chạy. Xem [kiến trúc hiện tại](ARCHITECTURE.md). Mục tiêu là để từng thay đổi nghiệp vụ có thể kiểm thử độc lập với widget, hệ điều hành và dữ liệu thật.
 
+## Tiến độ
+
+Giai đoạn 1 đã tách [SaveService](../src/sap/apps/notepad/application/save_service.py) khỏi giao diện. Mỗi workspace có một dịch vụ lưu dùng chung cho lưu tay, Lưu thành, tự lưu và đóng ứng dụng. Mỗi lần thử ghi trả về `SaveResult` với ID tab và trạng thái `SAVED`, `CONFLICT` hoặc `ERROR`.
+
+- `DocumentService` giữ nội dung và phiên bản trên đĩa. `SaveService` quyết định khi nào được ghi, cách đặt tên nháp và điều kiện cho phép đóng.
+- `NotepadWorkspaceView` quản lý timer, thông báo và theo dõi tệp. Phạm vi `write_scope` chỉ được mở sau khi kiểm tra xung đột. Khi kết thúc, Qt theo dõi đường dẫn mới nếu Lưu thành thành công hoặc đường dẫn cũ nếu ghi lỗi.
+- Kiểm thử chính sách trong [test_notepad_save_service.py](../tests/unit/test_notepad_save_service.py) và hành vi Qt trong [test_persistence_failures.py](../tests/integration/test_persistence_failures.py).
+
+Các bước 2–5 vẫn thuộc kế hoạch.
+
 ## Cấu trúc đích
 
 ```text
