@@ -19,6 +19,9 @@
 1. **Cryptography over Obscurity:** An toàn dữ liệu dựa vào `Argon2id` + `AEAD` (`AES-256-GCM` / `ChaCha20-Poly1305`) + Envelope Encryption (`DEK`/`KEK`).
 2. **Zero Knowledge at Rest:** File `.vault` trên đĩa không chứa bất kỳ thông tin nhận diện tài khoản nào ở dạng rõ (kể cả tiêu đề, phân loại, tag hay mốc thời gian chỉnh sửa).
 3. **Least Exposure in RAM & OS:** Giảm thiểu thời gian tồn tại của plaintext trong RAM, chủ động xóa khóa bằng `ctypes.memset`, chặn Windows Clipboard History (`Win + V`), và chỉ hỗ trợ sao lưu mã hóa `.vault` (đã loại bỏ hoàn toàn tính năng xuất Excel `.xlsx` để triệt tiêu nguy cơ tệp tạm `%TEMP%`).
+   * Worker bỏ tham chiếu đến hàm và đối số trước khi phát kết quả hoặc lỗi. Python và Qt có thể giữ bản sao chuỗi nên không thể bảo đảm xóa vật lý mọi bản sao.
+   * Khi khóa, SAP đóng hộp thoại tạo và khôi phục, thu hồi phiên chưa bàn giao và bỏ qua kết quả cũ. Tác vụ nền có thể tiếp tục đến khi hoàn tất. SAP khóa phiên trả về muộn trước khi cho phép xác thực tiếp. Đóng hộp thoại không hoàn tác dữ liệu đã ghi xuống đĩa.
+   * Nếu không lưu được danh sách Vault gần đây, SAP ghi cảnh báo chung vào nhật ký và vẫn hiển thị phiên cùng bộ hẹn giờ tự khóa.
 4. **Portable & Multi-Vault:** Mỗi Vault là một file `.vault` tự chứa (self-contained SQLite), dễ sao lưu, di chuyển và đồng bộ.
 5. **Fail-Closed UI & Atomic Transitions:** Hủy hộp thoại nhập liệu nhạy cảm xóa sạch `DEK` chưa hoàn tất; mọi thao tác xoay vòng khóa/đổi thuật toán thực hiện copy-before-commit để bảo toàn trạng thái bộ nhớ nếu ghi DB lỗi.
 
@@ -47,7 +50,7 @@
 ### 2.3. Ranh giới tách biệt giữa Vault và các ứng dụng cùng hệ sinh thái (`V1.1+` → `V1.2.0`)
 
 * Phân hệ `Vault` hoạt động như một module khép kín (`VaultModule`) bên trong `MainShellWindow`.
-* Mọi module công việc dưới `src/sap/apps/` (**`notepad`**, **`scratchpad`**, **`scheduler`**) **không có quyền truy cập** vào `UnlockedSession`, `DEK`, tệp `.vault`, hay `Win32ClipboardAdapter` bảo mật (kiểm chứng tự động bằng AST trong `tests/security/test_platform_isolation.py`).
+* Mọi module công việc dưới `src/sap/apps/` (**`notepad`**, **`scratchpad`**, **`scheduler`**) **không được phép truy cập** vào `UnlockedSession`, `DEK`, tệp `.vault`, hay `Win32ClipboardAdapter` bảo mật (`tests/security/test_platform_isolation.py` kiểm tra import trực tiếp bằng AST. Phép kiểm tra này không bao quát phụ thuộc gián tiếp hoặc quyền truy cập lúc chạy).
 * Sự kiện khóa Vault (`Ctrl+L`, `Ctrl+Alt+L`, Vault idle timeout, `Win+L`, Sleep) chỉ xóa dữ liệu RAM và giao diện thuộc phạm vi `VaultModule`, đồng thời **không** xóa hay đóng tài liệu `.txt`/`.md` đang mở bên Notepad, Scratchpad hay lịch làm việc trong Work Scheduler.
 
 ---

@@ -36,7 +36,7 @@ Tuy nhiên, quá trình rà soát mã nguồn phát hiện **6 điểm hở kỹ
 
 ### `AUDIT-03` (Cao) — Export Excel & Đổi mật khẩu thiếu luồng Keyfile 2FA và lọc ký tự điều khiển XML
 
-* **Tệp ảnh hưởng:** [backup_service.py](../src/sap/application/backup_service.py), [excel_exporter.py](../src/sap/infrastructure/excel/excel_exporter.py), [settings_dialog.py](../src/sap/presentation/views/settings_dialog.py)
+* **Tệp ảnh hưởng:** [backup_service.py](../src/sap/application/backup_service.py), [excel_exporter.py](https://github.com/ThanhQuy-coder/SAP/blob/cb95fa090d3aedc9a42e914aa928475ccf68c99e/src/sap/infrastructure/excel/excel_exporter.py), [settings_dialog.py](../src/sap/presentation/views/settings_dialog.py)
 * **Nguyên nhân gốc:**
   1. Nếu Vault có bật **Keyfile 2FA**, `BackupService.export_protected_excel()` và nút Export Excel / Đổi Master Password trong `SettingsDialog` chưa truyền `keyfile_bytes`, khiến thao tác hợp lệ bị lỗi hoặc không thống nhất.
   2. Ghi chú chứa ký tự điều khiển XML 1.0 bất hợp lệ (như `\x00`, `\x07`, `\x1f`) làm `openpyxl` báo lỗi ở tầng thấp, có nguy cơ rò thông báo ngoại lệ thô hoặc làm hỏng Export.

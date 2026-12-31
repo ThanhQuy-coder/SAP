@@ -18,9 +18,13 @@ class WorkspaceSearchController(QObject):
         self._service = service
         self._active: threading.Event | None = None
 
-    def start(self, folder: Path, query: FindQuery) -> None:
+    def cancel(self) -> None:
         if self._active is not None:
             self._active.set()
+            self._active = None
+
+    def start(self, folder: Path, query: FindQuery) -> None:
+        self.cancel()
         token = self._active = threading.Event()
         service = self._service
 

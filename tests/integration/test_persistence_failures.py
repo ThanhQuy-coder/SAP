@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 from pytestqt.qtbot import QtBot
 
 from sap.application import AppSettings, SettingsService
@@ -133,3 +133,29 @@ def test_save_as_keeps_original_and_rebinds_file_watcher(qtbot: QtBot, tmp_path:
     editor.setPlainText("new")
     assert view.save_current_tab()
     assert target.read_text(encoding="utf8") == "new"
+
+
+@pytest.mark.parametrize("snooze", [True, False])
+def test_popup_retries_failed_save(qtbot: QtBot, tmp_path: Path, snooze: bool) -> None:
+    mod = SchedulerModule(translator=Translator("en"), settings=AppSettings(), store_dir=tmp_path)
+    qtbot.addWidget(mod)
+    task = mod.service.create_task(title="retry", due_at="2020-01-01T12:00:00")
+    popup = mod.show_reminder_popup(task)
+    QApplication.processEvents()
+
+    def submit() -> None:
+        if snooze:
+            popup._on_snooze(5)
+        else:
+            popup._on_done()
+
+    with patch.object(JsonTaskStoreAdapter, "save_tasks", side_effect=OSError):
+        submit()
+    assert popup.isVisible() and popup.storage_notice.isVisible()
+    assert mod.service.get_task(task.task_id) == task
+    submit()
+    QApplication.processEvents()
+    assert popup not in mod._open_popups
+    saved = SchedulerService(JsonTaskStoreAdapter(tmp_path)).get_task(task.task_id)
+    assert saved is not None
+    assert saved.snoozed_until if snooze else saved.completed_at

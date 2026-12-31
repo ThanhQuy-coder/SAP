@@ -206,8 +206,8 @@ class SchedulerModule(QWidget):
             parent=self,
         )
         dlg.open_note_requested.connect(lambda _tid, path: self._handle_open_note(path))
-        dlg.complete_requested.connect(self._on_popup_complete)
-        dlg.snooze_requested.connect(self._on_popup_snooze)
+        dlg.complete_requested.connect(lambda tid: self._save_popup(dlg, tid))
+        dlg.snooze_requested.connect(lambda tid, minutes: self._save_popup(dlg, tid, minutes))
         dlg.finished.connect(lambda _res, d=dlg: self._discard_popup(d))
         self._open_popups.append(dlg)
         dlg.show()
@@ -219,27 +219,25 @@ class SchedulerModule(QWidget):
         if dlg in self._open_popups:
             self._open_popups.remove(dlg)
 
-    def _on_popup_complete(self, task_id: str) -> None:
+    def _save_popup(
+        self, dlg: ReminderPopupDialog, task_id: str, minutes: int | None = None
+    ) -> None:
+        # The popup owns the retry action even when the dashboard is hidden.
         if self.service.get_task(task_id) is not None:
             try:
-                self.service.complete_task(task_id)
+                if minutes is None:
+                    self.service.complete_task(task_id)
+                else:
+                    self.service.snooze_task(task_id, minutes=minutes)
             except OSError:
                 self._show_storage_error()
+                dlg.storage_notice.setText(self._storage_notice.text())
+                dlg.storage_notice.show()
                 return
             self._storage_notice.hide()
             self.dashboard_view.refresh_tasks(select_task_id=task_id)
             self.badge_changed.emit()
-
-    def _on_popup_snooze(self, task_id: str, minutes: int) -> None:
-        if self.service.get_task(task_id) is not None:
-            try:
-                self.service.snooze_task(task_id, minutes=minutes)
-            except OSError:
-                self._show_storage_error()
-                return
-            self._storage_notice.hide()
-            self.dashboard_view.refresh_tasks(select_task_id=task_id)
-            self.badge_changed.emit()
+        dlg.close()
 
     def _handle_open_note(self, path_obj: object) -> None:
         if isinstance(path_obj, Path) and self._open_note_cb is not None:

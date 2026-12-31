@@ -62,6 +62,8 @@ class UnlockView(QWidget):
         self._backup = backup_service
         self._clipboard = clipboard_service
         self._settings = settings
+        self._discard_unlock = False
+        self._dialog: CreateVaultDialog | RecoveryDialog | None = None
         self._worker: WorkerRunnable | None = None
         self._requires_keyfile = False
 
@@ -323,6 +325,10 @@ class UnlockView(QWidget):
             self.keyfile_edit.clear()
 
     def _on_unlock(self) -> None:
+        # Return in the password field can fire even when the button is disabled.
+        if not self.unlock_btn.isEnabled():
+            return
+        self._discard_unlock = False
         vault_path = Path(self.path_edit.text().strip())
         if not vault_path.is_file():
             QMessageBox.warning(
@@ -361,12 +367,22 @@ class UnlockView(QWidget):
         )
 
     def _on_unlock_success(self, result: object) -> None:
+        self._worker = None
+        if self._discard_unlock:
+            if isinstance(result, UnlockedSession):
+                self._auth.lock(result)
+            self._set_busy(False)
+            return
         self._set_busy(False)
         self.pw_field.clear_secret()
         if isinstance(result, UnlockedSession):
             self.unlocked.emit(result)
 
     def _on_unlock_error(self, exc: Exception) -> None:
+        self._worker = None
+        if self._discard_unlock:
+            self._set_busy(False)
+            return
         self._set_busy(False)
         self.pw_field.clear_secret()
         QMessageBox.critical(
@@ -374,6 +390,20 @@ class UnlockView(QWidget):
             self._translator.t("errors.title"),
             self._translator.t(map_error_to_i18n_key(exc)),
         )
+
+    def _exec_dialog(self, dlg: CreateVaultDialog | RecoveryDialog) -> int:
+        self._dialog = dlg
+        try:
+            return dlg.exec()
+        finally:
+            self._dialog = None
+            # Keep the shared repository exclusive until a rejected job drains.
+            if dlg.worker_pending:
+                self._set_busy(True)
+                dlg.drained.connect(self._dialog_drained)
+
+    def _dialog_drained(self) -> None:
+        self._set_busy(False)
 
     def _on_create_vault(self) -> None:
         dlg = CreateVaultDialog(
@@ -384,8 +414,9 @@ class UnlockView(QWidget):
             on_copy_secret=self.copy_secret_requested.emit,
             parent=self,
         )
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created_result is not None:
+        if self._exec_dialog(dlg) == QDialog.DialogCode.Accepted and dlg.created_result is not None:
             session = dlg.created_result.session
+            dlg.created_result = None
             self.path_edit.setText(str(session.vault_path))
             self.unlocked.emit(session)
 
@@ -428,12 +459,20 @@ class UnlockView(QWidget):
             on_copy_secret=self.copy_secret_requested.emit,
             parent=self,
         )
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recovered_session is not None:
-            self.path_edit.setText(str(dlg.recovered_session.vault_path))
-            self.unlocked.emit(dlg.recovered_session)
+        if (
+            self._exec_dialog(dlg) == QDialog.DialogCode.Accepted
+            and dlg.recovered_session is not None
+        ):
+            session = dlg.recovered_session
+            dlg.recovered_session = None
+            self.path_edit.setText(str(session.vault_path))
+            self.unlocked.emit(session)
 
     def clear_sensitive_ui(self) -> None:
-        """Clear any entered password and keyfile path when returning to UnlockView."""
+        """Invalidate pending authentication before clearing the form."""
+        self._discard_unlock = True
+        if self._dialog is not None:
+            self._dialog.reject()
         self.pw_field.clear_secret()
         self.keyfile_edit.clear()
         self._refresh_keyfile_visibility()

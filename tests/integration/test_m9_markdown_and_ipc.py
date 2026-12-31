@@ -57,6 +57,8 @@ def test_markdown_split_preview_toolbar_links_and_async_large_file(
         session_dir=tmp_path / "sessions",
     )
     qtbot.addWidget(mod)
+    # The compact layout intentionally switches split panes to edit mode.
+    mod.resize(1200, 720)
     mod.show()
     QApplication.processEvents()
 

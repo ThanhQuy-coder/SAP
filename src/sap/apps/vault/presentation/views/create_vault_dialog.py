@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -37,6 +37,12 @@ from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_
 class CreateVaultDialog(QDialog):
     """Non-blocking vault creation dialog with mandatory Recovery Key confirmation."""
 
+    drained = Signal()
+
+    @property
+    def worker_pending(self) -> bool:
+        return self._worker is not None
+
     def __init__(
         self,
         translator: Translator,
@@ -52,6 +58,7 @@ class CreateVaultDialog(QDialog):
         self._clipboard = clipboard_service
         self._theme_name = theme_name
         self._on_copy_secret = on_copy_secret
+        self._cancelled = False
         self._worker: WorkerRunnable | None = None
         self.created_result: CreateVaultResult | None = None
 
@@ -293,6 +300,12 @@ class CreateVaultDialog(QDialog):
         )
 
     def _on_created(self, result: object) -> None:
+        self._worker = None
+        if self._cancelled:
+            if isinstance(result, CreateVaultResult):
+                self._auth.lock(result.session)
+            self.drained.emit()
+            return
         self._set_busy(False)
         self.pw_field.clear_secret()
         self.confirm_field.clear_secret()
@@ -303,6 +316,10 @@ class CreateVaultDialog(QDialog):
             self.retranslate_ui()
 
     def _on_error(self, exc: Exception) -> None:
+        self._worker = None
+        if self._cancelled:
+            self.drained.emit()
+            return
         self._set_busy(False)
         QMessageBox.critical(
             self,
@@ -325,6 +342,7 @@ class CreateVaultDialog(QDialog):
 
     def reject(self) -> None:
         """Wipe DEK/session and clear sensitive inputs if canceled before completion."""
+        self._cancelled = True
         self.clear_sensitive_ui()
         if self.created_result is not None:
             self._auth.lock(self.created_result.session)

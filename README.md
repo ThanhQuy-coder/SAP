@@ -82,7 +82,7 @@
 ### Quick Start (No Coding Required)
 
 1. **Launch:** Download `SAP-win64-portable.zip`, extract it cleanly (e.g. `D:\Tools\SAP\`), and double-click `SAP.exe` *(no installer or Python required)*. If SmartScreen prompts on an unsigned portable EXE, select **More info → Run anyway** only from trusted official releases.
-2. **Switch Workspace:** Use the left **Activity Rail** (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), switch `VI` / `EN` via the globe button or Dark / Light themes live, or press `F1` / `Ctrl+Shift+P`.
+2. **Switch Workspace:** Use the left **Activity Rail** (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), switch `VI` / `EN` via the globe button or Dark / Light themes live. Press `F1` for Help or `Ctrl+Shift+P` for the Command Palette.
 3. **Notepad & Scheduler Day-to-Day:** Write `.txt`/`.md` notes with `Ctrl+\` Split Preview, format with `Shift+Alt+F`, switch on **Paper reading mode** from **More**, paste screenshots with `Ctrl+V` into saved `.md` files (`./assets/`), zoom cleanly with `Ctrl+=`/`-`/`0`, and manage **To-dos** or scheduled reminders (sorted by date) in **Scheduler (`Ctrl+4`)**.
 4. **Password Vault Safety:** Create a `.vault` with a strong **12+ character Master Password**, immediately back up your one-time **32-character Crockford Base32 Recovery Key** offline, optionally enable **Keyfile 2FA** in Settings, and use Vault's **UI Copy buttons** (*Copy Password / Username / Notes*) for protected `Win+V`-free copying with `10–60s` (default `20s`) Smart Auto-Clear. Because SAP is 100% local zero-knowledge, losing both Master Password and Recovery Key makes vault recovery impossible.
 
@@ -228,7 +228,7 @@ On lock, SAP revokes the session before clipboard cleanup. While the app runs it
 ### Bắt Đầu Nhanh (Không Cần Biết Lập Trình)
 
 1. **Khởi chạy:** Tải `SAP-win64-portable.zip`, giải nén vào thư mục cố định (ví dụ `D:\Tools\SAP\`) rồi nhấp đúp **`SAP.exe`** *(không cần cài đặt hay cài Python)*. Nếu SmartScreen cảnh báo app chưa ký số thương mại, chỉ chọn **More info → Run anyway** khi tải đúng nguồn chính thức.
-2. **Chuyển ứng dụng:** Dùng thanh **Activity Rail** bên trái (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), đổi `VI` / `EN` qua nút biểu tượng quả địa cầu hoặc Dark / Light trực tiếp, hoặc bấm `F1` / `Ctrl+Shift+P`.
+2. **Chuyển ứng dụng:** Dùng thanh **Activity Rail** bên trái (`Ctrl+1` Notepad • `Ctrl+2` Vault • `Ctrl+3` Scratchpad • `Ctrl+4` Scheduler), đổi `VI` / `EN` qua nút biểu tượng quả địa cầu hoặc Dark / Light trực tiếp. Nhấn `F1` để mở hướng dẫn hoặc `Ctrl+Shift+P` để mở Command Palette.
 3. **Dùng Notepad & Hẹn giờ hàng ngày:** Soạn `.txt`/`.md` với Split Preview (`Ctrl+\`), căn chỉnh nhanh `Shift+Alt+F`, bật **Nền giấy khi đọc** trong menu **Khác**, dán ảnh chụp màn hình (`Ctrl+V`) tự lưu vào `./assets/`, phóng to/thu nhỏ qua `Ctrl+=`/`-`/`0`, và quản lý **To-do** hay lịch nhắc việc (sắp xếp theo ngày) trên **Hẹn giờ công việc (`Ctrl+4`)**.
 4. **Dùng SAP Vault an toàn:** Tạo `.vault` bằng **Master Password tối thiểu 12 ký tự**, cất kỹ **Recovery Key 32 ký tự** ngoại tuyến *(hiện duy nhất một lần)*, tùy chọn bật **Keyfile 2FA** trong Cài đặt, và sử dụng các nút **UI Copy** (*Copy Mật khẩu / Username / Ghi chú*) để ẩn khỏi `Win+V` kèm tự xóa sau `10–60s` (mặc định `20s`). Do SAP chạy cục bộ Zero-Knowledge hoàn toàn, mất cả Master Password lẫn Recovery Key sẽ không thể khôi phục.
 

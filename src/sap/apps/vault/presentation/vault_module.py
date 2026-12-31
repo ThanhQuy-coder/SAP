@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from functools import partial
 
@@ -315,7 +316,11 @@ class VaultModule(QWidget):
             return
         self._session = session
         self._settings.add_recent_vault(session.vault_path)
-        self._settings_svc.save(self._settings)
+        try:
+            self._settings_svc.save(self._settings)
+        except OSError:
+            # Recent paths are optional. Never skip session setup or the idle timer.
+            logging.getLogger(__name__).warning("Could not persist recent vault settings")
         self.unlock_view.update_settings(self._settings)
         self.vault_view.set_session(session)
         self.stack.setCurrentWidget(self.vault_view)

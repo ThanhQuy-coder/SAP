@@ -21,7 +21,7 @@ description: >-
    * Cấu hình `--onedir` (khởi động nhanh, không giải nén ra `%TEMP%` mỗi lần chạy, giảm false-positive AV), sau đó nén thành portable `.zip` hoặc tạo installer.
    * Loại trừ toàn bộ Qt modules không dùng (`PySide6.QtWebEngine*`, `QtQuick*`, `QtQml*`, `QtMultimedia*`, `Qt3D*`, `QtPdf*`, `QtSql`, `QtTest`, `QtNetwork` nếu chưa dùng).
 3. **Hidden Imports & Data Files bắt buộc:**
-   * Khai báo đủ `argon2`, `_argon2_cffi_bindings`, `cryptography`, `zxcvbn`, `openpyxl`, `msoffcrypto` và đóng gói `locales/*.json`, `themes/*.qss`, `assets/icons/*`, `assets/wordlists/*`.
+   * Khai báo đủ `argon2`, `argon2.low_level`, `_argon2_cffi_bindings`, `_cffi_backend`, `zxcvbn`, `markdown_it`, `mdurl` và đóng gói `locales/*.json`, `themes/*.qss`, `assets/icons/*`, `assets/wordlists/*`.
 4. **Kiểm tra kích thước & Smoke Test (Validation):**
    * Chạy `uv run python packaging/build.py` để tạo bundle trong `dist/SAP/`.
    * Xác minh kích thước phân phối đạt mục tiêu **`< 60 MB`** (đo kích thước thư mục/nén phân phối theo chuẩn báo cáo trong `build.py`).

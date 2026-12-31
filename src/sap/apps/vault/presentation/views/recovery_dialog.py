@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -34,6 +34,12 @@ from sap.presentation.workers import WorkerRunnable, map_error_to_i18n_key, run_
 class RecoveryDialog(QDialog):
     """Recovers vault access using a 32-char Recovery Key and sets a new Master Password."""
 
+    drained = Signal()
+
+    @property
+    def worker_pending(self) -> bool:
+        return self._worker is not None
+
     def __init__(
         self,
         translator: Translator,
@@ -50,6 +56,7 @@ class RecoveryDialog(QDialog):
         self._clipboard = clipboard_service
         self._theme_name = theme_name
         self._on_copy_secret = on_copy_secret
+        self._cancelled = False
         self._worker: WorkerRunnable | None = None
         self.recovered_session: UnlockedSession | None = None
 
@@ -265,14 +272,11 @@ class RecoveryDialog(QDialog):
         self.new_rec_key_edit.clear()
 
     def _on_cancel(self) -> None:
-        self.clear_sensitive_ui()
-        if self.recovered_session is not None:
-            self._auth.lock(self.recovered_session)
-            self.recovered_session = None
         self.reject()
 
     def reject(self) -> None:
         """Clear sensitive inputs and lock uncompleted recovered session before rejecting."""
+        self._cancelled = True
         self.clear_sensitive_ui()
         if self.recovered_session is not None:
             self._auth.lock(self.recovered_session)
@@ -299,6 +303,12 @@ class RecoveryDialog(QDialog):
         )
 
     def _on_verified(self, result: object) -> None:
+        self._worker = None
+        if self._cancelled:
+            if isinstance(result, UnlockedSession):
+                self._auth.lock(result)
+            self.drained.emit()
+            return
         self.verify_btn.setEnabled(True)
         self.verify_status.clear()
         self.recovery_edit.clear()
@@ -307,6 +317,10 @@ class RecoveryDialog(QDialog):
             self.stack.setCurrentIndex(1)
 
     def _on_verify_error(self, exc: Exception) -> None:
+        self._worker = None
+        if self._cancelled:
+            self.drained.emit()
+            return
         self.verify_btn.setEnabled(True)
         self.verify_status.clear()
         QMessageBox.critical(
@@ -364,6 +378,10 @@ class RecoveryDialog(QDialog):
         )
 
     def _on_reset_done(self, new_recovery_key: object) -> None:
+        self._worker = None
+        if self._cancelled:
+            self.drained.emit()
+            return
         self.apply_btn.setEnabled(True)
         self.reset_status.clear()
         self.new_pw_field.clear_secret()
@@ -393,6 +411,10 @@ class RecoveryDialog(QDialog):
         self.accept()
 
     def _on_reset_error(self, exc: Exception) -> None:
+        self._worker = None
+        if self._cancelled:
+            self.drained.emit()
+            return
         self.apply_btn.setEnabled(True)
         self.reset_status.clear()
         QMessageBox.critical(

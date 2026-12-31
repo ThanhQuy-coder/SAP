@@ -408,6 +408,9 @@ class WorkspaceSidebar(QWidget):
         self.outline_list.itemActivated.connect(self._on_outline_clicked)
         self.outline_list.itemClicked.connect(self._on_outline_clicked)
 
+        self.find_files_edit.textChanged.connect(self._reset_search)
+        self.ff_regex_btn.toggled.connect(self._reset_search)
+        self.ff_case_btn.toggled.connect(self._reset_search)
         self.find_files_edit.returnPressed.connect(self.run_find_in_files)
         self.run_find_files_btn.clicked.connect(self.run_find_in_files)
         self.search_results_list.itemActivated.connect(self._on_search_result_activated)
@@ -534,6 +537,8 @@ class WorkspaceSidebar(QWidget):
         """Load ``folder`` into the workspace file explorer."""
         if not folder.is_dir():
             return
+        if self._root_folder != folder.resolve():
+            self._reset_search()
         self._root_folder = folder.resolve()
         full_path = str(self._root_folder)
         self.folder_lbl.setText(full_path)
@@ -602,14 +607,18 @@ class WorkspaceSidebar(QWidget):
         self.find_files_edit.setFocus()
         self.find_files_edit.selectAll()
 
+    def _reset_search(self) -> None:
+        self._search.cancel()
+        self.search_results_list.clear()
+        self.find_files_status_lbl.clear()
+
     def run_find_in_files(self) -> None:
         """Execute non-blocking Find in Files on QThreadPool with cancellation."""
+        self._reset_search()
         if self._root_folder is None or not self._root_folder.is_dir():
             return
         pattern = self.find_files_edit.text()
         if not pattern:
-            self.search_results_list.clear()
-            self.find_files_status_lbl.setText("")
             return
         query = FindQuery(
             pattern=pattern,
@@ -622,7 +631,6 @@ class WorkspaceSidebar(QWidget):
             self.find_files_status_lbl.setText(self._translator.t("notepad.regex_error"))
             return
 
-        self.search_results_list.clear()
         self.find_files_status_lbl.setText(self._translator.t("notepad.find_files_searching"))
         self._search.start(self._root_folder, query)
 

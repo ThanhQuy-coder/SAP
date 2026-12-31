@@ -29,7 +29,7 @@ def resource_path(relative_path: str) -> Path:
 
 ## 3. Hidden Imports & Datas Cần Rà Soát
 
-* **Hidden imports:** `argon2`, `argon2.low_level`, `_cffi_backend`, `zxcvbn`, `msoffcrypto.format.ooxml`, `openpyxl`.
+* **Hidden imports:** `argon2`, `argon2.low_level`, `_argon2_cffi_bindings`, `_cffi_backend`, `zxcvbn`, `markdown_it`, `mdurl`.
 * **Datas:**
   * `src/sap/presentation/i18n/locales/*.json` -> `sap/presentation/i18n/locales`
   * `src/sap/presentation/themes/*.qss` -> `sap/presentation/themes`

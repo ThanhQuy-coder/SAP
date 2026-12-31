@@ -68,6 +68,10 @@ class ReminderPopupDialog(QDialog):
         self.meta_lbl.setWordWrap(True)
         self._due_text = due_dt.strftime("%Y-%m-%d %H:%M")
         root.addWidget(self.meta_lbl)
+        self.storage_notice = QLabel(self)
+        self.storage_notice.setWordWrap(True)
+        self.storage_notice.hide()
+        root.addWidget(self.storage_notice)
 
         if task.notes:
             notes_card = QFrame(self)
@@ -166,8 +170,6 @@ class ReminderPopupDialog(QDialog):
 
     def _on_done(self) -> None:
         self.complete_requested.emit(self._task.task_id)
-        self.close()
 
     def _on_snooze(self, minutes: int) -> None:
         self.snooze_requested.emit(self._task.task_id, minutes)
-        self.close()

@@ -64,7 +64,7 @@ flowchart LR
      ```powershell
      uv run pytest tests/unit tests/security tests/integration/test_sqlite_vault_repository.py -v --cov=src/sap/apps/vault/core/crypto --cov=src/sap/apps/vault/infrastructure/database --cov-fail-under=95 --cov-report=term-missing --cov-report=xml:coverage.xml
      ```
-     *(Từ mốc M8+, bổ sung thêm `--cov=src/sap/apps/notepad/core` đạt ngưỡng tối thiểu `>= 90%`.)*
+     CI và Release áp dụng ngưỡng 95% trên tổng coverage của Vault Crypto và Database. Mục tiêu 90% cho Notepad Core chưa được áp dụng trong hai workflow.
   2. **Integration & UI Tests (`pytest-qt`):**
      ```powershell
      uv run pytest tests/integration -v --junitxml=junit-integration.xml

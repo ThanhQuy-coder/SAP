@@ -213,7 +213,8 @@
    * Trích xuất danh sách heading từ Markdown (bỏ qua `#` nằm bên trong fenced code blocks ```` ``` ````!).
    * Nhấp vào một heading để cuộn tức thì tới dòng tương ứng trên cả Editor và Preview.
 3. **Find in Files (`Ctrl+Shift+F`):**
-   * Quét toàn bộ `.txt`/`.md` trong thư mục workspace đang mở bằng `WorkerRunnable` trên `QThreadPool` (hỗ trợ hủy tìm kiếm khi người dùng đổi từ khóa).
+   * Quét toàn bộ `.txt`/`.md` trong thư mục workspace đang mở bằng `WorkerRunnable` trên `QThreadPool`.
+   * Khi đổi thư mục, sửa hoặc xóa từ khóa, đổi chế độ regex hoặc phân biệt hoa thường, SAP hủy truy vấn cũ và xóa kết quả. Kết quả cũ đã nằm trong hàng đợi Qt cũng bị bỏ qua.
    * Nhấp kết quả để mở tệp và nhảy tới đúng dòng/cột.
 4. **External File Watcher:**
    * Theo dõi thay đổi từ tiến trình ngoài (`git pull`, trình biên tập khác) cho các tab đã gắn đường dẫn đĩa; khi nội dung đĩa đổi khác hash lần đọc/lưu cuối, hiển thị thanh thông báo không chặn (non-blocking info bar) cho phép **Reload from Disk** hoặc **Keep Current Buffer**.
@@ -288,4 +289,4 @@ Module quản lý hẹn giờ công việc cục bộ, tách biệt **Zero-Bridg
 - Notepad đối chiếu hash trên đĩa trước khi lưu vào đường dẫn cũ, kể cả khi bộ theo dõi tệp chưa thông báo. Tab có xung đột được bỏ qua khi tự lưu. Tải lại để dùng bản trên đĩa, giữ bản đang sửa để cho phép lưu tiếp hoặc lưu thành tệp khác để giữ cả hai. Nếu tệp biến mất hoặc không đọc được, hãy dùng Lưu thành ở đường dẫn khác. Việc kiểm tra hash không khóa các ứng dụng khác.
 - Khi đóng, SAP thử lưu từng tab. Nếu bật khôi phục phiên, bản nháp chưa đặt tên được giữ trong snapshot. Nếu tắt, SAP ghi nháp vào thư mục autosave. Lỗi lưu hoặc xung đột chưa xử lý sẽ chặn thoát và giữ nội dung trong trình soạn thảo.
 - Scheduler chỉ coi tệp không tồn tại là kho mới. Lỗi đọc, JSON sai, phiên bản không hỗ trợ, thiếu trường bắt buộc hoặc ID trùng sẽ tạm dừng nhắc việc và vô hiệu hóa chỉnh sửa. Sao lưu tệp gốc, kiểm tra quyền đọc và phục hồi bản hợp lệ trước khi khởi động lại SAP.
-- Khi tạo, sửa, xóa, hoàn thành, hoãn hoặc đánh dấu đã nhắc, Scheduler chỉ cập nhật RAM sau khi ghi thành công. Nếu ghi thất bại, kiểm tra quyền ghi và dung lượng rồi thực hiện lại thao tác. Các nhắc việc đến hạn sẽ được thử lại trong lần kiểm tra tiếp theo.
+- Khi tạo, sửa, xóa, hoàn thành, hoãn hoặc đánh dấu đã nhắc, Scheduler chỉ cập nhật RAM sau khi ghi thành công. Nếu ghi thất bại, kiểm tra quyền ghi và dung lượng rồi thực hiện lại thao tác. Nếu ghi trạng thái đã nhắc thất bại, Scheduler thử lại ở lần kiểm tra tiếp theo. Nếu thao tác Hoàn thành hoặc Hoãn thất bại, cửa sổ nhắc việc vẫn mở và hiển thị lỗi để người dùng thử lại tại chỗ.

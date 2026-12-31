@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
@@ -89,3 +90,31 @@ def test_edit_undo_and_cursor_survive_tab_switch(qtbot: QtBot, tmp_path: Path) -
     assert editor.toPlainText() == "label"
     editor.redo()
     assert editor.toPlainText() == "[label](https://)"
+
+
+@pytest.mark.parametrize("change", ["folder", "empty", "invalid"])
+def test_search_context_invalidates_queued_result(
+    qtbot: QtBot, tmp_path: Path, change: str
+) -> None:
+    (tmp_path / "note.md").write_text("match", encoding="utf8")
+    sidebar = WorkspaceSidebar(Translator("en"), WorkspaceService())
+    qtbot.addWidget(sidebar)
+    sidebar.set_root_folder(tmp_path)
+    with patch(
+        "sap.apps.notepad.presentation.controllers.workspace_search.run_in_background"
+    ) as run:
+        sidebar.find_files_edit.setText("match")
+        sidebar.run_find_in_files()
+        queued = run.call_args.args[0]()
+        if change == "folder":
+            (tmp_path / "other").mkdir()
+            sidebar.set_root_folder(tmp_path / "other")
+        elif change == "empty":
+            sidebar.find_files_edit.clear()
+        else:
+            sidebar.ff_regex_btn.setChecked(True)
+            sidebar.find_files_edit.setText("[")
+            sidebar.run_find_in_files()
+        run.call_args.kwargs["on_success"](queued)
+    assert queued[0].is_set() and sidebar.search_results_list.count() == 0
+    assert bool(sidebar.find_files_status_lbl.text()) == (change == "invalid")

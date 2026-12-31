@@ -32,17 +32,25 @@ class WorkerRunnable(QRunnable):
     def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         super().__init__()
         self.setAutoDelete(False)
-        self._fn = fn
+        self._fn: Callable[..., Any] | None = fn
         self._args = args
         self._kwargs = kwargs
         self.signals = WorkerSignals()
 
     def run(self) -> None:
         """Execute task and emit result or captured exception cleanly."""
+        if self._fn is None:
+            return
         try:
-            result = self._fn(*self._args, **self._kwargs)
+            try:
+                result = self._fn(*self._args, **self._kwargs)
+            finally:
+                # One-shot jobs can outlive their UI. Drop secret arguments before delivery.
+                self._fn = None
+                self._args = ()
+                self._kwargs.clear()
         except Exception as exc:
-            self.signals.error.emit(exc)
+            self.signals.error.emit(exc.with_traceback(None))
         else:
             self.signals.finished.emit(result)
 
